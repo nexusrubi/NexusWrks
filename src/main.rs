@@ -6,6 +6,7 @@ mod clip;
 mod edit;
 mod files;
 mod fx;
+mod account;
 mod game;
 mod game_ui;
 mod mcp_game;

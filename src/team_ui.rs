@@ -11,7 +11,7 @@ impl App {
         let s = self.s();
         let fs = self.fs();
         let w = (500.0 * s).min(screen_width() - 12.0 * s);
-        let h = (640.0 * s).min(screen_height() - 12.0 * s);
+        let h = (760.0 * s).min(screen_height() - 12.0 * s);
         let r = self.modal_box(w, h);
         round_rect(r, 8.0 * s, Theme::menu());
         round_rect_outline(r, 8.0 * s, 1.0, Theme::outline());
@@ -29,15 +29,47 @@ impl App {
         let mut y = r.y + 46.0 * s;
         clip(Some(Rect::new(r.x, r.y + 40.0 * s, r.w, r.h - 42.0 * s)));
 
-        // Name.
         let lw = 92.0 * s;
-        self.fonts.draw("Your name", x, y + rh / 2.0, fs, Theme::text_dim());
-        let name = self.player_name_or_default();
-        if self.button(Rect::new(x + lw, y, tw - lw, rh), &name, false) {
-            self.begin_text(TextPurpose::PlayerName, self.player_name.clone());
-            return;
+        // Account: Discord login (or a guest name).
+        if let Some(user) = self.account.user.clone() {
+            let ar = 17.0 * s;
+            self.draw_avatar(Some(&user), vec2(x + ar, y + ar), ar, hex(crate::account::DISCORD_BLURPLE));
+            self.fonts.draw_fit(&user.name, x + ar * 2.0 + 10.0 * s, y + 11.0 * s, fs * 1.05, tw - 160.0 * s, Theme::text());
+            self.fonts.draw("Logged in with Discord", x + ar * 2.0 + 10.0 * s, y + 27.0 * s, fs * 0.82, hex(0x8891f2));
+            if self.button(Rect::new(x + tw - 90.0 * s, y + 2.0 * s, 90.0 * s, rh), "Log out", false) {
+                self.account_logout();
+            }
+            y += ar * 2.0 + gap * 2.0;
+        } else if let Some(url) = self.account.login.as_ref().map(|j| j.url.clone()) {
+            let dots = ".".repeat(1 + (get_time() * 2.0) as usize % 3);
+            self.fonts.draw_fit(&format!("Approve the login in your browser{dots}"), x, y + rh / 2.0, fs, tw - 190.0 * s, Theme::text());
+            if self.button(Rect::new(x + tw - 184.0 * s, y, 96.0 * s, rh), "Copy link", false) {
+                crate::clip::copy(&url);
+                self.toast("Login link copied - open it in your browser");
+            }
+            if self.button(Rect::new(x + tw - 84.0 * s, y, 84.0 * s, rh), "Cancel", false) {
+                self.account_cancel();
+            }
+            y += rh + gap * 2.0;
+        } else {
+            let br = Rect::new(x, y, tw, rh + 6.0 * s);
+            round_rect(br, 6.0 * s, if self.hover(br) { hex(0x6b77f5) } else { hex(crate::account::DISCORD_BLURPLE) });
+            draw_discord_mark(vec2(br.x + 22.0 * s, br.center().y), 9.0 * s);
+            self.fonts.draw_centered("Log in with Discord", br.center().x, br.center().y, fs * 1.05, WHITE);
+            if self.click(br) {
+                if let Err(e) = self.account_login() {
+                    self.toast(e);
+                }
+            }
+            y += br.h + gap;
+            self.fonts.draw("or play as guest", x, y + rh / 2.0, fs, Theme::text_dim());
+            let name = self.player_name_or_default();
+            if self.button(Rect::new(x + lw + 40.0 * s, y, tw - lw - 40.0 * s, rh), &name, false) {
+                self.begin_text(TextPurpose::PlayerName, self.player_name.clone());
+                return;
+            }
+            y += rh + gap * 2.0;
         }
-        y += rh + gap * 2.0;
 
         let connected = self.net.is_some();
         if !connected {
@@ -66,6 +98,24 @@ impl App {
             if self.button(Rect::new(x + lw, y, tw - lw, rh), &shown, false) {
                 self.begin_text(TextPurpose::Relay, self.relay_addr.clone());
                 return;
+            }
+            y += rh + gap;
+            self.fonts.draw("Login server", x, y + rh / 2.0, fs, Theme::text_dim());
+            let ls = self.login_server();
+            let shown = if self.account.server.trim().is_empty() {
+                if ls.is_empty() { "(uses the relay)".to_string() } else { format!("{ls} (from relay)") }
+            } else {
+                ls
+            };
+            if self.button(Rect::new(x + lw, y, tw - lw, rh), &shown, false) {
+                self.begin_text(TextPurpose::LoginServer, self.account.server.clone());
+                return;
+            }
+            y += rh + gap;
+            let req = self.account.require_login;
+            if self.checkbox(Rect::new(x, y, tw, rh), "Only players logged in with Discord can join", req) {
+                self.account.require_login = !req;
+                self.save_prefs();
             }
             y += rh + gap * 2.0;
             self.caption_line(x, &mut y, "Join - enter the invite code you were sent");
@@ -113,16 +163,36 @@ impl App {
             // People.
             self.caption_line(x, &mut y, &format!("In this session ({})", n_peers + 1));
             let me = self.player_name_or_default();
-            let mut people: Vec<(String, Color, bool)> = vec![(format!("{me} (you)"), my_col, role == Role::Host)];
+            let mut people: Vec<(String, Color, bool, Option<crate::account::DiscordUser>)> = vec![(format!("{me} (you)"), my_col, role == Role::Host, self.account.user.clone())];
             if let Some(n) = &self.net {
                 for p in &n.peers {
-                    people.push((p.name.clone(), crate::net::peer_color(p.id), p.id == 0 || (role == Role::Client && p.id == 1)));
+                    people.push((p.name.clone(), crate::net::peer_color(p.id), p.id == 0 || (role == Role::Client && p.id == 1), p.discord.clone()));
                 }
             }
-            for (name, col, host) in people {
-                draw_circle(x + 8.0 * s, y + 10.0 * s, 6.0 * s, col);
-                self.fonts.draw(&format!("{name}{}", if host { "  ★ host" } else { "" }), x + 22.0 * s, y + 10.0 * s, fs, Theme::text());
-                y += 22.0 * s;
+            for (name, col, host, discord) in people {
+                let c = vec2(x + 11.0 * s, y + 12.0 * s);
+                draw_circle(c.x, c.y, 11.0 * s, col);
+                self.draw_avatar(discord.as_ref(), c, 9.0 * s, col);
+                let label = format!("{name}{}", if host { "  ★ host" } else { "" });
+                self.fonts.draw(&label, x + 30.0 * s, y + 12.0 * s, fs, Theme::text());
+                let lw2 = self.fonts.width(&label, fs);
+                if discord.is_some() {
+                    draw_discord_mark(vec2(x + 30.0 * s + lw2 + 14.0 * s, y + 12.0 * s), 7.0 * s);
+                } else {
+                    self.fonts.draw("guest", x + 30.0 * s + lw2 + 8.0 * s, y + 12.0 * s, fs * 0.8, Theme::text_dim());
+                }
+                y += 26.0 * s;
+            }
+            if role == Role::Host {
+                let req = self.account.require_login;
+                if self.checkbox(Rect::new(x, y, tw, rh), "Only players logged in with Discord can join", req) {
+                    self.account.require_login = !req;
+                    if self.account.require_login && self.account.key.is_empty() {
+                        self.account_fetch_key();
+                    }
+                    self.save_prefs();
+                }
+                y += rh;
             }
             y += gap;
             // Game.
@@ -218,4 +288,11 @@ impl App {
         self.fonts.draw(text, x, *y + 9.0 * s, self.fs() * 0.9, Theme::active());
         *y += 22.0 * s;
     }
+}
+
+/// A small Discord-style badge (a rounded blurple "controller" face).
+fn draw_discord_mark(c: Vec2, r: f32) {
+    round_rect(Rect::new(c.x - r, c.y - r * 0.75, r * 2.0, r * 1.5), r * 0.6, hex(crate::account::DISCORD_BLURPLE));
+    draw_circle(c.x - r * 0.38, c.y, r * 0.2, WHITE);
+    draw_circle(c.x + r * 0.38, c.y, r * 0.2, WHITE);
 }

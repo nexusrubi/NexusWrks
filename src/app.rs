@@ -508,6 +508,7 @@ pub struct App {
     // Multiplayer / Discord
     pub net: Option<crate::net::Net>,
     pub player_name: String,
+    pub account: crate::account::Account,
     /// While a scrolled panel draws: only this part of it takes clicks.
     pub clip_r: Option<Rect>,
     pub relay_addr: String,
@@ -640,6 +641,7 @@ impl App {
             beh_edit: None,
             net: None,
             player_name: String::new(),
+            account: Default::default(),
             clip_r: None,
             relay_addr: String::new(),
             join_code: String::new(),
@@ -674,6 +676,7 @@ impl App {
         self.mcp_poll();
         self.net_poll();
         self.discord_poll();
+        self.account_poll();
         if self.game.is_some() {
             return self.frame_game();
         }

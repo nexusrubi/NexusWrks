@@ -255,7 +255,7 @@ const ACTIONS: &[&str] = &[
     "create", "set", "transform", "material", "delete", "duplicate", "select", "mesh", "get_mesh", "modifier", "edit", "keyframe", "keyframe_edit", "timeline", "world", "view", "render",
     "render_status", "save", "open", "list_files", "export_obj", "new_scene", "clear_scene", "demo", "undo", "redo", "rename", "look_at", "shade", "visibility",
     "mode", "sculpt", "sculpt_detail", "paint", "texture", "anim_editor", "theme",
-    "behavior", "script", "game", "add_game_part", "new_game", "team", "discord",
+    "behavior", "script", "game", "add_game_part", "new_game", "team", "discord", "account",
 ];
 
 const COMMAND_HELP: &str = "Run one command in NexusWorks (a Blender-like 3D editor; Z is up, units are metres, rotations are Euler XYZ degrees, colours are [r,g,b] 0-1 or \"#rrggbb\"). Objects are addressed by \"name\" (default: the active object). Actions:\n\
@@ -292,6 +292,7 @@ GAME MAKER:\n\
 - new_game: loads the 'Lava Obby' starter game.\n\
 - team: op (host|join|leave|chat|status), relay (host:port for internet play), code (invite), text, player_name. Team Create: everyone edits the same scene live.\n\
 - discord: text (default: the session invite), webhook (a channel webhook URL).\n\
+- account: op (status|login|logout|cancel), server (login server URL; blank = the relay on port 9882), require_login (bool: only players logged in with Discord can join this device's sessions). login returns login_url and opens the browser; the player approves on Discord.\n\
 - timeline: frame, start, end, fps, play (bool).\n\
 - world: color, strength.\n\
 - view: preset (front|back|right|left|top|bottom|camera|perspective|orthographic|frame_all|frame_selected|align_camera), shading (wire|solid|material), workspace (layout|modeling|shading|animation), editor (timeline|dope_sheet|graph), theme, edit_mode (bool), name (for edit_mode).\n\
@@ -823,7 +824,7 @@ impl App {
     pub fn mcp_cmd(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
         let action = str_arg(c, "action").ok_or("missing \"action\"")?.to_ascii_lowercase();
         // Commands that restructure objects leave Edit Mode.
-        if !matches!(action.as_str(), "view" | "render_status" | "list_files" | "get_mesh" | "timeline" | "world" | "select" | "mode" | "undo" | "redo" | "theme" | "anim_editor" | "render" | "save" | "export_obj" | "keyframe" | "insert_keyframe" | "keyframe_edit" | "sculpt" | "paint" | "texture" | "sculpt_detail" | "set" | "transform" | "material" | "rename" | "shade" | "visibility" | "light" | "camera" | "look_at" | "bone" | "bones" | "pose" | "parent" | "unparent" | "physics" | "simulate" | "play_sound" | "behavior" | "script" | "game" | "team" | "discord") {
+        if !matches!(action.as_str(), "view" | "render_status" | "list_files" | "get_mesh" | "timeline" | "world" | "select" | "mode" | "undo" | "redo" | "theme" | "anim_editor" | "render" | "save" | "export_obj" | "keyframe" | "insert_keyframe" | "keyframe_edit" | "sculpt" | "paint" | "texture" | "sculpt_detail" | "set" | "transform" | "material" | "rename" | "shade" | "visibility" | "light" | "camera" | "look_at" | "bone" | "bones" | "pose" | "parent" | "unparent" | "physics" | "simulate" | "play_sound" | "behavior" | "script" | "game" | "team" | "discord" | "account") {
             if action != "edit" {
                 self.edit = None;
             }
@@ -844,6 +845,7 @@ impl App {
             "new_game" => return self.mcp_new_game(undo),
             "team" | "multiplayer" => return self.mcp_team(c),
             "discord" => return self.mcp_discord(c),
+            "account" | "login" => return self.mcp_account(c),
             "add_part" | "part" => return self.mcp_add_part(c, undo),
             "simulate" | "playtest" => return self.mcp_simulate(c),
             "play_sound" | "sound" => return self.mcp_play_sound(c),

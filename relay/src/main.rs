@@ -9,6 +9,9 @@
 //! Every frame is `[u32 little-endian length][bytes]`.
 //!
 //! Usage: `nexus-relay [port]` (default 9881, or the PORT environment variable).
+//! Discord login: see `auth.rs` (DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, PUBLIC_URL).
+
+mod auth;
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -183,6 +186,12 @@ fn main() {
         std::process::exit(1);
     });
     println!("nexus-relay listening on port {port}");
+    match auth::Auth::from_env() {
+        Some(a) => {
+            std::thread::spawn(move || auth::run(a));
+        }
+        None => println!("Discord login is off (set DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET and PUBLIC_URL to turn it on)"),
+    }
     let rooms: Rooms = Arc::new(Mutex::new(HashMap::new()));
     for s in listener.incoming().flatten() {
         let rooms = rooms.clone();

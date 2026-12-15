@@ -214,7 +214,7 @@ impl App {
                 "status": n.status,
                 "invite": n.invite,
                 "my_id": n.my_id,
-                "peers": n.peers.iter().map(|p| json!({"id": p.id, "name": p.name})).collect::<Vec<_>>(),
+                "peers": n.peers.iter().map(|p| json!({"id": p.id, "name": p.name, "discord": p.discord})).collect::<Vec<_>>(),
                 "chat": n.chat.iter().rev().take(10).rev().map(|l| format!("{}: {}", l.from, l.text)).collect::<Vec<_>>(),
                 "discord_invite": self.discord_invite_text(),
             }),

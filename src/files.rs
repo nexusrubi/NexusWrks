@@ -60,6 +60,7 @@ pub enum TextPurpose {
     Chat,
     GameTitle,
     BehaviorText,
+    LoginServer,
 }
 
 fn writable(d: &Path) -> bool {
@@ -198,6 +199,18 @@ struct Prefs {
     discord_announce: bool,
     #[serde(default)]
     last_join: String,
+    #[serde(default)]
+    login_server: String,
+    #[serde(default)]
+    discord_token: String,
+    #[serde(default)]
+    discord_user: Option<crate::account::DiscordUser>,
+    #[serde(default)]
+    login_key: String,
+    #[serde(default)]
+    login_iss: String,
+    #[serde(default)]
+    require_login: bool,
 }
 
 impl App {
@@ -213,6 +226,14 @@ impl App {
         self.discord_webhook = p.discord_webhook;
         self.discord_announce = p.discord_announce;
         self.join_code = p.last_join;
+        self.account.server = p.login_server;
+        self.account.key = p.login_key;
+        self.account.key_iss = p.login_iss;
+        self.account.require_login = p.require_login;
+        if !p.discord_token.is_empty() {
+            self.account.token = p.discord_token;
+            self.account.user = p.discord_user;
+        }
     }
 
     pub fn save_prefs(&self) {
@@ -224,6 +245,12 @@ impl App {
             discord_webhook: self.discord_webhook.clone(),
             discord_announce: self.discord_announce,
             last_join: self.join_code.clone(),
+            login_server: self.account.server.clone(),
+            discord_token: self.account.token.clone(),
+            discord_user: self.account.user.clone(),
+            login_key: self.account.key.clone(),
+            login_iss: self.account.key_iss.clone(),
+            require_login: self.account.require_login,
         };
         if let Ok(t) = serde_json::to_string(&p) {
             let _ = std::fs::write(docs_dir().join(".prefs.json"), t);
@@ -408,6 +435,11 @@ impl App {
                 self.save_prefs();
                 self.modal = Modal::Team;
             }
+            TextPurpose::LoginServer => {
+                self.account.server = t.trim().to_string();
+                self.save_prefs();
+                self.modal = Modal::Team;
+            }
             TextPurpose::Webhook => {
                 self.discord_webhook = t.trim().to_string();
                 self.save_prefs();
@@ -448,6 +480,7 @@ impl App {
         // Typing
         let max = match self.text_purpose {
             TextPurpose::Webhook => 400,
+            TextPurpose::LoginServer => 200,
             TextPurpose::Chat | TextPurpose::BehaviorText => 300,
             TextPurpose::JoinCode | TextPurpose::Relay => 120,
             _ => 64,
@@ -476,6 +509,7 @@ impl App {
             TextPurpose::JoinCode => "Join a Session - invite code",
             TextPurpose::Relay => "Relay Server (for internet play)",
             TextPurpose::Webhook => "Discord Webhook URL",
+            TextPurpose::LoginServer => "Login Server",
             TextPurpose::Chat => "Chat",
             TextPurpose::GameTitle => "Game Title",
             TextPurpose::BehaviorText => "Text",
@@ -500,12 +534,13 @@ impl App {
             TextPurpose::JoinCode => "e.g. 192.168.1.20 (same Wi-Fi) or ROOM@relay.example.com".into(),
             TextPurpose::Relay => "host[:port] of a nexus-relay server; empty = same Wi-Fi only".into(),
             TextPurpose::Webhook => "Discord: Server Settings > Integrations > Webhooks > Copy URL".into(),
+            TextPurpose::LoginServer => "Blank = your relay on port 9882, e.g. https://relay.example.com".into(),
             _ => String::new(),
         };
         if !hint.is_empty() {
             self.fonts.draw_fit(&hint, r.x + 14.0 * s, r.y + 88.0 * s, fs * 0.85, r.w - 28.0 * s, Theme::text_dim());
         }
-        if matches!(self.text_purpose, TextPurpose::JoinCode | TextPurpose::Relay | TextPurpose::Webhook | TextPurpose::Chat | TextPurpose::BehaviorText) {
+        if matches!(self.text_purpose, TextPurpose::JoinCode | TextPurpose::Relay | TextPurpose::Webhook | TextPurpose::LoginServer | TextPurpose::Chat | TextPurpose::BehaviorText) {
             let pr = Rect::new(r.x + r.w - 84.0 * s, r.y + 8.0 * s, 70.0 * s, 24.0 * s);
             if self.button(pr, "Paste", false) {
                 self.paste_into_text(max);

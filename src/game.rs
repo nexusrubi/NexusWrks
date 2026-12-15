@@ -562,7 +562,7 @@ impl App {
 
     /// Name, colour and network id for the local player.
     pub fn my_identity(&self) -> (String, Color, u32) {
-        let name = if self.player_name.trim().is_empty() { "Player".to_string() } else { self.player_name.clone() };
+        let name = self.player_name_or_default();
         match &self.net {
             Some(n) => (name, n.my_color(), n.my_id),
             None => (name, crate::net::peer_color(1), 1),

@@ -40,6 +40,7 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
   * **Scripts** in [Rhai](https://rhai.rs), a small Rust-like language, with a code editor (templates, API help, syntax colours, error checking). Events are `start()`, `update(dt)`, `touched(player)` and `collected(player)`. Scripts can move, rotate, hide, recolour and destroy objects, `spawn_part(...)`, show messages, play sounds and effects, and end the game.
   * **Game Settings**: title, camera, walk speed, jump height, gravity, respawn height, time limit, score to win and max players. HUD with score, timer, leaderboard, banners and a win screen.
   * **File → New Game (Lava Obby template)**: a ready-to-play obstacle course to start from.
+* **Discord accounts:** **Log in with Discord** (Team window) opens your browser, you approve on Discord and come back logged in with your Discord name and avatar. The login is remembered for 30 days. In sessions everyone sees who's a verified Discord player, and hosts can tick **Only players logged in with Discord can join**. Guests can still play with a typed name when that's off. Needs a relay server with Discord login turned on ([see below](#discord-login-accounts)).
 * **Team Create and multiplayer** (Team button in the top bar, or File → Team Create):
   * **Host** a session and others **Join** with the invite code. Everyone edits the same scene live, sees each other's selections in their own colour, and can chat.
   * Press Play and everyone plays the game together. The host runs the game and the others join as players.
@@ -88,7 +89,7 @@ cargo build --release --manifest-path tools/nexusworks-mcp/Cargo.toml
 | Tool | What it does |
 | --- | --- |
 | `scene_inspect` | Lists every object (transform, material, armature bones and pose, skin bindings, light/camera settings, mesh size, modifiers, keyframes and their interpolation, texture), plus the mode, theme, brushes, animation editor, timeline, world, render settings and current file. Can also return a mesh's vertices and faces. |
-| `scene_command` | One action: `create`, `set`, `look_at`, `delete`, `duplicate`, `select`, `mesh` (build any mesh from vertices and faces), `get_mesh`, `modifier`, `edit` (extrude, subdivide, merge, fill, flip, delete, plus move/rotate/scale of the selection), `mode` (object/edit/sculpt/paint/pose), `bone` (list, add, extrude, set, remove bones), `pose` (rotate, move or scale bones, reset, and keyframe the pose), `parent` (bind meshes to an armature with automatic weights, or clear it), `add_part` (ready-made physics parts), `physics` (anchored, rigid/squishy, bounciness, friction, VFX, SFX, explode, world gravity), `simulate` (play, stop, or run the physics for N seconds and report where everything landed), `play_sound`, `behavior` (add, set, remove or list game behaviours), `script` (write, check or read Rhai scripts, or use a template), `add_game_part`, `game` (game settings; play, stop, or play the game for N seconds with a move/jump input and report positions, scores and the log), `new_game`, `team` (host, join, leave, chat, status), `discord` (post to a webhook), `sculpt` (any brush along a stroke of 3D points), `sculpt_detail`, `paint` (brush strokes or fill in any colour), `texture` (create, clear, remove, save PNG), `keyframe` (with interpolation), `keyframe_edit` (list, delete, move, set values, change interpolation), `anim_editor` (timeline/dope sheet/graph), `theme`, `timeline`, `world`, `view`, `render`, `render_status`, `save`, `open`, `list_files`, `export_obj`, `new_scene`, `clear_scene`, `demo`, `undo`, `redo`. |
+| `scene_command` | One action: `create`, `set`, `look_at`, `delete`, `duplicate`, `select`, `mesh` (build any mesh from vertices and faces), `get_mesh`, `modifier`, `edit` (extrude, subdivide, merge, fill, flip, delete, plus move/rotate/scale of the selection), `mode` (object/edit/sculpt/paint/pose), `bone` (list, add, extrude, set, remove bones), `pose` (rotate, move or scale bones, reset, and keyframe the pose), `parent` (bind meshes to an armature with automatic weights, or clear it), `add_part` (ready-made physics parts), `physics` (anchored, rigid/squishy, bounciness, friction, VFX, SFX, explode, world gravity), `simulate` (play, stop, or run the physics for N seconds and report where everything landed), `play_sound`, `behavior` (add, set, remove or list game behaviours), `script` (write, check or read Rhai scripts, or use a template), `add_game_part`, `game` (game settings; play, stop, or play the game for N seconds with a move/jump input and report positions, scores and the log), `new_game`, `team` (host, join, leave, chat, status), `discord` (post to a webhook), `account` (Discord login status, log in, log out, require login), `sculpt` (any brush along a stroke of 3D points), `sculpt_detail`, `paint` (brush strokes or fill in any colour), `texture` (create, clear, remove, save PNG), `keyframe` (with interpolation), `keyframe_edit` (list, delete, move, set values, change interpolation), `anim_editor` (timeline/dope sheet/graph), `theme`, `timeline`, `world`, `view`, `render`, `render_status`, `save`, `open`, `list_files`, `export_obj`, `new_scene`, `clear_scene`, `demo`, `undo`, `redo`. |
 | `scene_batch` | Several commands as **one undo step**. If any command fails, the whole batch is rolled back. |
 | `scene_screenshot` | PNG of the app window. With `render_image: true` it returns the latest path-traced render. |
 
@@ -172,6 +173,26 @@ cargo run --release            # or: docker build -t nexus-relay . && docker run
 
 Then in NexusWorks: **Team → Relay** = `your-server:9881`, **Host via Relay (Internet)**, and send the invite code (`ROOM@your-server:9881`) to your friends, for example with **Post invite to Discord**. The relay only forwards data between the players of a room; the scene lives on the host's device. Port-forwarding TCP 9880 on the host's router also works without a relay.
 
+## Discord login (accounts)
+
+The relay server also runs the "Log in with Discord" service. Discord only gives accounts to a server that holds your Discord app's secret, so this can't live inside the app.
+
+1. Go to <https://discord.com/developers/applications> → **New Application** (name it e.g. *NexusWorks*).
+2. **OAuth2** page: copy the **Client ID**, reset and copy the **Client Secret**, and under **Redirects** add `https://YOUR-SERVER/auth/callback`.
+3. Run the relay with these settings:
+
+```sh
+cd relay
+DISCORD_CLIENT_ID=123456789 DISCORD_CLIENT_SECRET=xxxx PUBLIC_URL=https://YOUR-SERVER cargo run --release
+# or with Docker:
+docker run -p 9881:9881 -p 9882:9882 -v nexus-data:/data \
+  -e DISCORD_CLIENT_ID=123456789 -e DISCORD_CLIENT_SECRET=xxxx -e PUBLIC_URL=https://YOUR-SERVER nexus-relay
+```
+
+The login service listens on port 9882 (`HTTP_PORT`). Put HTTPS in front of it, for example with [Caddy](https://caddyserver.com): `caddy reverse-proxy --from YOUR-SERVER --to localhost:9882`. `PUBLIC_URL` is the address people reach it at, the same one you added as a Redirect. The relay signs logins with a key it keeps in `nexus-relay-key.pk8` (`NEXUS_KEY_FILE`); keep that file so logins survive restarts.
+
+In the app: **Team → Login server** = `https://YOUR-SERVER` (left blank, it uses your relay's address on port 9882), then **Log in with Discord**. Logins are signed by the server, so a host checks who joined without asking the server, and a player can't pretend to be someone else's Discord account. Only your Discord ID, display name and avatar are used (the `identify` scope); the app never sees your Discord password or email.
+
 ## Downloads (APK & IPA)
 
 Each push runs [`.github/workflows/build.yml`](.github/workflows/build.yml). It builds:
@@ -227,6 +248,7 @@ On Linux, sound needs the ALSA headers (`sudo apt install libasound2-dev`). The 
 | `src/game.rs`, `src/game_ui.rs` | Game maker: Play mode, player controller, behaviours, HUD, Game tab, script editor, obby template |
 | `src/script.rs` | Rhai scripting API and templates |
 | `src/net.rs`, `src/team_ui.rs` | Team Create and multiplayer (LAN and relay), chat, Discord webhooks, Team window |
+| `src/account.rs` | Log in with Discord: login flow, token checks, avatars, opening the browser on each platform |
 | `src/mcp_game.rs` | MCP `behavior`, `script`, `game`, `add_game_part`, `new_game`, `team` and `discord` actions |
 | `relay/` | `nexus-relay`, the room relay server for internet play (with a Dockerfile) |
 | `src/mcp_physics.rs` | MCP `physics`, `add_part`, `simulate` and `play_sound` actions |

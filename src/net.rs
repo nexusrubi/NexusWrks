@@ -49,6 +49,9 @@ pub fn peer_color(id: u32) -> Color {
 pub struct PeerInfo {
     pub id: u32,
     pub name: String,
+    /// Checked by the host from the player's Discord login token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discord: Option<crate::account::DiscordUser>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq)]
@@ -115,7 +118,12 @@ pub struct GameNet {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Msg {
-    Hello { name: String, version: u32 },
+    Hello {
+        name: String,
+        version: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token: Option<String>,
+    },
     Welcome { id: u32, peers: Vec<PeerInfo>, objects: Vec<NetObj>, world: Value, game: bool },
     Reject { reason: String },
     Peer { info: PeerInfo },
@@ -493,6 +501,10 @@ impl App {
     /// Starts hosting (directly on port 9880, or through `relay` if given).
     pub fn net_host(&mut self, relay: Option<String>) -> Result<String, String> {
         self.net_leave();
+        // To check the Discord logins of people who join.
+        if self.account.key.is_empty() || self.account.require_login {
+            self.account_fetch_key();
+        }
         let (tx, rx) = channel();
         let (out, invite, status) = match relay.filter(|r| !r.trim().is_empty()) {
             None => {
@@ -606,6 +618,7 @@ impl App {
         let (tx, rx) = channel();
         let (wtx, wrx) = channel::<Arc<Vec<u8>>>();
         let name = self.player_name_or_default();
+        let token = Some(self.account.token.clone()).filter(|t| !t.is_empty() && self.account.user.is_some());
         std::thread::spawn(move || {
             let s = match connect(&addr) {
                 Ok(s) => s,
@@ -621,7 +634,7 @@ impl App {
                     return;
                 }
             }
-            let hello = Msg::Hello { name, version: PROTOCOL };
+            let hello = Msg::Hello { name, version: PROTOCOL, token };
             if write_frame(&mut s, &serde_json::to_vec(&hello).unwrap()).is_err() {
                 let _ = tx.send(Inbound::Error("Connection closed".into()));
                 return;
@@ -698,6 +711,9 @@ impl App {
     }
 
     pub fn player_name_or_default(&self) -> String {
+        if let Some(n) = self.account_name() {
+            return n;
+        }
         if self.player_name.trim().is_empty() {
             "Player".into()
         } else {
@@ -845,7 +861,7 @@ impl App {
         let role = self.net.as_ref().unwrap().role;
         match (role, m) {
             // ---------------- host side
-            (Role::Host, Msg::Hello { name, version }) => {
+            (Role::Host, Msg::Hello { name, version, token }) => {
                 let n = self.net.as_mut().unwrap();
                 if version != PROTOCOL {
                     n.send_to(conn, &Msg::Reject { reason: format!("Different NexusWorks version (protocol {version}, host has {PROTOCOL}). Update both apps.") });
@@ -856,12 +872,26 @@ impl App {
                     n.send_to(conn, &Msg::Reject { reason: "The session is full".into() });
                     return;
                 }
-                let mut name = name.trim().chars().take(24).collect::<String>();
+                let discord = token.as_deref().and_then(|t| self.account_verify(t));
+                if discord.is_none() && self.account.require_login {
+                    let n = self.net.as_mut().unwrap();
+                    let reason = if token.is_some() {
+                        "Your Discord login couldn't be checked - log in again with the same server as the host (Team > Log in with Discord)"
+                    } else {
+                        "This session needs a Discord login: Team > Log in with Discord, then join again"
+                    };
+                    n.send_to(conn, &Msg::Reject { reason: reason.into() });
+                    return;
+                }
+                let mut name = match &discord {
+                    Some(u) => u.name.clone(),
+                    None => name.trim().chars().take(24).collect::<String>(),
+                };
                 if name.is_empty() {
                     name = format!("Player {conn}");
                 }
-                let info = PeerInfo { id: conn, name: name.clone() };
-                let mut peers = vec![PeerInfo { id: 1, name: self.player_name_or_default() }];
+                let info = PeerInfo { id: conn, name: name.clone(), discord };
+                let mut peers = vec![PeerInfo { id: 1, name: self.player_name_or_default(), discord: self.account.user.clone() }];
                 peers.extend(self.net.as_ref().unwrap().peers.iter().cloned());
                 // The full scene at rest (positions before any playtest).
                 let scene = self.scene_at_rest();
