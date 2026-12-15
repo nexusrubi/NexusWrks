@@ -4,6 +4,7 @@
 use crate::app::*;
 use crate::anim::AnimView;
 use crate::edit::{EditOp, SelMode};
+use crate::physics::Part;
 use crate::scene::Interp;
 use crate::sculpt::{Mode, PaintBrush, SculptBrush};
 use crate::gfx::*;
@@ -153,7 +154,7 @@ impl App {
     }
 
     /// Collapsible panel header; returns whether the panel is open.
-    fn panel_header(&mut self, r: Rect, title: &'static str) -> bool {
+    pub fn panel_header(&mut self, r: Rect, title: &'static str) -> bool {
         let s = self.s();
         let open = !self.collapsed.contains(title);
         round_rect(r, 4.0 * s, if self.hover(r) { lighten(Theme::panel_head(), 0.03) } else { Theme::panel_head() });
@@ -327,6 +328,16 @@ impl App {
                 Header("Armature"),
                 Item("Single Bone", "", Action::Add(Kind::Armature)),
                 Item("Human Rig", "", Action::AddHumanRig),
+                Header("Physics (F5 to playtest)"),
+                Item("Part", "", Action::AddPart(Part::Part)),
+                Item("Bouncy Ball", "", Action::AddPart(Part::Ball)),
+                Item("Jelly Cube (squishy)", "", Action::AddPart(Part::JellyCube)),
+                Item("Squishy Ball", "", Action::AddPart(Part::SquishyBall)),
+                Item("Metal Crate", "", Action::AddPart(Part::MetalCrate)),
+                Item("Bomb", "", Action::AddPart(Part::Bomb)),
+                Item("Fireball", "", Action::AddPart(Part::Fireball)),
+                Item("Platform (anchored)", "", Action::AddPart(Part::Platform)),
+                Item("Ramp (anchored)", "", Action::AddPart(Part::Ramp)),
             ],
             MenuId::Armature => vec![
                 Item("Extrude Bone", "E", Action::BoneExtrude),
@@ -433,6 +444,10 @@ impl App {
                 Sep,
                 Item("Parent to Armature (Auto Weights)", "Ctrl P", Action::ParentArmature),
                 Item("Clear Parent", "Alt P", Action::ClearParent),
+                Sep,
+                Item("Play Physics Test", "F5", Action::PhysPlay),
+                Item("Enable Physics", "", Action::PhysEnable),
+                Item("Remove Physics", "", Action::PhysRemove),
                 Sep,
                 Item("Duplicate Objects", "Shift D", Action::Duplicate),
                 Item("Delete", "X", Action::Delete),
@@ -541,7 +556,8 @@ impl App {
         }
         let mut x = r.x + pad + ls + 6.0 * s;
         let bs = r.h - 6.0 * s;
-        let right_reserved = 2.0 * bs + 2.0 * s + pad + 8.0 * s;
+        let play_w = bs * 1.6;
+        let right_reserved = 2.0 * bs + 2.0 * s + pad + 8.0 * s + play_w + 8.0 * s;
         let all = [("File", MenuId::File), ("Edit", MenuId::Edit), ("Render", MenuId::Render), ("Window", MenuId::Window), ("Help", MenuId::Help)];
         let all_w: f32 = all.iter().map(|(l, _)| self.fonts.width(l, fs) + 14.0 * s).sum();
         let compact = x + all_w > r.x + r.w - right_reserved;
@@ -576,6 +592,18 @@ impl App {
         rx -= bs + 2.0 * s;
         if self.icon_button(Rect::new(rx, r.y + 3.0 * s, bs, bs), Icon::Undo, false, true) {
             self.act(Action::Undo);
+        }
+        // Physics playtest (like a game engine's Play button).
+        rx -= play_w + 8.0 * s;
+        let pr = Rect::new(rx, r.y + 4.0 * s, play_w, bs - 2.0 * s);
+        let playing = self.phys.is_some();
+        round_rect(pr, pr.h / 2.0, if playing { hex(0xc0392b) } else { hex(0x2f9e55) });
+        if self.hover(pr) {
+            round_rect_outline(pr, pr.h / 2.0, 1.5, WHITE);
+        }
+        icon(if playing { Icon::Stop } else { Icon::Play }, pr.center(), pr.h * 0.55, WHITE);
+        if self.click(pr) {
+            self.act(Action::PhysPlay);
         }
         // Workspace tabs (when there's room)
         x += 12.0 * s;
@@ -654,6 +682,7 @@ impl App {
             self.draw_edit_2d(&rv);
         }
         self.draw_rig_2d(&rv);
+        self.fx.draw(&rv);
         // Origins of selected objects
         for (i, o) in self.scene.objects.iter().enumerate() {
             if o.selected && o.visible && !self.in_edit() && !self.in_rig() {
@@ -1281,6 +1310,7 @@ impl App {
         } else if self.prop_tab == PropTab::Bone {
             self.prop_tab = PropTab::Object;
         }
+        tabs.push((PropTab::Physics, Icon::Physics, hex(0x4fc3a1)));
         if self.in_brush_mode() {
             tabs.insert(0, (PropTab::Tool, if self.sculpt_obj.is_some() { Icon::Sculpt } else { Icon::Paint }, hex(0xd9a35f)));
         } else if self.prop_tab == PropTab::Tool {
@@ -1315,6 +1345,7 @@ impl App {
             PropTab::Modifiers => self.props_modifiers(x, &mut y, w),
             PropTab::Tool => self.props_tool(x, &mut y, w),
             PropTab::Bone => self.props_bone(x, &mut y, w),
+            PropTab::Physics => self.props_physics(x, &mut y, w),
             PropTab::World => self.props_world(x, &mut y, w),
             PropTab::Render => self.props_render(x, &mut y, w),
         }
@@ -2072,7 +2103,11 @@ impl App {
         let s = self.s();
         draw_rectangle(r.x, r.y, r.w, r.h, Theme::header());
         let fs = self.fs() * 0.92;
-        let hints = if self.ptr.touch {
+        let hints = if self.phys.is_some() && self.ptr.touch {
+            "PLAYTEST    Drag parts to throw them    Red button: stop"
+        } else if self.phys.is_some() {
+            "PLAYTEST    Drag parts to throw them    F5 / Esc / Stop button: back to editing"
+        } else if self.ptr.touch {
             "Tap: Select    Drag: Orbit    Two fingers: Pan / Zoom"
         } else {
             "LMB: Select / Orbit    MMB: Rotate View    Shift MMB: Pan    RMB: Context Menu"
@@ -2223,6 +2258,8 @@ impl App {
             ("R / G / S (Pose Mode)", "Rotate / move / scale bones"),
             ("Alt R / Alt G / Alt S", "Clear pose rotation / location / scale"),
             ("Ctrl P / Alt P", "Parent mesh to armature / clear"),
+            ("F5 (or green Play button)", "Physics playtest  /  stop"),
+            ("Drag a part while playing", "Grab and throw it"),
             ("X I S G F P (Sculpt)", "Draw / Inflate / Smooth / Grab / Flatten / Pinch"),
             ("D S E F (Paint)", "Draw / Soften / Erase / Fill"),
             ("[ ]  /  Ctrl drag", "Brush radius  /  invert brush"),

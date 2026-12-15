@@ -33,6 +33,15 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
   * **Pose Mode** (`Ctrl Tab`, or `Tab` back from Edit Mode): rotate, move and scale bones with the gizmo. Children follow their parents. Clear the pose (`Alt R`, `Alt G`, `Alt S`). The Bone tab has the pose fields, Clear Pose and Insert Keyframe.
   * **Skinning:** select meshes, then the armature, and use **Parent to Armature** (`Ctrl P`). Automatic weights bind each vertex to the nearest bones (up to 4), and the meshes deform live as you pose, in the viewport and in renders. **Clear Parent** (`Alt P`) unbinds.
   * **Pose animation:** keyframes on an armature store the whole pose and interpolate between keys with the usual interpolation types.
+* **Physics playtest** (`F5`, or the green ▶ button in the top bar):
+  * **Add → Physics:** Part, Bouncy Ball, Jelly Cube, Squishy Ball, Metal Crate, Bomb, Fireball, and anchored Platform and Ramp pieces. Any mesh can get physics in **Properties → Physics** (the green ball tab).
+  * **Anchored or unanchored:** unanchored parts fall, tumble, roll and stack. Anchored parts, and meshes without physics, stay put and act as solid ground. There's also a floor at Z = 0.
+  * **Rigid or squishy:** squishy bodies squash when they land, jiggle and spring back up. Squishiness, bounciness, friction, mass and gravity can be set per part. Start velocity and spin let you launch things.
+  * **Drag parts while playing to grab and throw them** (mouse or finger).
+  * **VFX:** impact bursts (Dust, Sparks, Confetti, Stars, Splash, Explosion) and trails (Fire, Smoke, Sparkles, Bubbles, Rainbow).
+  * **SFX:** impact sounds (Boing, Thud, Clink, Pop, Splat, Squish, Boom), synthesised in the app; louder hits play louder. Tap a sound in the panel to hear it.
+  * **Explode on impact:** blows the part up and knocks nearby parts away.
+  * Stop (`F5`, `Esc` or the red button) puts everything back where it started. World settings: gravity, floor, speed, effects on/off and volume.
 * **Rendering:** F12 renders through the scene camera with the **Nexus Path Tracer**: a progressive, multi-threaded CPU path tracer with a BVH, soft shadows, glossy metals, emission, world lighting and filmic tone mapping. Samples, bounces and resolution % are in Properties → Render. **Save PNG** writes the image to `renders/`. The fast **Raster** engine is still there.
 * **Files:** File → Save / Save As / Open (`Ctrl S`, `Ctrl Shift S`, `Ctrl O`) with `.nexus` files (JSON), and File → Export OBJ (`Ctrl E`). Files go to `Documents/NexusWorks` on desktop, the Files app on iPhone/iPad (*On My iPhone → NexusWorks*), and the app's own storage on Android.
 * **AI control (MCP):** a built-in [Model Context Protocol](https://modelcontextprotocol.io) server lets AI agents build, edit, animate and render scenes. See [below](#ai-control-mcp).
@@ -42,11 +51,13 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
   * Drag the gizmo handles, or drag a selected object, to move it.
   * In portrait mode, the Outliner and Properties move to a tabbed bottom panel.
   * Window → Larger/Smaller Interface changes the size of the interface.
-* **Desktop shortcuts** (Blender-style): `Tab`, `Ctrl Tab`, `Ctrl P`/`Alt P`, `G R S W`, `E`, `Shift A`, `Shift D`, `X`, `A`/`Alt A`, `H`/`Alt H`, `I`, `T`, `F2`, `Space`, numpad views, `Home`, `F12`, `Ctrl Z`, `Ctrl S`, `Ctrl O`, `[` `]`. Help → Shortcuts & Gestures lists them all.
+* **Desktop shortcuts** (Blender-style): `Tab`, `Ctrl Tab`, `Ctrl P`/`Alt P`, `F5`, `G R S W`, `E`, `Shift A`, `Shift D`, `X`, `A`/`Alt A`, `H`/`Alt H`, `I`, `T`, `F2`, `Space`, numpad views, `Home`, `F12`, `Ctrl Z`, `Ctrl S`, `Ctrl O`, `[` `]`. Help → Shortcuts & Gestures lists them all.
 
 ## AI control (MCP)
 
 NexusWorks runs an MCP server inside the app, at **`http://127.0.0.1:9876/mcp`** (Streamable HTTP, JSON responses). On desktop it starts automatically. On a phone, turn it on in **File → Preferences (AI / MCP)**.
+
+**File → Preferences (AI / MCP)** has **Copy** buttons for the endpoint and the token, plus **Copy Claude Code command** and **Copy JSON config** (for Cursor, Claude Desktop and other clients). Paste the result where your AI client asks for it.
 
 Add it to Claude Code:
 
@@ -65,7 +76,7 @@ cargo build --release --manifest-path tools/nexusworks-mcp/Cargo.toml
 | Tool | What it does |
 | --- | --- |
 | `scene_inspect` | Lists every object (transform, material, armature bones and pose, skin bindings, light/camera settings, mesh size, modifiers, keyframes and their interpolation, texture), plus the mode, theme, brushes, animation editor, timeline, world, render settings and current file. Can also return a mesh's vertices and faces. |
-| `scene_command` | One action: `create`, `set`, `look_at`, `delete`, `duplicate`, `select`, `mesh` (build any mesh from vertices and faces), `get_mesh`, `modifier`, `edit` (extrude, subdivide, merge, fill, flip, delete, plus move/rotate/scale of the selection), `mode` (object/edit/sculpt/paint/pose), `bone` (list, add, extrude, set, remove bones), `pose` (rotate, move or scale bones, reset, and keyframe the pose), `parent` (bind meshes to an armature with automatic weights, or clear it), `sculpt` (any brush along a stroke of 3D points), `sculpt_detail`, `paint` (brush strokes or fill in any colour), `texture` (create, clear, remove, save PNG), `keyframe` (with interpolation), `keyframe_edit` (list, delete, move, set values, change interpolation), `anim_editor` (timeline/dope sheet/graph), `theme`, `timeline`, `world`, `view`, `render`, `render_status`, `save`, `open`, `list_files`, `export_obj`, `new_scene`, `clear_scene`, `demo`, `undo`, `redo`. |
+| `scene_command` | One action: `create`, `set`, `look_at`, `delete`, `duplicate`, `select`, `mesh` (build any mesh from vertices and faces), `get_mesh`, `modifier`, `edit` (extrude, subdivide, merge, fill, flip, delete, plus move/rotate/scale of the selection), `mode` (object/edit/sculpt/paint/pose), `bone` (list, add, extrude, set, remove bones), `pose` (rotate, move or scale bones, reset, and keyframe the pose), `parent` (bind meshes to an armature with automatic weights, or clear it), `add_part` (ready-made physics parts), `physics` (anchored, rigid/squishy, bounciness, friction, VFX, SFX, explode, world gravity), `simulate` (play, stop, or run the physics for N seconds and report where everything landed), `play_sound`, `sculpt` (any brush along a stroke of 3D points), `sculpt_detail`, `paint` (brush strokes or fill in any colour), `texture` (create, clear, remove, save PNG), `keyframe` (with interpolation), `keyframe_edit` (list, delete, move, set values, change interpolation), `anim_editor` (timeline/dope sheet/graph), `theme`, `timeline`, `world`, `view`, `render`, `render_status`, `save`, `open`, `list_files`, `export_obj`, `new_scene`, `clear_scene`, `demo`, `undo`, `redo`. |
 | `scene_batch` | Several commands as **one undo step**. If any command fails, the whole batch is rolled back. |
 | `scene_screenshot` | PNG of the app window. With `render_image: true` it returns the latest path-traced render. |
 
@@ -110,6 +121,19 @@ Rigging from an AI: `create` with `"type": "armature"` takes `"preset": "human"`
 ]}
 ```
 
+Physics testing from an AI: build a scene, run it for a few seconds, read back the results, then take a screenshot:
+
+```json
+{"commands": [
+  {"action": "add_part", "part": "platform", "location": [0, 0, 1]},
+  {"action": "add_part", "part": "jelly_cube", "location": [0, 0, 3], "squishiness": 0.8, "trail_fx": "sparkles"},
+  {"action": "create", "type": "uv_sphere", "name": "Rock", "location": [0.2, 0, 5], "scale": 0.3, "physics": {"bounciness": 0.7, "impact_fx": "sparks", "sound": "clink"}},
+  {"action": "simulate", "op": "step", "seconds": 2.5}
+]}
+```
+
+`simulate` returns each body's location, velocity and whether it is resting, plus recent impacts and anything that exploded. `{"action": "simulate", "op": "stop"}` resets the scene.
+
 **Controlling a phone from your computer:** in Preferences, turn on *Allow other devices on Wi-Fi*. The server then listens on the phone's Wi-Fi address and requires the token shown on screen, either as `?token=…` in the URL or as an `Authorization: Bearer …` header. The Preferences screen shows the full endpoint to copy. Without that option the server only accepts connections from the device itself. Requests from web pages (any `Origin` other than localhost) are always refused.
 
 Environment variables: `NEXUS_MCP_PORT` changes the port, `NEXUS_MCP=0` turns the server off at startup, `NEXUS_MCP=lan` starts it in Wi-Fi mode, and `NEXUS_DOCS` changes the documents folder.
@@ -148,6 +172,8 @@ NEXUS_MOBILE=1 cargo run --release  # desktop window with phone-sized UI
 ./scripts/build_ios.sh              # -> dist/NexusWorks.ipa (needs macOS + Xcode)
 ```
 
+On Linux, sound needs the ALSA headers (`sudo apt install libasound2-dev`). The app still runs on a machine with no sound card.
+
 ## Project layout
 
 | Path | What |
@@ -161,6 +187,11 @@ NEXUS_MOBILE=1 cargo run --release  # desktop window with phone-sized UI
 | `src/sculpt.rs` | Modes, Sculpt brushes, Texture Paint (image textures, UV atlas), Tool properties |
 | `src/anim.rs` | Dope Sheet and Graph Editor |
 | `src/rig.rs` | Armatures, bones, Edit/Pose Mode, automatic weights and skinning, Bone properties |
+| `src/physics.rs` | Physics playtest: shape-matching rigid and squishy bodies, collisions, grab and throw, explosions |
+| `src/physics_ui.rs` | Properties → Physics tab |
+| `src/fx.rs`, `src/sfx.rs` | Particle VFX, and sound effects synthesised at startup |
+| `src/mcp_physics.rs` | MCP `physics`, `add_part`, `simulate` and `play_sound` actions |
+| `src/clip.rs` | System clipboard (including iOS) |
 | `src/pathtrace.rs` | Nexus Path Tracer (BVH, progressive multi-threaded rendering) |
 | `src/files.rs` | `.nexus` save/open, OBJ export, file browser, preferences screen |
 | `src/mcp.rs` | Built-in MCP server and its tools |

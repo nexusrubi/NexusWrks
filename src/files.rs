@@ -31,6 +31,8 @@ pub struct SaveFile {
     pub pt_bounces: u32,
     #[serde(default = "d_pct")]
     pub res_pct: f32,
+    #[serde(default)]
+    pub physics: crate::physics::PhysWorld,
 }
 
 fn d_samples() -> u32 {
@@ -200,7 +202,7 @@ impl App {
         SaveFile {
             app: "NexusWorks".into(),
             version: 1,
-            scene: self.scene.clone(),
+            scene: self.scene_at_rest(),
             frame: self.frame,
             frame_start: self.frame_start,
             frame_end: self.frame_end,
@@ -212,6 +214,7 @@ impl App {
             pt_samples: self.pt_samples,
             pt_bounces: self.pt_bounces,
             res_pct: self.res_pct,
+            physics: self.phys_world,
         }
     }
 
@@ -229,9 +232,11 @@ impl App {
         let path = docs_dir().join(format!("{name}.{EXT}"));
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let f: SaveFile = serde_json::from_str(&text).map_err(|e| format!("Not a NexusWorks file: {e}"))?;
+        self.phys_stop();
         self.push_undo();
         self.exit_modes();
         self.scene = f.scene;
+        self.phys_world = f.physics;
         for o in &mut self.scene.objects {
             o.uid = next_id();
             o.tex_rev = next_id();
@@ -489,7 +494,7 @@ impl App {
         let s = self.s();
         let fs = self.fs();
         let w = (460.0 * s).min(screen_width() - 16.0 * s);
-        let r = self.modal_box(w, 430.0 * s);
+        let r = self.modal_box(w, (452.0 + if self.mcp_lan { 38.0 } else { 0.0 }) * s);
         round_rect(r, 8.0 * s, Theme::menu());
         round_rect_outline(r, 8.0 * s, 1.0, Theme::outline());
         icon(Icon::Ai, vec2(r.x + 22.0 * s, r.y + 22.0 * s), 18.0 * s, Theme::active());
@@ -527,28 +532,42 @@ impl App {
         }
         y += rh + 8.0 * s;
         let url = self.mcp_url();
+        let running = on;
         self.fonts.draw("Endpoint", x, y, fs * 0.85, Theme::text_dim());
         y += 18.0 * s;
-        let ur = Rect::new(x, y, tw, 30.0 * s);
+        let cbw = 70.0 * s;
+        let ur = Rect::new(x, y, tw - cbw - 6.0 * s, rh);
         round_rect(ur, 4.0 * s, Theme::field());
         self.fonts.draw_fit(&url, ur.x + 8.0 * s, ur.center().y, fs * 0.9, ur.w - 16.0 * s, Theme::text());
-        y += 38.0 * s;
+        if self.button(Rect::new(x + tw - cbw, y, cbw, rh), "Copy", false) {
+            self.copy_to_clipboard(&url, "Endpoint copied", running);
+        }
+        y += rh + 8.0 * s;
         if self.mcp_lan {
             let tok = self.mcp.as_ref().map(|m| m.token.clone()).unwrap_or_default();
-            self.fonts.draw_fit(&format!("Token: {tok}"), x, y, fs * 0.9, tw, Theme::active());
-            y += 22.0 * s;
+            let tr = Rect::new(x, y, tw - cbw - 6.0 * s, rh);
+            round_rect(tr, 4.0 * s, Theme::field());
+            self.fonts.draw_fit(&format!("Token: {tok}"), tr.x + 8.0 * s, tr.center().y, fs * 0.9, tr.w - 16.0 * s, Theme::active());
+            if self.button(Rect::new(x + tw - cbw, y, cbw, rh), "Copy", false) {
+                self.copy_to_clipboard(&tok, "Token copied", running);
+            }
+            y += rh + 8.0 * s;
         }
-        let help = [
-            "Connect an AI agent (Claude Code, etc.):",
-            "claude mcp add --transport http nexusworks <endpoint>",
-            "Tools: scene_inspect, scene_command, scene_batch, scene_screenshot",
-        ];
-        for (i, l) in help.iter().enumerate() {
-            self.fonts.draw_fit(l, x, y, fs * 0.85, tw, if i == 1 { Theme::text() } else { Theme::text_dim() });
-            y += 19.0 * s;
-        }
-        y += 6.0 * s;
+        self.fonts.draw("Connect an AI agent:", x, y, fs * 0.85, Theme::text_dim());
+        y += 16.0 * s;
         let bw = (tw - 8.0 * s) / 2.0;
+        if self.button(Rect::new(x, y, bw, rh), "Copy Claude Code command", false) {
+            let cmd = format!("claude mcp add --transport http nexusworks \"{url}\"");
+            self.copy_to_clipboard(&cmd, "Command copied - paste it in a terminal", running);
+        }
+        if self.button(Rect::new(x + bw + 8.0 * s, y, bw, rh), "Copy JSON config", false) {
+            let json = format!("{{\n  \"mcpServers\": {{\n    \"nexusworks\": {{ \"type\": \"http\", \"url\": \"{url}\" }}\n  }}\n}}");
+            self.copy_to_clipboard(&json, "JSON config copied (Cursor, Claude Desktop, ...)", running);
+        }
+        y += rh + 6.0 * s;
+        self.fonts.draw_fit("Tools: scene_inspect, scene_command, scene_batch, scene_screenshot", x, y + 8.0 * s, fs * 0.8, tw, Theme::text_dim());
+        y += 22.0 * s;
+        y += 6.0 * s;
         if self.button(Rect::new(x, y, bw, rh), "Smaller UI", false) {
             self.act(Action::UiSmaller);
             self.modal = Modal::Prefs;
@@ -578,6 +597,16 @@ impl App {
                 self.act(Action::Theme(i as u8));
                 self.modal = Modal::Prefs;
             }
+        }
+    }
+
+    /// Copies text to the system clipboard and says so.
+    pub fn copy_to_clipboard(&mut self, text: &str, msg: &str, running: bool) {
+        crate::clip::copy(text);
+        if running {
+            self.toast(msg);
+        } else {
+            self.toast(format!("{msg} (the MCP server is off - turn it on above)"));
         }
     }
 }

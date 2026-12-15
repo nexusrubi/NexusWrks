@@ -2,15 +2,21 @@
 
 mod anim;
 mod app;
+mod clip;
 mod edit;
 mod files;
+mod fx;
 mod gfx;
 mod mcp;
+mod mcp_physics;
 mod mesh;
 mod panels;
 mod pathtrace;
+mod physics;
+mod physics_ui;
 mod scene;
 mod sculpt;
+mod sfx;
 mod rig;
 
 use macroquad::prelude::*;
@@ -36,6 +42,7 @@ fn window_conf() -> Conf {
 #[macroquad::main(window_conf)]
 async fn main() {
     let mut app = app::App::new();
+    app.sounds = Some(sfx::SoundBank::load().await);
     loop {
         app.frame();
         if app.quit {

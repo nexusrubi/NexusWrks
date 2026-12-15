@@ -34,6 +34,7 @@ pub enum Shading {
 pub enum PropTab {
     Tool,
     Bone,
+    Physics,
     Render,
     World,
     Object,
@@ -168,6 +169,11 @@ pub enum Action {
     SelectAllKeys,
     Theme(u8),
     AddHumanRig,
+    AddPart(crate::physics::Part),
+    /// Start / stop the physics playtest (F5).
+    PhysPlay,
+    PhysEnable,
+    PhysRemove,
     BoneExtrude,
     BoneAdd,
     ParentArmature,
@@ -394,6 +400,8 @@ pub enum Drag {
     Stroke,
     /// Dope Sheet / Graph Editor key drag.
     Keys(Box<KeyDrag>),
+    /// Dragging a part during the physics playtest.
+    Grab,
 }
 
 pub struct FieldPress {
@@ -474,6 +482,12 @@ pub struct App {
     pub edit: Option<EditState>,
     /// Armature Edit / Pose Mode.
     pub rig: Option<crate::rig::RigState>,
+    /// Running physics playtest.
+    pub phys: Option<crate::physics::PhysSim>,
+    pub phys_world: crate::physics::PhysWorld,
+    pub fx: crate::fx::Fx,
+    pub sounds: Option<crate::sfx::SoundBank>,
+    pub sounds_this_frame: u32,
     pub fonts: Fonts,
     pub logo: Texture2D,
     pub logo_small: Texture2D,
@@ -585,6 +599,11 @@ impl App {
             prev_modal: Modal::Splash,
             sculpt_obj: None,
             rig: None,
+            phys: None,
+            phys_world: Default::default(),
+            fx: Default::default(),
+            sounds: None,
+            sounds_this_frame: 0,
             paint_obj: None,
             stroke: None,
             brushes: Brushes::default(),
@@ -620,6 +639,10 @@ impl App {
         self.viewport_press();
         self.update_drag();
         self.tick_animation();
+        self.sounds_this_frame = 0;
+        if self.phys.is_some() {
+            self.phys_frame(get_frame_time());
+        }
 
         clear_background(Theme::gap());
         self.next_overlay_rects.clear();
@@ -809,6 +832,9 @@ impl App {
 
     pub fn act(&mut self, a: Action) {
         self.menu = None;
+        if matches!(a, Action::New | Action::Demo) {
+            self.phys_stop();
+        }
         if self.in_brush_mode() {
             match a {
                 Action::Add(_) | Action::AddHumanRig | Action::New | Action::Demo | Action::Open | Action::Hide | Action::ConvertToMesh | Action::Delete | Action::Duplicate => {
@@ -1157,6 +1183,44 @@ impl App {
             Action::ParentArmature => self.ui_parent(),
             Action::ClearParent => self.clear_parent(),
             Action::ClearPose => self.rig_clear_pose(3),
+            Action::AddPart(part) => {
+                self.push_undo();
+                let name = self.scene.unique_name(part.label());
+                // Drop it above the middle of the view, nudged so parts stack up.
+                let n = self.scene.objects.iter().filter(|o| o.physics.is_some()).count() as f32;
+                let t = self.view.target;
+                let at = vec3(t.x + (n * 1.7).sin() * 0.25, t.y + (n * 2.3).cos() * 0.25, 3.0 + (n % 4.0) * 0.6);
+                let o = part.make(name, at);
+                self.scene.deselect_all();
+                let mut o = o;
+                o.selected = true;
+                self.scene.objects.push(o);
+                self.scene.active = Some(self.scene.objects.len() - 1);
+                self.prop_tab = PropTab::Physics;
+                self.toast(format!("Added {} - press F5 (or the green Play button) to playtest", part.label()));
+            }
+            Action::PhysPlay => self.phys_toggle(),
+            Action::PhysEnable => {
+                let sel: Vec<usize> = (0..self.scene.objects.len()).filter(|&i| self.scene.objects[i].selected && self.scene.objects[i].kind.is_mesh()).collect();
+                if sel.is_empty() {
+                    return self.toast("Select a mesh object first");
+                }
+                self.push_undo();
+                for &i in &sel {
+                    if self.scene.objects[i].physics.is_none() {
+                        self.scene.objects[i].physics = Some(Default::default());
+                    }
+                }
+                self.prop_tab = PropTab::Physics;
+                self.toast(format!("Physics on for {} object(s) - unanchored, F5 to playtest", sel.len()));
+            }
+            Action::PhysRemove => {
+                self.push_undo();
+                for o in self.scene.objects.iter_mut().filter(|o| o.selected) {
+                    o.physics = None;
+                    o.sim = None;
+                }
+            }
             Action::Add(k) => {
                 self.push_undo();
                 let name = self.scene.unique_name(k.label());
@@ -1484,7 +1548,14 @@ impl App {
             return;
         }
         if is_key_pressed(KeyCode::Escape) {
-            self.menu = None;
+            if self.menu.is_some() {
+                self.menu = None;
+            } else if self.phys.is_some() {
+                self.phys_stop();
+            }
+        }
+        if is_key_pressed(KeyCode::F5) {
+            self.act(Action::PhysPlay);
         }
         let ctrl = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl) || is_key_down(KeyCode::LeftSuper);
         let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
@@ -1784,6 +1855,16 @@ impl App {
                     }
                     return;
                 }
+                if self.phys.is_some() {
+                    // Playtest: grab unanchored parts and throw them around.
+                    if let Some(i) = self.pick(&rv, p) {
+                        let (ro, rd) = rv.ray(p);
+                        if self.phys_grab(ro, rd, i) {
+                            self.drag = Drag::Grab;
+                            return;
+                        }
+                    }
+                }
                 if let Some(axis) = self.gizmo_hit(&rv, p) {
                     self.start_transform(&rv, axis, self.tool, p);
                     return;
@@ -1826,6 +1907,11 @@ impl App {
             Drag::Transform(_) => self.apply_transform(),
             Drag::Stroke => self.update_stroke(),
             Drag::Keys(_) => self.update_key_drag(),
+            Drag::Grab => {
+                let rv = self.main_render_view();
+                let (ro, rd) = rv.ray(self.ptr.pos);
+                self.phys_drag(ro, rd);
+            }
             _ => {}
         }
     }
@@ -1869,6 +1955,7 @@ impl App {
                     }
                 }
             }
+            Drag::Grab => self.phys_release(),
             Drag::Transform(_) => {
                 if !self.ptr.moved {
                     // A tap on the gizmo: put back the snapshot (undoes any jitter) and drop the step.
@@ -1958,7 +2045,7 @@ impl App {
     // ------------------------------------------------------------------ gizmo
 
     pub fn gizmo_target(&self) -> Option<Vec3> {
-        if self.tool == Tool::Select || self.in_brush_mode() {
+        if self.tool == Tool::Select || self.in_brush_mode() || self.phys.is_some() {
             return None;
         }
         if self.in_edit() {

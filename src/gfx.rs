@@ -311,6 +311,10 @@ pub enum Icon {
     Minus,
     Mirror,
     Bone,
+    Physics,
+    Stop,
+    Sparkle,
+    Sound,
 }
 
 /// Draws a vector icon centred at `c`, roughly `s` pixels across.
@@ -577,6 +581,33 @@ pub fn icon(ic: Icon, c: Vec2, s: f32, color: Color) {
             l(a, tl);
             l(b, tl);
             draw_circle(hd.x, hd.y, t * 1.4, color);
+        }
+        Icon::Physics => {
+            // A ball bouncing off the ground.
+            draw_circle(c.x + h * 0.25, c.y - h * 0.3, h * 0.42, color);
+            l(p(-0.9, 0.85), p(0.9, 0.85));
+            l(p(-0.75, -0.75), p(-0.45, -0.45));
+            l(p(-0.85, -0.2), p(-0.45, -0.2));
+            l(p(-0.6, 0.45), p(-0.25, 0.15));
+        }
+        Icon::Stop => draw_rectangle(c.x - h * 0.6, c.y - h * 0.6, h * 1.2, h * 1.2, color),
+        Icon::Sparkle => {
+            let star = |cx: f32, cy: f32, r: f32| {
+                let q = |x: f32, y: f32| vec2(c.x + (cx + x) * h, c.y + (cy + y) * h);
+                draw_triangle(q(0.0, -r), q(r * 0.28, 0.0), q(-r * 0.28, 0.0), color);
+                draw_triangle(q(0.0, r), q(r * 0.28, 0.0), q(-r * 0.28, 0.0), color);
+                draw_triangle(q(-r, 0.0), q(0.0, r * 0.28), q(0.0, -r * 0.28), color);
+                draw_triangle(q(r, 0.0), q(0.0, r * 0.28), q(0.0, -r * 0.28), color);
+            };
+            star(-0.2, 0.15, 0.75);
+            star(0.55, -0.55, 0.38);
+        }
+        Icon::Sound => {
+            draw_rectangle(c.x - h * 0.85, c.y - h * 0.28, h * 0.4, h * 0.56, color);
+            draw_triangle(p(-0.5, -0.28), p(-0.5, 0.28), p(0.05, -0.75), color);
+            draw_triangle(p(-0.5, 0.28), p(0.05, 0.75), p(0.05, -0.75), color);
+            arc(p(0.0, 0.0), h * 0.45, -0.8, 0.8, t, color);
+            arc(p(0.0, 0.0), h * 0.8, -0.8, 0.8, t, color);
         }
         Icon::Minus => {
             draw_circle_lines(c.x, c.y, h * 0.8, t, color);

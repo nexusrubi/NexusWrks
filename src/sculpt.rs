@@ -295,6 +295,9 @@ impl App {
         if m == self.mode() {
             return Ok(());
         }
+        if m != Mode::Object {
+            self.phys_stop();
+        }
         let prev_tab = self.prop_tab;
         // Keep the bone selection when hopping between armature Edit/Pose Mode.
         let prev_rig = self.rig.take();

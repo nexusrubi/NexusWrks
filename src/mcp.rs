@@ -251,7 +251,7 @@ fn tools_list() -> Value {
 }
 
 const ACTIONS: &[&str] = &[
-    "bone", "pose", "parent", "unparent",
+    "bone", "pose", "parent", "unparent", "physics", "add_part", "simulate", "play_sound",
     "create", "set", "transform", "material", "delete", "duplicate", "select", "mesh", "get_mesh", "modifier", "edit", "keyframe", "keyframe_edit", "timeline", "world", "view", "render",
     "render_status", "save", "open", "list_files", "export_obj", "new_scene", "clear_scene", "demo", "undo", "redo", "rename", "look_at", "shade", "visibility",
     "mode", "sculpt", "sculpt_detail", "paint", "texture", "anim_editor", "theme",
@@ -278,6 +278,10 @@ const COMMAND_HELP: &str = "Run one command in NexusWorks (a Blender-like 3D edi
 - bone: name (armature), op list|add|set|remove, bone (bone name), new_name, head, tail, roll, parent (name or null), connected, deform. add: bone name + head/tail (or extrude_from: parent bone name and tail).\n\
 - pose: name (armature), bones {\"bone name\": {rotation [x,y,z] degrees (bone-local, X bends a Z-up bone forward/back), location, scale}} (or bone + rotation/location/scale), delta (bool, add to current), reset (true = rest pose; or list of bones), keyframe (frame number: also insert a keyframe there). Returns posed bone tips in world space.\n\
 - parent: name or names[] (meshes), armature - binds meshes to the armature with automatic weights (do it in the rest pose); clear=true or action unparent removes the binding. Bound meshes then follow the pose; move the armature object to move the whole character.\n\
+- add_part: part (part|ball|jelly_cube|squishy_ball|metal_crate|bomb|fireball|platform|ramp), name, location, rotation, scale, plus any physics field. Ready-made physics objects with nice effects (platform and ramp are anchored).\n\
+- physics: name or names[], preset (part|ball|jelly|squishy_ball|metal|bomb|fireball|anchored), anchored (bool; unanchored parts fall), body (rigid|squishy), collision (auto|box|sphere), mass (kg), bounciness 0-1, friction 0-1.5, squishiness 0-1 (squishy bodies), gravity_scale, velocity [x,y,z] m/s and spin [x,y,z] deg/s at start, impact_fx (none|dust|sparks|confetti|stars|splash|explosion), trail_fx (none|fire|smoke|sparkles|bubbles|rainbow), sound (none|boing|thud|clink|pop|splat|squish|boom), explode (bool: blows up on a hard hit, pushing parts away), remove (bool). world {gravity, floor (ground plane at z=0), speed, sound, volume, vfx}. Meshes without physics are solid anchored colliders.\n\
+- simulate: op play|stop|pause|resume|step|status, seconds (step: run the playtest that long instantly, then pause so a screenshot shows the result), keep_playing. Returns every moving body (location, velocity, resting), recent impacts, removed (exploded/fallen) objects. stop puts everything back where it started. The user can also press F5 / the green Play button and drag parts to throw them.\n\
+- play_sound: sound (boing|thud|clink|pop|splat|squish|boom), volume.\n\
 - theme: theme (Blender Dark|Blender Light|Midnight|Nexus|Forest|High Contrast, or index 0-5). Without theme it lists them.\n\
 - timeline: frame, start, end, fps, play (bool).\n\
 - world: color, strength.\n\
@@ -649,6 +653,9 @@ impl App {
         if let Some(sk) = &o.skin {
             m.insert("parent_armature".into(), json!(sk.armature));
         }
+        if let Some(p) = &o.physics {
+            m.insert("physics".into(), crate::mcp_physics::physics_json(p));
+        }
         if let Some(t) = &o.texture {
             let fits = o.mesh.as_ref().map_or(false, |me| mesh::topo_sig(me) == t.sig);
             m.insert("texture".into(), json!({"size": t.size, "matches_mesh": fits}));
@@ -681,6 +688,7 @@ impl App {
             "view": {"shading": format!("{:?}", self.shading).to_lowercase(), "camera_view": self.view.cam_view, "orthographic": self.view.ortho},
             "file": self.current_file,
             "documents": crate::files::docs_dir().display().to_string(),
+            "physics": {"playtest": self.phys.is_some(), "paused": self.phys.as_ref().map(|s| s.paused), "time": self.phys.as_ref().map(|s| (s.time * 1000.0).round() / 1000.0), "world": self.phys_world_json()},
         }))
     }
 
@@ -803,7 +811,7 @@ impl App {
     pub fn mcp_cmd(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
         let action = str_arg(c, "action").ok_or("missing \"action\"")?.to_ascii_lowercase();
         // Commands that restructure objects leave Edit Mode.
-        if !matches!(action.as_str(), "view" | "render_status" | "list_files" | "get_mesh" | "timeline" | "world" | "select" | "mode" | "undo" | "redo" | "theme" | "anim_editor" | "render" | "save" | "export_obj" | "keyframe" | "insert_keyframe" | "keyframe_edit" | "sculpt" | "paint" | "texture" | "sculpt_detail" | "set" | "transform" | "material" | "rename" | "shade" | "visibility" | "light" | "camera" | "look_at" | "bone" | "bones" | "pose" | "parent" | "unparent") {
+        if !matches!(action.as_str(), "view" | "render_status" | "list_files" | "get_mesh" | "timeline" | "world" | "select" | "mode" | "undo" | "redo" | "theme" | "anim_editor" | "render" | "save" | "export_obj" | "keyframe" | "insert_keyframe" | "keyframe_edit" | "sculpt" | "paint" | "texture" | "sculpt_detail" | "set" | "transform" | "material" | "rename" | "shade" | "visibility" | "light" | "camera" | "look_at" | "bone" | "bones" | "pose" | "parent" | "unparent" | "physics" | "simulate" | "play_sound") {
             if action != "edit" {
                 self.edit = None;
             }
@@ -816,6 +824,10 @@ impl App {
             self.edit = None;
         }
         match action.as_str() {
+            "physics" => return self.mcp_physics(c, undo),
+            "add_part" | "part" => return self.mcp_add_part(c, undo),
+            "simulate" | "playtest" => return self.mcp_simulate(c),
+            "play_sound" | "sound" => return self.mcp_play_sound(c),
             "create" | "add" => {
                 let t = str_arg(c, "type").or_else(|| str_arg(c, "kind")).ok_or("create needs \"type\"")?;
                 let kind = parse_kind(t).ok_or_else(|| format!("unknown type \"{t}\""))?;
@@ -853,6 +865,21 @@ impl App {
                 if let Err(e) = self.apply_props(i, &c2) {
                     self.scene.objects.pop();
                     return Err(e);
+                }
+                if let Some(pj) = c.get("physics") {
+                    let mut p = self.scene.objects[i].physics.clone().unwrap_or_default();
+                    let r = match pj {
+                        Value::String(s) => crate::physics::Physics::preset(s).map(|v| p = v).ok_or_else(|| format!("unknown physics preset \"{s}\"")),
+                        Value::Bool(true) => Ok(()),
+                        _ => crate::mcp_physics::apply_physics_json(&mut p, pj),
+                    };
+                    if let Err(e) = r {
+                        self.scene.objects.pop();
+                        return Err(e);
+                    }
+                    if pj != &Value::Bool(false) {
+                        self.scene.objects[i].physics = Some(p);
+                    }
                 }
                 if c.get("select").and_then(|v| v.as_bool()).unwrap_or(true) {
                     self.select_only(i);
@@ -1290,12 +1317,14 @@ impl App {
                 Ok(json!({"exported": p.display().to_string()}))
             }
             "new_scene" | "reset" => {
+                self.phys_stop();
                 self.undo_point(undo);
                 self.scene = Scene::default_scene();
                 self.current_file = None;
                 Ok(json!({"objects": self.scene.objects.iter().map(|o| o.name.clone()).collect::<Vec<_>>()}))
             }
             "clear_scene" | "clear" => {
+                self.phys_stop();
                 self.undo_point(undo);
                 let keep_cam = c.get("keep_camera").and_then(|v| v.as_bool()).unwrap_or(false);
                 let keep_light = c.get("keep_lights").and_then(|v| v.as_bool()).unwrap_or(false);

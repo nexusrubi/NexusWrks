@@ -319,6 +319,12 @@ pub struct Object {
     /// Mesh deformed by an armature (parented with automatic weights).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skin: Option<crate::rig::Skin>,
+    /// Physics settings (Properties → Physics); `None` = a plain solid object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub physics: Option<crate::physics::Physics>,
+    /// Transform set by a running physics playtest (overrides pos/rot/scale).
+    #[serde(skip)]
+    pub sim: Option<Mat4>,
     /// Unique id (stable across undo; renewed on duplicate/load).
     #[serde(skip, default = "new_uid")]
     pub uid: u64,
@@ -355,6 +361,8 @@ impl Object {
             texture: None,
             armature: (kind == Kind::Armature).then(crate::rig::Armature::single),
             skin: None,
+            physics: None,
+            sim: None,
             tex_rev: next_id(),
             uid: next_id(),
             rev: next_id(),
@@ -373,6 +381,9 @@ impl Object {
     }
 
     pub fn matrix(&self) -> Mat4 {
+        if let Some(m) = self.sim {
+            return m;
+        }
         Mat4::from_scale_rotation_translation(self.scale, self.rotation(), self.pos)
     }
 
