@@ -14,17 +14,62 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
   * Orange outline around selected objects.
   * Move, rotate and scale gizmos, with optional snapping.
   * Perspective and orthographic views. Tap an axis on the navigation gizmo to jump to Front, Right, Top or another axis view. You can also look through the scene camera.
-* **Objects:** plane, cube, circle, UV sphere, icosphere, cylinder, cone, torus, empty, point light and camera. You can duplicate, delete, hide and unhide them, and clear their location, rotation or scale. Undo and redo are supported.
-* **Materials:** base colour (palette or RGB), metallic and roughness. Lights have colour and power. Cameras have a focal length.
+* **Objects:** plane, cube, circle, UV sphere, icosphere, cylinder, cone, torus, empty, point light and camera. You can duplicate, delete, hide, unhide and rename them, and clear their location, rotation or scale. Undo and redo are supported.
+* **Edit Mode (`Tab`):** real editable meshes with vertex, edge and face selection (`1 2 3`). Extrude (`E`), subdivide, delete vertices or faces (`X`), merge at centre (`M`), fill / make face (`F`) and flip normals (`Alt N`). Move, rotate and scale the selection with the gizmo. Shade Smooth / Flat.
+* **Modifiers** (Properties → wrench tab), non-destructive and stackable: Subdivision Surface (Catmull-Clark), Mirror, Array, Solidify, Smooth and Twist. Each one can be toggled, reordered, applied or removed.
+* **Materials:** base colour (palette or RGB), metallic, roughness and emission. Lights have colour, power and radius (soft shadows). Cameras have a focal length.
 * **Animation:** insert keyframes, auto-keying, and a timeline with scrubbing, playback, and jumping to the previous or next keyframe. Keyed fields turn yellow or green, as in Blender.
-* **Rendering:** F12 renders the scene through the scene camera at the resolution you choose.
+* **Rendering:** F12 renders through the scene camera with the **Nexus Path Tracer**: a progressive, multi-threaded CPU path tracer with a BVH, soft shadows, glossy metals, emission, world lighting and filmic tone mapping. Samples, bounces and resolution % are in Properties → Render. **Save PNG** writes the image to `renders/`. The fast **Raster** engine is still there.
+* **Files:** File → Save / Save As / Open (`Ctrl S`, `Ctrl Shift S`, `Ctrl O`) with `.nexus` files (JSON), and File → Export OBJ (`Ctrl E`). Files go to `Documents/NexusWorks` on desktop, the Files app on iPhone/iPad (*On My iPhone → NexusWorks*), and the app's own storage on Android.
+* **AI control (MCP):** a built-in [Model Context Protocol](https://modelcontextprotocol.io) server lets AI agents build, edit, animate and render scenes. See [below](#ai-control-mcp).
 * **Mobile-friendly:**
   * Large touch targets.
   * Tap to select, drag to orbit, two fingers to pan and pinch to zoom.
   * Drag the gizmo handles, or drag a selected object, to move it.
   * In portrait mode, the Outliner and Properties move to a tabbed bottom panel.
   * Window → Larger/Smaller Interface changes the size of the interface.
-* **Desktop shortcuts** (Blender-style): `G R S W`, `Shift A`, `Shift D`, `X`, `A`/`Alt A`, `H`/`Alt H`, `I`, `Space`, numpad views, `Home`, `F12`, `Ctrl Z`. Help → Shortcuts & Gestures lists them all.
+* **Desktop shortcuts** (Blender-style): `Tab`, `G R S W`, `E`, `Shift A`, `Shift D`, `X`, `A`/`Alt A`, `H`/`Alt H`, `I`, `F2`, `Space`, numpad views, `Home`, `F12`, `Ctrl Z`, `Ctrl S`, `Ctrl O`. Help → Shortcuts & Gestures lists them all.
+
+## AI control (MCP)
+
+NexusWorks runs an MCP server inside the app, at **`http://127.0.0.1:9876/mcp`** (Streamable HTTP, JSON responses). On desktop it starts automatically. On a phone, turn it on in **File → Preferences (AI / MCP)**.
+
+Add it to Claude Code:
+
+```sh
+claude mcp add --transport http nexusworks http://127.0.0.1:9876/mcp
+```
+
+Other clients can use the same URL. If a client only supports stdio servers, build the small bridge in `tools/nexusworks-mcp` and point the client at it:
+
+```sh
+cargo build --release --manifest-path tools/nexusworks-mcp/Cargo.toml
+# command: tools/nexusworks-mcp/target/release/nexusworks-mcp
+# env:     NEXUS_MCP_URL=http://127.0.0.1:9876/mcp   (optional)
+```
+
+| Tool | What it does |
+| --- | --- |
+| `scene_inspect` | Lists every object (transform, material, light/camera settings, mesh size, modifiers, keyframes), plus the timeline, world, render settings and current file. Can also return a mesh's vertices and faces. |
+| `scene_command` | One action: `create`, `set`, `look_at`, `delete`, `duplicate`, `select`, `mesh` (build any mesh from vertices and faces), `get_mesh`, `modifier`, `edit` (extrude, subdivide, merge, fill, flip, delete, plus move/rotate/scale of the selection), `keyframe`, `timeline`, `world`, `view`, `render`, `render_status`, `save`, `open`, `list_files`, `export_obj`, `new_scene`, `clear_scene`, `demo`, `undo`, `redo`. |
+| `scene_batch` | Several commands as **one undo step**. If any command fails, the whole batch is rolled back. |
+| `scene_screenshot` | PNG of the app window. With `render_image: true` it returns the latest path-traced render. |
+
+Example batch:
+
+```json
+{"commands": [
+  {"action": "create", "type": "cube", "name": "Body", "location": [0, 0, 1], "color": "#e8743b"},
+  {"action": "edit", "name": "Body", "op": "extrude", "select": {"normal": [0, 0, 1]}, "move": [0, 0, 1], "scale": 0.6},
+  {"action": "modifier", "name": "Body", "op": "add", "type": "subsurf", "levels": 2},
+  {"action": "look_at", "name": "Camera", "target": [0, 0, 1]},
+  {"action": "render", "samples": 64}
+]}
+```
+
+**Controlling a phone from your computer:** in Preferences, turn on *Allow other devices on Wi-Fi*. The server then listens on the phone's Wi-Fi address and requires the token shown on screen, either as `?token=…` in the URL or as an `Authorization: Bearer …` header. The Preferences screen shows the full endpoint to copy. Without that option the server only accepts connections from the device itself. Requests from web pages (any `Origin` other than localhost) are always refused.
+
+Environment variables: `NEXUS_MCP_PORT` changes the port, `NEXUS_MCP=0` turns the server off at startup, `NEXUS_MCP=lan` starts it in Wi-Fi mode, and `NEXUS_DOCS` changes the documents folder.
 
 ## Downloads (APK & IPA)
 
@@ -66,8 +111,14 @@ NEXUS_MOBILE=1 cargo run --release  # desktop window with phone-sized UI
 | --- | --- |
 | `src/main.rs` | Window setup and main loop |
 | `src/app.rs` | App state, actions, camera/navigation, picking, gizmos, 3D drawing |
-| `src/panels.rs` | Blender-style UI: menus, header, toolbar, outliner, properties, timeline, splash, render view |
-| `src/scene.rs` | Objects, primitive meshes and keyframes |
+| `src/panels.rs` | Blender-style UI: menus, header, toolbar, outliner, properties (incl. modifiers), timeline, splash, render view |
+| `src/scene.rs` | Objects, keyframes, serialisation |
+| `src/mesh.rs` | Mesh data, primitives, edit operators, modifiers (Catmull-Clark etc.) |
+| `src/edit.rs` | Edit Mode: selection, picking, operators, overlay drawing |
+| `src/pathtrace.rs` | Nexus Path Tracer (BVH, progressive multi-threaded rendering) |
+| `src/files.rs` | `.nexus` save/open, OBJ export, file browser, preferences screen |
+| `src/mcp.rs` | Built-in MCP server and its tools |
+| `tools/nexusworks-mcp/` | Optional stdio ⇄ HTTP bridge for stdio-only MCP clients |
 | `src/gfx.rs` | Theme colours, text, rounded shapes and vector icons |
 | `assets/` | Logo, UI font (DejaVu Sans, see its licence file) |
 | `android/`, `ios/` | Platform icons and the iOS `Info.plist` |

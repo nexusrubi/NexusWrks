@@ -195,6 +195,14 @@ pub enum Icon {
     Duplicate,
     Key,
     Menu,
+    Wrench,
+    Folder,
+    Save,
+    Extrude,
+    SelVert,
+    SelEdge,
+    SelFace,
+    Ai,
 }
 
 /// Draws a vector icon centred at `c`, roughly `s` pixels across.
@@ -358,6 +366,53 @@ pub fn icon(ic: Icon, c: Vec2, s: f32, color: Color) {
                 let y = i as f32 * 0.5;
                 l(p(-0.75, y), p(0.75, y));
             }
+        }
+        Icon::Wrench => {
+            l(p(-0.7, 0.7), p(0.25, -0.25));
+            draw_circle_lines(c.x + h * 0.4, c.y - h * 0.4, h * 0.38, t, color);
+            draw_circle(c.x - h * 0.7, c.y + h * 0.7, t * 1.1, color);
+        }
+        Icon::Folder => {
+            draw_rectangle_lines(c.x - h * 0.85, c.y - h * 0.45, h * 1.7, h * 1.2, t, color);
+            l(p(-0.85, -0.45), p(-0.6, -0.75));
+            l(p(-0.6, -0.75), p(-0.1, -0.75));
+            l(p(-0.1, -0.75), p(0.05, -0.45));
+        }
+        Icon::Save => {
+            draw_rectangle_lines(c.x - h * 0.8, c.y - h * 0.8, h * 1.6, h * 1.6, t, color);
+            draw_rectangle(c.x - h * 0.45, c.y - h * 0.8, h * 0.9, h * 0.55, color);
+            draw_rectangle_lines(c.x - h * 0.5, c.y + h * 0.1, h, h * 0.7, t, color);
+        }
+        Icon::Extrude => {
+            draw_rectangle_lines(c.x - h * 0.8, c.y + h * 0.1, h * 1.6, h * 0.7, t, color);
+            l(p(0.0, 0.1), p(0.0, -0.85));
+            draw_triangle(p(0.0, -0.95), p(-0.35, -0.45), p(0.35, -0.45), color);
+        }
+        Icon::SelVert | Icon::SelEdge | Icon::SelFace => {
+            let a = p(-0.7, 0.7);
+            let b = p(0.7, 0.7);
+            let d = p(0.7, -0.7);
+            let e = p(-0.7, -0.7);
+            if ic == Icon::SelFace {
+                draw_rectangle(e.x, e.y, h * 1.4, h * 1.4, with_alpha(color, 0.55));
+            }
+            let dim = with_alpha(color, 0.5);
+            for (u, v) in [(a, b), (b, d), (d, e), (e, a)] {
+                let col = if ic == Icon::SelEdge && u == b { color } else { dim };
+                let tt = if ic == Icon::SelEdge && u == b { t * 1.8 } else { t };
+                draw_line(u.x, u.y, v.x, v.y, tt, col);
+            }
+            if ic == Icon::SelVert {
+                draw_circle(d.x, d.y, t * 2.2, color);
+            }
+        }
+        Icon::Ai => {
+            for (x, y, r) in [(-0.45, -0.3, 0.22), (0.45, -0.3, 0.22), (0.0, 0.5, 0.22)] {
+                draw_circle_lines(c.x + x * h, c.y + y * h, r * h, t, color);
+            }
+            l(p(-0.25, -0.3), p(0.25, -0.3));
+            l(p(-0.35, -0.1), p(-0.1, 0.35));
+            l(p(0.35, -0.1), p(0.1, 0.35));
         }
     }
 }

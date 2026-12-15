@@ -1,8 +1,13 @@
 //! NexusWorks — a Blender-style 3D creation app for phones, tablets and desktops.
 
 mod app;
+mod edit;
+mod files;
 mod gfx;
+mod mcp;
+mod mesh;
 mod panels;
+mod pathtrace;
 mod scene;
 
 use macroquad::prelude::*;

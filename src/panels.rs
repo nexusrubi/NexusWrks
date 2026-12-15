@@ -2,6 +2,7 @@
 //! properties editor, timeline, status bar, menus and modal screens.
 
 use crate::app::*;
+use crate::edit::{EditOp, SelMode};
 use crate::gfx::*;
 use crate::scene::*;
 use macroquad::prelude::*;
@@ -18,7 +19,7 @@ fn fmt_num(v: f32, decimals: usize) -> String {
 }
 
 impl App {
-    fn fs(&self) -> f32 {
+    pub fn fs(&self) -> f32 {
         12.5 * self.s()
     }
 
@@ -223,7 +224,17 @@ impl App {
         use MenuItem::*;
         match id {
             MenuId::File => {
-                let mut v = vec![Item("New", "Ctrl N", Action::New), Item("Open Demo Scene", "", Action::Demo)];
+                let mut v = vec![
+                    Item("New", "Ctrl N", Action::New),
+                    Item("Open...", "Ctrl O", Action::Open),
+                    Item("Open Demo Scene", "", Action::Demo),
+                    Sep,
+                    Item("Save", "Ctrl S", Action::Save),
+                    Item("Save As...", "Shift Ctrl S", Action::SaveAs),
+                    Item("Export OBJ", "Ctrl E", Action::ExportObj),
+                    Sep,
+                    Item("Preferences (AI / MCP)", "", Action::Prefs),
+                ];
                 if !IS_MOBILE {
                     v.push(Sep);
                     v.push(Item("Quit", "Ctrl Q", Action::Quit));
@@ -304,7 +315,42 @@ impl App {
                 Item("Light", "", Action::Add(Kind::Light)),
                 Item("Camera", "", Action::Add(Kind::Camera)),
             ],
+            MenuId::Mode => vec![
+                Item("Object Mode", "Tab", if self.in_edit() { Action::ToggleEdit } else { Action::Splash }),
+                Item("Edit Mode", "Tab", if self.in_edit() { Action::Splash } else { Action::ToggleEdit }),
+            ],
+            MenuId::Mesh => vec![
+                Header("Select Mode"),
+                Item("Vertex", "1", Action::SelMode(SelMode::Vert)),
+                Item("Edge", "2", Action::SelMode(SelMode::Edge)),
+                Item("Face", "3", Action::SelMode(SelMode::Face)),
+                Sep,
+                Item("Extrude", "E", Action::Edit(EditOp::Extrude)),
+                Item("Subdivide", "", Action::Edit(EditOp::Subdivide)),
+                Item("Fill / Make Face", "F", Action::Edit(EditOp::Fill)),
+                Item("Merge at Center", "M", Action::Edit(EditOp::Merge)),
+                Item("Flip Normals", "Alt N", Action::Edit(EditOp::Flip)),
+                Sep,
+                Item("Delete Vertices", "X", Action::Edit(EditOp::Delete)),
+                Item("Delete Faces", "", Action::Edit(EditOp::DeleteFaces)),
+                Sep,
+                Item("Shade Smooth", "", Action::ShadeSmooth(true)),
+                Item("Shade Flat", "", Action::ShadeSmooth(false)),
+            ],
+            MenuId::AddModifier => {
+                let mut v = vec![Header("Generate / Deform")];
+                for (i, k) in crate::mesh::Modifier::KINDS.iter().enumerate() {
+                    v.push(Item(crate::mesh::Modifier::default_of(k).map(|m| m.label()).unwrap_or("?"), "", Action::AddModifier(i as u8)));
+                }
+                v
+            }
             MenuId::Object => vec![
+                Item("Edit Mode", "Tab", Action::ToggleEdit),
+                Item("Rename", "F2", Action::Rename),
+                Item("Shade Smooth", "", Action::ShadeSmooth(true)),
+                Item("Shade Flat", "", Action::ShadeSmooth(false)),
+                Item("Apply Modifiers", "", Action::ConvertToMesh),
+                Sep,
                 Item("Duplicate Objects", "Shift D", Action::Duplicate),
                 Item("Delete", "X", Action::Delete),
                 Sep,
@@ -521,9 +567,12 @@ impl App {
             draw_line(c.x, c.y - r * 1.7, c.x, c.y - r * 0.5, 1.0, BLACK);
             draw_line(c.x, c.y + r * 0.5, c.x, c.y + r * 1.7, 1.0, BLACK);
         }
+        if self.in_edit() {
+            self.draw_edit_2d(&rv);
+        }
         // Origins of selected objects
         for (i, o) in self.scene.objects.iter().enumerate() {
-            if o.selected && o.visible {
+            if o.selected && o.visible && !self.in_edit() {
                 if let Some(p) = rv.project(o.pos) {
                     let col = if self.scene.active == Some(i) { Theme::active() } else { Theme::sel() };
                     draw_circle(p.x, p.y, 3.5 * s, BLACK);
@@ -676,15 +725,44 @@ impl App {
         let limit = rx - 6.0 * s;
 
         let mut x = r.x + 6.0 * s;
-        let menus = [("View", MenuId::View), ("Select", MenuId::Select), ("Add", MenuId::Add), ("Object", MenuId::Object)];
-        let menus_w: f32 = menus.iter().map(|(l, _)| self.fonts.width(l, fs) + 14.0 * s).sum();
-        let mode_w = self.fonts.width("Object Mode", fs) + 34.0 * s;
-        if x + mode_w + menus_w < limit {
+        let edit = self.in_edit();
+        let menus: Vec<(&str, MenuId)> = if edit {
+            vec![("View", MenuId::View), ("Select", MenuId::Select), ("Mesh", MenuId::Mesh)]
+        } else {
+            vec![("View", MenuId::View), ("Select", MenuId::Select), ("Add", MenuId::Add), ("Object", MenuId::Object)]
+        };
+        // Mode selector (full label when there's room, icon-only otherwise).
+        let mode_label = if edit { "Edit Mode" } else { "Object Mode" };
+        let full_w = self.fonts.width("Object Mode", fs) + 34.0 * s;
+        let mode_w = if self.lay.narrow { bh * 1.3 } else { full_w };
+        {
             let mr = Rect::new(x, r.y + 4.0 * s, mode_w, bh);
-            round_rect(mr, 4.0 * s, Theme::widget());
-            icon(Icon::Object, vec2(mr.x + 11.0 * s, mr.center().y), 12.0 * s, Theme::active());
-            self.fonts.draw("Object Mode", mr.x + 22.0 * s, mr.center().y, fs, Theme::text());
+            let open = matches!(self.menu, Some((MenuId::Mode, _)));
+            let hov = self.hover(mr);
+            round_rect(mr, 4.0 * s, if open { Theme::active() } else if hov { lighten(Theme::widget(), 0.08) } else { Theme::widget() });
+            icon(if edit { Icon::Mesh } else { Icon::Object }, vec2(mr.x + 11.0 * s, mr.center().y), 12.0 * s, if open { Theme::text() } else { Theme::active() });
+            if !self.lay.narrow {
+                self.fonts.draw(mode_label, mr.x + 22.0 * s, mr.center().y, fs, Theme::text());
+            }
+            if self.click(mr) {
+                self.open_menu(MenuId::Mode, vec2(mr.x, r.y + h));
+            }
             x += mode_w + 6.0 * s;
+        }
+        let menus_w: f32 = menus.iter().map(|(l, _)| self.fonts.width(l, fs) + if self.lay.narrow { 10.0 } else { 14.0 } * s).sum();
+        // On narrow screens the menus matter more than the select-mode buttons (also in the Mesh menu).
+        if edit && x + bh * 3.0 + 6.0 * s + menus_w <= limit {
+            let sel_mode = self.edit.as_ref().map(|e| e.mode);
+            for (ic, m) in [(Icon::SelVert, SelMode::Vert), (Icon::SelEdge, SelMode::Edge), (Icon::SelFace, SelMode::Face)] {
+                if x + bh > limit {
+                    break;
+                }
+                if self.icon_button(Rect::new(x, r.y + 4.0 * s, bh, bh), ic, sel_mode == Some(m), false) {
+                    self.act(Action::SelMode(m));
+                }
+                x += bh;
+            }
+            x += 6.0 * s;
         }
         for (label, id) in menus {
             let w = self.fonts.width(label, fs) + if self.lay.narrow { 10.0 } else { 14.0 } * s;
@@ -696,7 +774,7 @@ impl App {
             if self.text_button(br, label, open) {
                 self.open_menu(id, vec2(br.x, r.y + h));
             }
-            if !self.ptr.touch && self.menu.is_some() && !open && hit(br, self.ptr.pos) && matches!(self.menu, Some((m, _)) if matches!(m, MenuId::View | MenuId::Select | MenuId::Add | MenuId::Object)) {
+            if !self.ptr.touch && self.menu.is_some() && !open && hit(br, self.ptr.pos) && matches!(self.menu, Some((m, _)) if matches!(m, MenuId::View | MenuId::Select | MenuId::Add | MenuId::Object | MenuId::Mesh)) {
                 self.open_menu(id, vec2(br.x, r.y + h));
             }
             x += w;
@@ -724,7 +802,11 @@ impl App {
             }
             y += b + gap;
         }
-        let acts = [(Icon::Plus, None), (Icon::Duplicate, Some(Action::Duplicate)), (Icon::Trash, Some(Action::Delete)), (Icon::Key, Some(Action::InsertKey))];
+        let acts = if self.in_edit() {
+            [(Icon::Extrude, Some(Action::Edit(EditOp::Extrude))), (Icon::Grid, Some(Action::Edit(EditOp::Subdivide))), (Icon::Trash, Some(Action::Delete)), (Icon::Object, Some(Action::ToggleEdit))]
+        } else {
+            [(Icon::Plus, None), (Icon::Duplicate, Some(Action::Duplicate)), (Icon::Trash, Some(Action::Delete)), (Icon::Key, Some(Action::InsertKey))]
+        };
         let (ax, mut ay) = if one_column { (x, y + 10.0 * s) } else { (x + b + 12.0 * s, tools_y) };
         let bg = Rect::new(ax - 3.0 * s, ay - 3.0 * s, b + 6.0 * s, acts.len() as f32 * (b + gap) - gap + 6.0 * s);
         self.toolbar_right = x + b + 3.0 * s;
@@ -1037,7 +1119,7 @@ impl App {
             Some(Kind::Empty) => Icon::Empty,
             _ => Icon::Sphere,
         };
-        let tabs = [(PropTab::Render, Icon::Render, hex(0xb0b0b0)), (PropTab::World, Icon::World, hex(0xd65a5a)), (PropTab::Object, Icon::Object, hex(0xf2994a)), (PropTab::Data, data_icon, hex(0xe06666))];
+        let tabs = [(PropTab::Render, Icon::Render, hex(0xb0b0b0)), (PropTab::World, Icon::World, hex(0xd65a5a)), (PropTab::Object, Icon::Object, hex(0xf2994a)), (PropTab::Modifiers, Icon::Wrench, hex(0x5f9bd6)), (PropTab::Data, data_icon, hex(0xe06666))];
         let mut ty = area.y + 6.0 * s;
         for (t, ic, c) in tabs {
             let r = Rect::new(col.x + 4.0 * s, ty, tab_w - 6.0 * s, tab_w - 6.0 * s);
@@ -1064,6 +1146,7 @@ impl App {
         match self.prop_tab {
             PropTab::Object => self.props_object(x, &mut y, w),
             PropTab::Data => self.props_data(x, &mut y, w),
+            PropTab::Modifiers => self.props_modifiers(x, &mut y, w),
             PropTab::World => self.props_world(x, &mut y, w),
             PropTab::Render => self.props_render(x, &mut y, w),
         }
@@ -1274,12 +1357,36 @@ impl App {
                     if let Some(nv) = self.field("light.power", Rect::new(fx, *y, fw, rh), "", v, 5.0, 100.0, 0, "W", 0.0, 100000.0, None) {
                         self.scene.objects[ai].energy = nv;
                     }
+                    *y += rh + 2.0 * s;
+                    self.fonts.draw_right("Radius", fx - 8.0 * s, *y + rh / 2.0, self.fs(), Theme::text_dim());
+                    let v = self.scene.objects[ai].radius;
+                    if let Some(nv) = self.field("light.radius", Rect::new(fx, *y, fw, rh), "", v, 0.005, 0.05, 2, "m", 0.0, 50.0, None) {
+                        self.scene.objects[ai].radius = nv;
+                    }
                     *y += rh + 8.0 * s;
                 } else {
                     *y += rh + 4.0 * s;
                 }
             }
             _ => {
+                if self.panel_header(Rect::new(x, *y, w, rh), "Geometry") {
+                    *y += rh + 6.0 * s;
+                    let (nv, nf) = self.scene.objects[ai].mesh.as_ref().map(|m| (m.verts.len(), m.faces.len())).unwrap_or((0, 0));
+                    self.fonts.draw(&format!("{} vertices · {} faces", nv, nf), x + 8.0 * s, *y + rh / 2.0, self.fs(), Theme::text_dim());
+                    *y += rh + 2.0 * s;
+                    let sm = self.scene.objects[ai].smooth;
+                    if self.checkbox(Rect::new(x + 4.0 * s, *y, w, rh), "Shade Smooth", sm) {
+                        self.act(Action::ShadeSmooth(!sm));
+                    }
+                    *y += rh + 4.0 * s;
+                    let label = if self.in_edit() { "Back to Object Mode" } else { "Edit Mesh (Tab)" };
+                    if self.button(Rect::new(x, *y, w, rh), label, self.in_edit()) {
+                        self.act(Action::ToggleEdit);
+                    }
+                    *y += rh + 8.0 * s;
+                } else {
+                    *y += rh + 4.0 * s;
+                }
                 // Material slot
                 let sr = Rect::new(x, *y, w, rh);
                 round_rect(sr, 4.0 * s, Theme::field());
@@ -1309,6 +1416,12 @@ impl App {
                     if let Some(nv) = self.field("mat.rough", Rect::new(fx, *y, fw, rh), "", v, 0.004, 0.1, 3, "", 0.0, 1.0, None) {
                         self.scene.objects[ai].roughness = nv;
                     }
+                    *y += rh + 2.0 * s;
+                    self.fonts.draw_right("Emission", fx - 8.0 * s, *y + rh / 2.0, self.fs(), Theme::text_dim());
+                    let v = self.scene.objects[ai].emission;
+                    if let Some(nv) = self.field("mat.emit", Rect::new(fx, *y, fw, rh), "", v, 0.02, 0.5, 2, "", 0.0, 100.0, None) {
+                        self.scene.objects[ai].emission = nv;
+                    }
                     *y += rh + 8.0 * s;
                     if self.shading != Shading::Material {
                         if self.button(Rect::new(x, *y, w, rh), "Preview in Material Mode", false) {
@@ -1320,6 +1433,156 @@ impl App {
                     *y += rh + 4.0 * s;
                 }
             }
+        }
+    }
+
+    fn props_modifiers(&mut self, x: f32, y: &mut f32, w: f32) {
+        let s = self.s();
+        let rh = self.row_h();
+        let Some(ai) = self.scene.active.filter(|&i| i < self.scene.objects.len() && self.scene.objects[i].mesh.is_some()) else {
+            self.fonts.draw("Select a mesh object", x + 8.0 * s, *y + rh / 2.0, self.fs(), Theme::text_dim());
+            *y += rh;
+            return;
+        };
+        let br = Rect::new(x, *y, w, rh * 1.15);
+        let open = matches!(self.menu, Some((MenuId::AddModifier, _)));
+        if self.button(br, "+  Add Modifier", open) {
+            self.open_menu(MenuId::AddModifier, vec2(br.x, br.y + br.h));
+        }
+        *y += br.h + 8.0 * s;
+        let lw = self.label_w(w);
+        let fx = x + lw;
+        let fw = w - lw;
+        let n = self.scene.objects[ai].modifiers.len();
+        if n == 0 {
+            self.fonts.draw_fit("Modifiers change the mesh without destroying it.", x + 8.0 * s, *y + rh / 2.0, self.fs(), w - 12.0 * s, Theme::text_dim());
+            *y += rh;
+        }
+        let mut remove = None;
+        let mut apply = None;
+        let mut swap = None;
+        let mut changed = false;
+        for mi in 0..n {
+            let slot = self.scene.objects[ai].modifiers[mi].clone();
+            // Header row: enable toggle, name, up/apply/remove
+            let hr = Rect::new(x, *y, w, rh);
+            round_rect(hr, 4.0 * s, hex(0x3a3a3a));
+            icon(Icon::Wrench, vec2(hr.x + 12.0 * s, hr.center().y), 12.0 * s, hex(0x5f9bd6));
+            let small = rh;
+            let rem_r = Rect::new(hr.x + hr.w - small, hr.y, small, small);
+            let app_r = Rect::new(rem_r.x - small, hr.y, small, small);
+            let up_r = Rect::new(app_r.x - small, hr.y, small, small);
+            let en_r = Rect::new(up_r.x - small, hr.y, small, small);
+            self.fonts.draw_fit(slot.modifier.label(), hr.x + 24.0 * s, hr.center().y, self.fs(), en_r.x - hr.x - 26.0 * s, Theme::text());
+            if self.icon_button(en_r, if slot.enabled { Icon::Eye } else { Icon::EyeOff }, false, true) {
+                self.push_undo();
+                self.scene.objects[ai].modifiers[mi].enabled = !slot.enabled;
+                changed = true;
+            }
+            if mi > 0 && self.icon_button(up_r, Icon::PrevKey, false, true) {
+                swap = Some(mi);
+            }
+            if self.icon_button(app_r, Icon::Duplicate, false, true) {
+                apply = Some(mi);
+            }
+            if self.icon_button(rem_r, Icon::Trash, false, true) {
+                remove = Some(mi);
+            }
+            *y += rh + 4.0 * s;
+            let id = |k: &str| format!("mod{mi}.{k}");
+            let mut m = slot.modifier.clone();
+            let row = |this: &mut Self, y: &mut f32, label: &str| {
+                this.fonts.draw_right(label, fx - 8.0 * s, *y + rh / 2.0, this.fs(), Theme::text_dim());
+            };
+            match &mut m {
+                crate::mesh::Modifier::Subsurf { levels } => {
+                    row(self, y, "Levels");
+                    if let Some(v) = self.field(&id("lv"), Rect::new(fx, *y, fw, rh), "", *levels as f32, 0.05, 1.0, 0, "", 0.0, 4.0, None) {
+                        *levels = v.round() as u32;
+                    }
+                    *y += rh + 2.0 * s;
+                }
+                crate::mesh::Modifier::Mirror { x: mx, y: my, z: mz } => {
+                    row(self, y, "Axis");
+                    let bw = (fw - 8.0 * s) / 3.0;
+                    for (i, (l, v)) in [("X", mx), ("Y", my), ("Z", mz)].into_iter().enumerate() {
+                        if self.button(Rect::new(fx + i as f32 * (bw + 4.0 * s), *y, bw, rh), l, *v) {
+                            *v = !*v;
+                        }
+                    }
+                    *y += rh + 2.0 * s;
+                }
+                crate::mesh::Modifier::Array { count, offset } => {
+                    row(self, y, "Count");
+                    if let Some(v) = self.field(&id("cnt"), Rect::new(fx, *y, fw, rh), "", *count as f32, 0.1, 1.0, 0, "", 1.0, 100.0, None) {
+                        *count = v.round() as u32;
+                    }
+                    *y += rh + 2.0 * s;
+                    row(self, y, "Offset");
+                    for (k, l) in ["X", "Y", "Z"].into_iter().enumerate() {
+                        if let Some(v) = self.field(&id(l), Rect::new(fx, *y, fw, rh), l, offset[k], 0.01, 0.25, 2, "", -100.0, 100.0, None) {
+                            offset[k] = v;
+                        }
+                        *y += rh + 2.0 * s;
+                    }
+                }
+                crate::mesh::Modifier::Solidify { thickness } => {
+                    row(self, y, "Thickness");
+                    if let Some(v) = self.field(&id("th"), Rect::new(fx, *y, fw, rh), "", *thickness, 0.002, 0.02, 3, "m", -10.0, 10.0, None) {
+                        *thickness = v;
+                    }
+                    *y += rh + 2.0 * s;
+                }
+                crate::mesh::Modifier::Smooth { factor, repeat } => {
+                    row(self, y, "Factor");
+                    if let Some(v) = self.field(&id("f"), Rect::new(fx, *y, fw, rh), "", *factor, 0.005, 0.1, 2, "", -2.0, 2.0, None) {
+                        *factor = v;
+                    }
+                    *y += rh + 2.0 * s;
+                    row(self, y, "Repeat");
+                    if let Some(v) = self.field(&id("r"), Rect::new(fx, *y, fw, rh), "", *repeat as f32, 0.1, 1.0, 0, "", 0.0, 50.0, None) {
+                        *repeat = v.round() as u32;
+                    }
+                    *y += rh + 2.0 * s;
+                }
+                crate::mesh::Modifier::Twist { angle } => {
+                    row(self, y, "Angle");
+                    if let Some(v) = self.field(&id("a"), Rect::new(fx, *y, fw, rh), "", *angle, 0.5, 15.0, 0, "°", -3600.0, 3600.0, None) {
+                        *angle = v;
+                    }
+                    *y += rh + 2.0 * s;
+                }
+            }
+            if m != slot.modifier {
+                self.scene.objects[ai].modifiers[mi].modifier = m;
+                changed = true;
+            }
+            *y += 8.0 * s;
+        }
+        if let Some(mi) = swap {
+            self.push_undo();
+            self.scene.objects[ai].modifiers.swap(mi, mi - 1);
+            changed = true;
+        }
+        if let Some(mi) = remove {
+            self.push_undo();
+            self.scene.objects[ai].modifiers.remove(mi);
+            changed = true;
+        }
+        if let Some(mi) = apply {
+            self.push_undo();
+            self.edit = None;
+            let o = &mut self.scene.objects[ai];
+            // Apply this modifier (and every one above it, as Blender requires it to be first).
+            let upto: Vec<_> = o.modifiers.drain(..=mi).collect();
+            let m = crate::mesh::apply_modifiers(o.mesh.as_ref().unwrap(), &upto);
+            o.mesh = Some(m);
+            o.kind = Kind::Mesh;
+            changed = true;
+            self.toast("Modifier applied");
+        }
+        if changed {
+            self.scene.objects[ai].touch();
         }
     }
 
@@ -1353,9 +1616,34 @@ impl App {
         if self.panel_header(Rect::new(x, *y, w, rh), "Render") {
             *y += rh + 6.0 * s;
             self.fonts.draw_right("Engine", fx - 8.0 * s, *y + rh / 2.0, self.fs(), Theme::text_dim());
-            round_rect(Rect::new(fx, *y, fw, rh), 4.0 * s, Theme::widget());
-            self.fonts.draw_fit("Nexus Raster", fx + 10.0 * s, *y + rh / 2.0, self.fs(), fw - 14.0 * s, Theme::text());
+            let bw = (fw - 4.0 * s) / 2.0;
+            if self.button(Rect::new(fx, *y, bw, rh), "Path Tracer", self.engine_pt) {
+                self.engine_pt = true;
+            }
+            if self.button(Rect::new(fx + bw + 4.0 * s, *y, bw, rh), "Raster", !self.engine_pt) {
+                self.engine_pt = false;
+            }
             *y += rh + 6.0 * s;
+            if self.engine_pt {
+                self.fonts.draw_right("Samples", fx - 8.0 * s, *y + rh / 2.0, self.fs(), Theme::text_dim());
+                let v = self.pt_samples as f32;
+                if let Some(nv) = self.field("pt.samples", Rect::new(fx, *y, fw, rh), "", v, 0.5, 8.0, 0, "", 1.0, 4096.0, None) {
+                    self.pt_samples = nv.round() as u32;
+                }
+                *y += rh + 2.0 * s;
+                self.fonts.draw_right("Bounces", fx - 8.0 * s, *y + rh / 2.0, self.fs(), Theme::text_dim());
+                let v = self.pt_bounces as f32;
+                if let Some(nv) = self.field("pt.bounces", Rect::new(fx, *y, fw, rh), "", v, 0.1, 1.0, 0, "", 1.0, 16.0, None) {
+                    self.pt_bounces = nv.round() as u32;
+                }
+                *y += rh + 2.0 * s;
+                self.fonts.draw_right("Resolution %", fx - 8.0 * s, *y + rh / 2.0, self.fs(), Theme::text_dim());
+                let v = self.res_pct;
+                if let Some(nv) = self.field("pt.pct", Rect::new(fx, *y, fw, rh), "", v, 0.5, 5.0, 0, "%", 5.0, 100.0, None) {
+                    self.res_pct = nv.round();
+                }
+                *y += rh + 6.0 * s;
+            }
             if self.button(Rect::new(x, *y, w, rh * 1.25), "Render Image", true) {
                 self.act(Action::Render);
             }
@@ -1592,16 +1880,22 @@ impl App {
             "LMB: Select / Orbit    MMB: Rotate View    Shift MMB: Pan    RMB: Context Menu"
         };
         self.fonts.draw(hints, r.x + 10.0 * s, r.center().y, fs, Theme::text_dim());
-        let verts: usize = self.scene.objects.iter().filter(|o| o.visible).map(|o| self.geos[&o.kind].geo.verts).sum();
         let name = self.scene.active_obj().map(|o| o.name.clone()).unwrap_or_default();
-        let info = format!(
-            "Collection | {}  |  Verts {}  |  Objects {}/{}  |  NexusWorks {}",
-            name,
-            verts,
-            self.scene.selected_count(),
-            self.scene.objects.len(),
-            VERSION
-        );
+        let info = if self.in_edit() {
+            let (sel, total) = self.edit_sel_count();
+            format!("{}  |  Verts {}/{}  |  Edit Mode  |  NexusWorks {}", name, sel, total, VERSION)
+        } else {
+            let (verts, faces) = self.scene.objects.iter().filter(|o| o.visible).filter_map(|o| self.eval(o)).fold((0, 0), |a, e| (a.0 + e.nverts, a.1 + e.nfaces));
+            format!(
+                "{}  |  Verts {}  |  Faces {}  |  Objects {}/{}  |  NexusWorks {}",
+                name,
+                verts,
+                faces,
+                self.scene.selected_count(),
+                self.scene.objects.len(),
+                VERSION
+            )
+        };
         let iw = self.fonts.width(&info, fs);
         if iw + self.fonts.width(hints, fs) + 40.0 * s < r.w {
             self.fonts.draw_right(&info, r.x + r.w - 10.0 * s, r.center().y, fs, Theme::text_dim());
@@ -1633,17 +1927,20 @@ impl App {
             Modal::Splash => self.draw_splash(),
             Modal::Render => self.draw_render(),
             Modal::Shortcuts => self.draw_shortcuts(),
+            Modal::TextInput => self.draw_text_input(),
+            Modal::Open => self.draw_open(),
+            Modal::Prefs => self.draw_prefs(),
         }
     }
 
-    fn modal_box(&mut self, w: f32, h: f32) -> Rect {
+    pub fn modal_box(&mut self, w: f32, h: f32) -> Rect {
         let (sw, sh) = (screen_width(), screen_height());
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.0, 0.0, 0.0, 0.55));
         let r = Rect::new((sw - w) / 2.0, (sh - h) / 2.0, w, h);
         round_rect(Rect::new(r.x + 3.0, r.y + 5.0, r.w, r.h), 10.0 * self.s(), Color::new(0.0, 0.0, 0.0, 0.4));
         round_rect(r, 10.0 * self.s(), hex(0x232323));
         // Click outside closes.
-        if self.ptr.released && !self.ptr.moved && !hit(r, self.ptr.press_pos) && !hit(r, self.ptr.pos) {
+        if self.prev_modal == self.modal && self.ptr.released && !self.ptr.moved && !hit(r, self.ptr.press_pos) && !hit(r, self.ptr.pos) {
             self.modal = Modal::None;
         }
         r
@@ -1707,7 +2004,7 @@ impl App {
     fn draw_shortcuts(&mut self) {
         let s = self.s();
         let (sw, sh) = (screen_width(), screen_height());
-        let lines: [(&str, &str); 22] = [
+        let lines: [(&str, &str); 26] = [
             ("Tap / LMB", "Select object"),
             ("Drag on empty space", "Orbit view"),
             ("Two-finger drag", "Pan view"),
@@ -1719,6 +2016,10 @@ impl App {
             ("MMB / Shift MMB", "Orbit / pan"),
             ("Wheel", "Zoom"),
             ("W G R S", "Select / Move / Rotate / Scale tool"),
+            ("Tab", "Object / Edit Mode"),
+            ("1 2 3 (Edit Mode)", "Vertex / Edge / Face select"),
+            ("E / M / F (Edit Mode)", "Extrude / Merge / Fill"),
+            ("Ctrl S / Ctrl O / Ctrl E", "Save / Open / Export OBJ"),
             ("Shift A", "Add menu"),
             ("Shift D", "Duplicate"),
             ("X / Delete", "Delete"),
@@ -1763,9 +2064,44 @@ impl App {
         self.fonts.draw("NexusWorks Render", th + 4.0 * s, th / 2.0, self.fs(), Theme::text());
         let close = Rect::new(sw - th - 4.0 * s, 3.0 * s, th, th - 6.0 * s);
         if self.button(close, "X", false) {
-            self.modal = Modal::None;
+            self.close_modal();
+            return;
         }
         let area = Rect::new(8.0 * s, th + 8.0 * s, sw - 16.0 * s, sh - th - 40.0 * s);
+        if let Some(j) = &self.pt_job {
+            // Path-traced image, letterboxed.
+            let a = j.width as f32 / j.height as f32;
+            let mut fw = area.w;
+            let mut fh = fw / a;
+            if fh > area.h {
+                fh = area.h;
+                fw = fh * a;
+            }
+            let fr = Rect::new(area.x + (area.w - fw) / 2.0, area.y + (area.h - fh) / 2.0, fw, fh);
+            draw_texture_ex(&j.texture, fr.x, fr.y, WHITE, DrawTextureParams { dest_size: Some(vec2(fr.w, fr.h)), ..Default::default() });
+            let done = j.is_done();
+            let info = format!(
+                "Frame {}  |  {}x{}  |  Sample {}/{}  |  {:.1}s  |  Nexus Path Tracer{}",
+                self.frame, j.width, j.height, j.samples_done(), j.samples, j.elapsed(), if done { "" } else { "  |  rendering..." }
+            );
+            let prog = j.progress();
+            if !done {
+                draw_rectangle(0.0, th, sw * prog, 3.0 * s, Theme::accent());
+            }
+            self.fonts.draw_fit(&info, 10.0 * s, sh - 16.0 * s, self.fs() * 0.9, sw - 140.0 * s, Theme::text_dim());
+            let br = Rect::new(sw - 120.0 * s, sh - 30.0 * s, 112.0 * s, 26.0 * s);
+            if self.button(br, if done { "Save PNG" } else { "Save so far" }, done) {
+                let base = self.current_file.clone().unwrap_or_else(|| "render".into());
+                let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                let p = crate::files::docs_dir().join("renders").join(format!("{base}-{stamp}.png"));
+                let r = self.pt_job.as_ref().unwrap().save_png(&p);
+                match r {
+                    Ok(_) => self.toast(format!("Saved renders/{}", p.file_name().and_then(|s| s.to_str()).unwrap_or(""))),
+                    Err(e) => self.toast(format!("Save failed: {e}")),
+                }
+            }
+            return;
+        }
         let fr = self.camera_frame(area, 1.0);
         // Checker-free "film" background in world colour.
         draw_rectangle(fr.x, fr.y, fr.w, fr.h, self.world_color);

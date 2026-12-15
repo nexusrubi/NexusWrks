@@ -1,0 +1,11 @@
+[package]
+name = "nexusworks-mcp"
+version = "0.1.0"
+edition = "2021"
+description = "stdio bridge to the NexusWorks MCP server (for MCP clients that only speak stdio)"
+
+[dependencies]
+
+[profile.release]
+opt-level = "s"
+strip = true

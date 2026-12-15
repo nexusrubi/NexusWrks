@@ -1,9 +1,13 @@
 //! Application state, 3D viewport (rendering, navigation, picking, gizmos) and input.
 
 use crate::gfx::*;
+use crate::edit::{EditOp, EditState, SelMode};
+use crate::mesh::{apply_modifiers, wire_shape, EvalMesh};
 use crate::scene::*;
 use macroquad::prelude::*;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const IS_MOBILE: bool = cfg!(any(target_os = "android", target_os = "ios"));
@@ -28,6 +32,7 @@ pub enum PropTab {
     Render,
     World,
     Object,
+    Modifiers,
     Data,
 }
 
@@ -63,6 +68,9 @@ pub enum MenuId {
     Add,
     Object,
     More,
+    Mode,
+    Mesh,
+    AddModifier,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -79,6 +87,9 @@ pub enum Modal {
     Splash,
     Render,
     Shortcuts,
+    TextInput,
+    Open,
+    Prefs,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -119,6 +130,18 @@ pub enum Action {
     Tool(Tool),
     ToggleSnap,
     ToggleAutokey,
+    ToggleEdit,
+    SelMode(SelMode),
+    Edit(EditOp),
+    ShadeSmooth(bool),
+    Rename,
+    Save,
+    SaveAs,
+    Open,
+    ExportObj,
+    ConvertToMesh,
+    AddModifier(u8),
+    Prefs,
 }
 
 pub enum MenuItem {
@@ -242,35 +265,6 @@ impl RenderView {
     }
 }
 
-/// Primitive geometry plus edge/face adjacency (for selection outlines).
-pub struct GeoData {
-    pub geo: Geometry,
-    pub adj: Vec<(Vec3, Vec3, usize, Option<usize>)>,
-}
-
-fn build_geo_data(kind: Kind) -> GeoData {
-    let geo = build_geometry(kind);
-    let q = |v: Vec3| ((v.x * 1000.0).round() as i32, (v.y * 1000.0).round() as i32, (v.z * 1000.0).round() as i32);
-    let mut map: HashMap<((i32, i32, i32), (i32, i32, i32)), usize> = HashMap::new();
-    let mut adj: Vec<(Vec3, Vec3, usize, Option<usize>)> = Vec::new();
-    for (t, tri) in geo.tris.iter().enumerate() {
-        for i in 0..3 {
-            let (a, b) = (tri[i], tri[(i + 1) % 3]);
-            let (ka, kb) = (q(a), q(b));
-            let key = if ka < kb { (ka, kb) } else { (kb, ka) };
-            if let Some(&idx) = map.get(&key) {
-                if adj[idx].3.is_none() {
-                    adj[idx].3 = Some(t);
-                }
-            } else {
-                map.insert(key, adj.len());
-                adj.push((a, b, t, None));
-            }
-        }
-    }
-    GeoData { geo, adj }
-}
-
 /// Batches coloured triangles into meshes small enough for macroquad's buffers.
 pub struct Batch {
     verts: Vec<Vertex>,
@@ -334,6 +328,10 @@ pub struct TDrag {
     pub acc_angle: f32,
     pub toward_viewer: bool,
     pub view_axis: Vec3,
+    /// Edit mode: (vertex index, start world position), object inverse matrix, pivot.
+    pub edit_starts: Vec<(usize, Vec3)>,
+    pub edit_inv: Mat4,
+    pub pivot: Vec3,
 }
 
 pub enum Drag {
@@ -424,7 +422,8 @@ pub struct App {
     pub next_overlay_rects: Vec<Rect>,
     pub scroll: HashMap<u8, f32>,
     pub collapsed: HashSet<&'static str>,
-    pub geos: HashMap<Kind, GeoData>,
+    pub eval_cache: RefCell<HashMap<u64, (u64, Rc<EvalMesh>)>>,
+    pub edit: Option<EditState>,
     pub fonts: Fonts,
     pub logo: Texture2D,
     pub logo_small: Texture2D,
@@ -435,6 +434,23 @@ pub struct App {
     pub toolbar_right: f32,
     /// Phone/tablet sizing (always on Android/iOS; NEXUS_MOBILE=1 previews it on desktop).
     pub mobile: bool,
+    // Files
+    pub current_file: Option<String>,
+    pub text_input: String,
+    pub text_purpose: crate::files::TextPurpose,
+    pub open_confirm: Option<String>,
+    // Rendering
+    pub engine_pt: bool,
+    pub pt_samples: u32,
+    pub pt_bounces: u32,
+    pub res_pct: f32,
+    pub pt_job: Option<crate::pathtrace::Job>,
+    // AI control
+    pub mcp: Option<crate::mcp::McpServer>,
+    pub mcp_lan: bool,
+    /// Modal shown in the previous frame (a modal opened by this frame's click must not close on the same release).
+    pub prev_modal: Modal,
+    pub pending_shots: Vec<(serde_json::Value, u32, std::sync::mpsc::Sender<serde_json::Value>)>,
 }
 
 pub fn hit(r: Rect, p: Vec2) -> bool {
@@ -443,15 +459,11 @@ pub fn hit(r: Rect, p: Vec2) -> bool {
 
 impl App {
     pub fn new() -> Self {
-        let mut geos = HashMap::new();
-        for k in Kind::MESHES.iter().chain([Kind::Empty, Kind::Light, Kind::Camera].iter()) {
-            geos.insert(*k, build_geo_data(*k));
-        }
         let logo = Texture2D::from_file_with_format(include_bytes!("../assets/logo.png"), Some(ImageFormat::Png));
         logo.set_filter(FilterMode::Linear);
         let logo_small = Texture2D::from_file_with_format(include_bytes!("../assets/logo_128.png"), Some(ImageFormat::Png));
         logo_small.set_filter(FilterMode::Linear);
-        App {
+        let mut app = App {
             scene: Scene::default_scene(),
             view: OrbitView::default_view(),
             tool: Tool::Move,
@@ -486,7 +498,8 @@ impl App {
             next_overlay_rects: Vec::new(),
             scroll: HashMap::new(),
             collapsed: HashSet::new(),
-            geos,
+            eval_cache: RefCell::new(HashMap::new()),
+            edit: None,
             fonts: Fonts::load(),
             logo,
             logo_small,
@@ -495,12 +508,37 @@ impl App {
             nav_press: 0,
             toolbar_right: 50.0,
             mobile: IS_MOBILE || std::env::var("NEXUS_MOBILE").map_or(false, |v| v == "1"),
+            current_file: None,
+            text_input: String::new(),
+            text_purpose: crate::files::TextPurpose::SaveAs,
+            open_confirm: None,
+            engine_pt: true,
+            pt_samples: 32,
+            pt_bounces: 4,
+            res_pct: 50.0,
+            pt_job: None,
+            mcp: None,
+            mcp_lan: false,
+            pending_shots: Vec::new(),
+            prev_modal: Modal::Splash,
+        };
+        // The AI (MCP) server is on by default on desktop; phones turn it on in Preferences.
+        let mcp_env = std::env::var("NEXUS_MCP").ok();
+        if mcp_env.as_deref() == Some("lan") {
+            app.start_mcp(true);
+        } else if mcp_env.as_deref() != Some("0") && !IS_MOBILE {
+            app.start_mcp(false);
         }
+        app
     }
 
     // ------------------------------------------------------------------ frame
 
     pub fn frame(&mut self) {
+        self.mcp_poll();
+        if let Some(j) = &mut self.pt_job {
+            j.poll();
+        }
         self.read_input();
         self.lay = self.compute_layout();
         self.keyboard();
@@ -524,8 +562,10 @@ impl App {
         self.draw_menu();
         self.layer = 2;
         self.draw_modal();
+        self.prev_modal = self.modal;
         self.draw_toast();
         self.overlay_rects = std::mem::take(&mut self.next_overlay_rects);
+        self.mcp_capture();
 
         if self.ptr.released || !self.ptr.down {
             self.finish_drag();
@@ -668,6 +708,19 @@ impl App {
 
     // ------------------------------------------------------------------ undo
 
+    pub fn close_modal(&mut self) {
+        if self.modal == Modal::Render {
+            // Keep the finished image around (for MCP), but stop unfinished work.
+            if let Some(j) = &self.pt_job {
+                if !j.is_done() && j.autosave.is_none() {
+                    j.cancel();
+                    self.pt_job = None;
+                }
+            }
+        }
+        self.modal = Modal::None;
+    }
+
     pub fn push_undo(&mut self) {
         self.undo.push(self.scene.clone());
         if self.undo.len() > 64 {
@@ -680,7 +733,74 @@ impl App {
 
     pub fn act(&mut self, a: Action) {
         self.menu = None;
+        // Object-level actions leave Edit Mode first; selection/delete act on vertices inside it.
+        if self.in_edit() {
+            match a {
+                Action::SelAll | Action::SelNone | Action::SelInvert => return self.edit_select(a),
+                Action::Delete => return self.edit_op(EditOp::Delete),
+                Action::Duplicate => return self.toast("Use Extrude (E) in Edit Mode"),
+                Action::Add(_) | Action::New | Action::Demo | Action::Open | Action::Hide | Action::ConvertToMesh => self.edit = None,
+                _ => {}
+            }
+        }
         match a {
+            Action::ToggleEdit => self.toggle_edit(),
+            Action::SelMode(m) => {
+                if let Some(e) = &mut self.edit {
+                    e.mode = m;
+                }
+            }
+            Action::Edit(op) => self.edit_op(op),
+            Action::ShadeSmooth(v) => {
+                self.push_undo();
+                let ids: Vec<usize> = match &self.edit {
+                    Some(e) => vec![e.obj],
+                    None => (0..self.scene.objects.len()).filter(|&i| self.scene.objects[i].selected).collect(),
+                };
+                for i in ids {
+                    let o = &mut self.scene.objects[i];
+                    o.smooth = v;
+                    o.touch();
+                }
+                self.toast(if v { "Shade Smooth" } else { "Shade Flat" });
+            }
+            Action::Rename => self.begin_rename(),
+            Action::Save => self.save_current(),
+            Action::SaveAs => self.begin_save_as(),
+            Action::Open => self.open_browser(),
+            Action::ExportObj => self.export_obj_ui(),
+            Action::ConvertToMesh => {
+                let ids: Vec<usize> = (0..self.scene.objects.len()).filter(|&i| self.scene.objects[i].selected && self.scene.objects[i].mesh.is_some()).collect();
+                if ids.is_empty() {
+                    return self.toast("Select a mesh object");
+                }
+                self.push_undo();
+                for i in ids {
+                    let o = &mut self.scene.objects[i];
+                    let m = crate::mesh::apply_modifiers(o.mesh.as_ref().unwrap(), &o.modifiers);
+                    o.mesh = Some(m);
+                    o.modifiers.clear();
+                    o.kind = Kind::Mesh;
+                    o.touch();
+                }
+                self.toast("Modifiers applied");
+            }
+            Action::AddModifier(k) => {
+                let Some(i) = self.scene.active.filter(|&i| self.scene.objects.get(i).map_or(false, |o| o.mesh.is_some())) else {
+                    return self.toast("Select a mesh object");
+                };
+                if let Some(m) = crate::mesh::Modifier::default_of(crate::mesh::Modifier::KINDS[k as usize]) {
+                    self.push_undo();
+                    let o = &mut self.scene.objects[i];
+                    o.modifiers.push(crate::mesh::ModSlot { modifier: m, enabled: true });
+                    if k == 0 {
+                        o.smooth = true;
+                    }
+                    o.touch();
+                    self.prop_tab = PropTab::Modifiers;
+                }
+            }
+            Action::Prefs => self.modal = Modal::Prefs,
             Action::New => {
                 self.push_undo();
                 self.scene = Scene::default_scene();
@@ -698,6 +818,7 @@ impl App {
             Action::Undo => {
                 if let Some(s) = self.undo.pop() {
                     self.redo.push(std::mem::replace(&mut self.scene, s));
+                    self.validate_edit();
                     self.toast("Undo");
                 } else {
                     self.toast("Nothing to undo");
@@ -706,6 +827,7 @@ impl App {
             Action::Redo => {
                 if let Some(s) = self.redo.pop() {
                     self.undo.push(std::mem::replace(&mut self.scene, s));
+                    self.validate_edit();
                     self.toast("Redo");
                 } else {
                     self.toast("Nothing to redo");
@@ -723,6 +845,7 @@ impl App {
                     let mut o = self.scene.objects[i].clone();
                     let base = o.name.split('.').next().unwrap_or("Object").to_string();
                     o.name = self.scene.unique_name(&base);
+                    o.uid = crate::scene::next_id();
                     o.pos += vec3(1.0, 1.0, 0.0);
                     o.selected = true;
                     for k in &mut o.keys {
@@ -768,6 +891,13 @@ impl App {
             }
             Action::Render => {
                 if self.scene.objects.iter().any(|o| o.kind == Kind::Camera) {
+                    if self.engine_pt {
+                        if let Err(e) = self.start_path_render() {
+                            return self.toast(e);
+                        }
+                    } else {
+                        self.pt_job = None;
+                    }
                     self.modal = Modal::Render;
                 } else {
                     self.toast("No camera in scene - add one (Add > Camera)");
@@ -992,7 +1122,16 @@ impl App {
                 continue;
             }
             let m = o.matrix();
-            let r = if o.kind.is_mesh() { 1.0 } else { 0.5 };
+            if let Some(em) = self.eval(o).filter(|e| !e.pos.is_empty()) {
+                for p in &em.pos {
+                    let w = m.transform_point3(*p);
+                    lo = lo.min(w);
+                    hi = hi.max(w);
+                }
+                any = true;
+                continue;
+            }
+            let r = 0.5;
             for x in [-r, r] {
                 for y in [-r, r] {
                     for z in [-r, r] {
@@ -1129,8 +1268,9 @@ impl App {
 
     fn keyboard(&mut self) {
         if self.modal != Modal::None {
-            if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::Enter) {
-                self.modal = Modal::None;
+            // The name prompt handles its own keys.
+            if self.modal != Modal::TextInput && (is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::Enter)) {
+                self.close_modal();
             }
             return;
         }
@@ -1142,7 +1282,35 @@ impl App {
         let alt = is_key_down(KeyCode::LeftAlt) || is_key_down(KeyCode::RightAlt);
         let k = |c| is_key_pressed(c);
         let mut acts = Vec::new();
-        if ctrl && shift && k(KeyCode::Z) {
+        let edit = self.in_edit();
+        if k(KeyCode::Tab) {
+            acts.push(Action::ToggleEdit);
+        } else if ctrl && shift && k(KeyCode::S) {
+            acts.push(Action::SaveAs);
+        } else if ctrl && k(KeyCode::S) {
+            acts.push(Action::Save);
+        } else if ctrl && k(KeyCode::O) {
+            acts.push(Action::Open);
+        } else if ctrl && k(KeyCode::E) {
+            acts.push(Action::ExportObj);
+        } else if edit && !ctrl && !alt && !shift && (k(KeyCode::Key1) || k(KeyCode::Key2) || k(KeyCode::Key3) || k(KeyCode::E) || k(KeyCode::M) || k(KeyCode::F)) {
+            for (key, a) in [
+                (KeyCode::Key1, Action::SelMode(SelMode::Vert)),
+                (KeyCode::Key2, Action::SelMode(SelMode::Edge)),
+                (KeyCode::Key3, Action::SelMode(SelMode::Face)),
+                (KeyCode::E, Action::Edit(EditOp::Extrude)),
+                (KeyCode::M, Action::Edit(EditOp::Merge)),
+                (KeyCode::F, Action::Edit(EditOp::Fill)),
+            ] {
+                if k(key) {
+                    acts.push(a);
+                }
+            }
+        } else if edit && alt && k(KeyCode::N) {
+            acts.push(Action::Edit(EditOp::Flip));
+        } else if k(KeyCode::F2) {
+            acts.push(Action::Rename);
+        } else if ctrl && shift && k(KeyCode::Z) {
             acts.push(Action::Redo);
         } else if ctrl && k(KeyCode::Z) {
             acts.push(Action::Undo);
@@ -1333,7 +1501,7 @@ impl App {
                     self.start_transform(&rv, axis, self.tool, p);
                     return;
                 }
-                let hit_sel = self.pick(&rv, p).map(|i| self.scene.objects[i].selected).unwrap_or(false);
+                let hit_sel = !self.in_edit() && self.pick(&rv, p).map(|i| self.scene.objects[i].selected).unwrap_or(false);
                 self.drag = Drag::Pending { origin: PanelId::Viewport, hit_selected: hit_sel };
             }
         }
@@ -1379,6 +1547,10 @@ impl App {
             Drag::Pending { origin: PanelId::Viewport, .. } if released && !self.ptr.moved && !self.ptr.cancel => {
                 let rv = self.main_render_view();
                 let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
+                if self.in_edit() {
+                    self.edit_pick(&rv, self.ptr.press_pos, shift);
+                    return;
+                }
                 match self.pick(&rv, self.ptr.press_pos) {
                     Some(i) => {
                         if shift {
@@ -1419,20 +1591,24 @@ impl App {
                 continue;
             }
             let m = o.matrix();
-            let gd = &self.geos[&o.kind];
+            let em = self.eval(o);
             let mut t_hit: Option<f32> = None;
-            if !gd.geo.tris.is_empty() {
-                for tri in &gd.geo.tris {
-                    let a = m.transform_point3(tri[0]);
-                    let b = m.transform_point3(tri[1]);
-                    let c = m.transform_point3(tri[2]);
-                    if let Some(t) = ray_tri(ro, rd, a, b, c) {
-                        if t_hit.map_or(true, |x| t < x) {
-                            t_hit = Some(t);
+            let wire: Vec<(Vec3, Vec3)> = match &em {
+                Some(em) if !em.tris.is_empty() => {
+                    let wp: Vec<Vec3> = em.pos.iter().map(|p| m.transform_point3(*p)).collect();
+                    for t in &em.tris {
+                        if let Some(d) = ray_tri(ro, rd, wp[t[0] as usize], wp[t[1] as usize], wp[t[2] as usize]) {
+                            if t_hit.map_or(true, |x| d < x) {
+                                t_hit = Some(d);
+                            }
                         }
                     }
+                    Vec::new()
                 }
-            } else {
+                Some(em) => em.edges.iter().map(|e| (em.pos[e[0] as usize], em.pos[e[1] as usize])).collect(),
+                None => wire_shape(o.kind),
+            };
+            if t_hit.is_none() && (!wire.is_empty() || !o.kind.is_mesh()) {
                 // Wire-only objects: pick by screen distance to their edges.
                 let tol = if self.ptr.touch { 16.0 } else { 8.0 } * s;
                 let mut near = false;
@@ -1440,7 +1616,7 @@ impl App {
                     near = (sp - p).length() < tol * 1.5;
                 }
                 if !near {
-                    for (a, b) in &gd.geo.edges {
+                    for (a, b) in &wire {
                         if let (Some(sa), Some(sb)) = (rv.project(m.transform_point3(*a)), rv.project(m.transform_point3(*b))) {
                             if seg_dist(p, sa, sb) < tol {
                                 near = true;
@@ -1467,6 +1643,9 @@ impl App {
     pub fn gizmo_target(&self) -> Option<Vec3> {
         if self.tool == Tool::Select {
             return None;
+        }
+        if self.in_edit() {
+            return self.edit_sel_center();
         }
         let o = self.scene.active_obj()?;
         if !o.selected || !o.visible {
@@ -1536,16 +1715,22 @@ impl App {
     }
 
     pub fn start_transform(&mut self, rv: &RenderView, axis: Option<usize>, tool: Tool, mouse: Vec2) {
-        let Some(origin) = self.scene.active_obj().map(|o| o.pos) else { return };
+        let Some(origin) = self.gizmo_target().or_else(|| self.scene.active_obj().map(|o| o.pos)) else { return };
         self.push_undo();
-        let starts: Vec<(usize, Vec3, Vec3, Vec3)> = self
+        let (mut edit_starts, mut edit_inv) = (Vec::new(), Mat4::IDENTITY);
+        if let Some((o, m, e)) = self.edit_mesh() {
+            let mat = o.matrix();
+            edit_inv = mat.inverse();
+            edit_starts = (0..m.verts.len()).filter(|&i| e.sel[i]).map(|i| (i, mat.transform_point3(m.verts[i]))).collect();
+        }
+        let starts: Vec<(usize, Vec3, Vec3, Vec3)> = if self.in_edit() { Vec::new() } else { self
             .scene
             .objects
             .iter()
             .enumerate()
             .filter(|(_, o)| o.selected)
             .map(|(i, o)| (i, o.pos, o.rot, o.scale))
-            .collect();
+            .collect() };
         let l = self.gizmo_len(rv, origin);
         let c = rv.project(origin).unwrap_or(mouse);
         let (mut axis_s, mut axis_len_s) = (vec2(1.0, 0.0), 1.0);
@@ -1579,6 +1764,9 @@ impl App {
             acc_angle: 0.0,
             toward_viewer,
             view_axis: -rv.view_dir_at(origin),
+            edit_starts,
+            edit_inv,
+            pivot: origin,
         }));
     }
 
@@ -1588,6 +1776,66 @@ impl App {
         let Drag::Transform(td) = &mut self.drag else { return };
         let total = mouse - td.start_mouse;
         let snapf = |v: f32, inc: f32| if snap { (v / inc).round() * inc } else { v };
+        if !td.edit_starts.is_empty() {
+            // Edit mode: transform the selected vertices in world space around the pivot.
+            let axes = [Vec3::X, Vec3::Y, Vec3::Z];
+            let piv = td.pivot;
+            let xf: Box<dyn Fn(Vec3) -> Vec3> = match td.tool {
+                Tool::Move | Tool::Select => {
+                    let d = match td.axis {
+                        Some(a) => axes[a] * snapf(total.dot(td.axis_s) / td.axis_len_s * td.len_world, 0.25),
+                        None => (td.right * total.x - td.up * total.y) * td.wpp,
+                    };
+                    Box::new(move |w| w + d)
+                }
+                Tool::Rotate => {
+                    let a0 = (td.last_mouse - td.center_s).to_angle();
+                    let a1 = (mouse - td.center_s).to_angle();
+                    let mut da = a1 - a0;
+                    while da > std::f32::consts::PI {
+                        da -= std::f32::consts::TAU;
+                    }
+                    while da < -std::f32::consts::PI {
+                        da += std::f32::consts::TAU;
+                    }
+                    td.acc_angle += da;
+                    td.last_mouse = mouse;
+                    let sign = if td.toward_viewer { -1.0 } else { 1.0 };
+                    let ang = snapf((td.acc_angle * sign).to_degrees(), 15.0).to_radians();
+                    let axis = td.axis.map(|a| axes[a]).unwrap_or(td.view_axis);
+                    let q = Quat::from_axis_angle(axis, ang);
+                    Box::new(move |w| piv + q * (w - piv))
+                }
+                Tool::Scale => {
+                    let f = match td.axis {
+                        Some(_) => 1.0 + total.dot(td.axis_s) / td.axis_len_s,
+                        None => (mouse - td.center_s).length() / (td.start_mouse - td.center_s).length().max(4.0),
+                    };
+                    let f = snapf(f, 0.1);
+                    let ax = td.axis;
+                    Box::new(move |w| match ax {
+                        Some(a) => {
+                            let mut r = w;
+                            r[a] = piv[a] + (w[a] - piv[a]) * f;
+                            r
+                        }
+                        None => piv + (w - piv) * f,
+                    })
+                }
+            };
+            if let Some(e) = &self.edit {
+                let o = &mut self.scene.objects[e.obj];
+                if let Some(m) = o.mesh.as_mut() {
+                    for &(i, w0) in &td.edit_starts {
+                        if let Some(v) = m.verts.get_mut(i) {
+                            *v = td.edit_inv.transform_point3(xf(w0));
+                        }
+                    }
+                }
+                o.touch();
+            }
+            return;
+        }
         match td.tool {
             Tool::Move | Tool::Select => {
                 for &(i, p0, _, _) in &td.starts {
@@ -1720,6 +1968,34 @@ impl App {
         }
     }
 
+    fn shade_obj(&self, o: &Object, base: Color, n: Vec3, p: Vec3, rv: &RenderView, mode: Shading) -> Color {
+        let c = self.shade_color(base, n, p, rv, mode, o.metallic, o.roughness);
+        if o.emission > 0.0 && mode == Shading::Material {
+            let e = (o.emission * 0.6).min(1.0);
+            Color::new((c.r + base.r * e).min(1.0), (c.g + base.g * e).min(1.0), (c.b + base.b * e).min(1.0), 1.0)
+        } else {
+            c
+        }
+    }
+
+    /// The object's mesh after modifiers (cached until the mesh/modifiers change).
+    pub fn eval(&self, o: &Object) -> Option<Rc<EvalMesh>> {
+        let m = o.mesh.as_ref()?;
+        let mut map = self.eval_cache.borrow_mut();
+        if let Some((rev, e)) = map.get(&o.uid) {
+            if *rev == o.rev {
+                return Some(e.clone());
+            }
+        }
+        let em = Rc::new(EvalMesh::build(&apply_modifiers(m, &o.modifiers)));
+        if map.len() > self.scene.objects.len() * 2 + 32 {
+            let live: HashSet<u64> = self.scene.objects.iter().map(|o| o.uid).collect();
+            map.retain(|k, _| live.contains(k));
+        }
+        map.insert(o.uid, (o.rev, em.clone()));
+        Some(em)
+    }
+
     pub fn draw_scene(&self, rv: &RenderView, mode: Shading, overlays: bool) {
         set_camera(&rv.cam);
         let mut batch = Batch::new();
@@ -1731,75 +2007,85 @@ impl App {
             let gl = unsafe { get_internal_gl() };
             gl.quad_gl.depth_test(true);
         }
+        let editing = self.edit.as_ref().map(|e| e.obj);
         for (idx, o) in self.scene.objects.iter().enumerate() {
             if !o.visible {
                 continue;
             }
-            let gd = &self.geos[&o.kind];
             let m = o.matrix();
             let is_active = self.scene.active == Some(idx);
             let sel_col = if is_active { Theme::active() } else { Theme::sel() };
-            if o.kind.is_mesh() && !gd.geo.tris.is_empty() && mode != Shading::Wire {
-                let wt: Vec<[Vec3; 3]> = gd
-                    .geo
-                    .tris
-                    .iter()
-                    .map(|t| [m.transform_point3(t[0]), m.transform_point3(t[1]), m.transform_point3(t[2])])
-                    .collect();
-                for t in &wt {
-                    let n = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
-                    if mode == Shading::Material {
-                        // Per-vertex lighting: point lights vary across a face.
-                        let cs = [0, 1, 2].map(|k| self.shade_color(o.color, n, t[k], rv, mode, o.metallic, o.roughness));
-                        batch.tri3(*t, cs);
-                    } else {
-                        let c = (t[0] + t[1] + t[2]) / 3.0;
-                        let col = self.shade_color(o.color, n, c, rv, mode, o.metallic, o.roughness);
-                        batch.tri(t[0], t[1], t[2], col);
-                    }
-                }
-                batch.flush();
-                if overlays && o.selected {
-                    // Silhouette outline like Blender's selection outline.
-                    let facing: Vec<bool> = wt
-                        .iter()
-                        .map(|t| {
-                            let n = (t[1] - t[0]).cross(t[2] - t[0]);
-                            n.dot(-rv.view_dir_at(t[0])) > 0.0
-                        })
-                        .collect();
-                    let mut edges = Vec::new();
-                    for (a, b, t1, t2) in &gd.adj {
-                        let sil = match t2 {
-                            None => true,
-                            Some(t2) => facing[*t1] != facing[*t2],
-                        };
-                        if sil {
-                            edges.push((m.transform_point3(*a), m.transform_point3(*b)));
+            let in_edit = overlays && editing == Some(idx);
+            if let Some(em) = self.eval(o) {
+                let wp: Vec<Vec3> = em.pos.iter().map(|p| m.transform_point3(*p)).collect();
+                if mode != Shading::Wire && !em.tris.is_empty() {
+                    let nm = Mat3::from_mat4(m.inverse().transpose());
+                    let wn: Vec<Vec3> = if o.smooth { em.vnormals.iter().map(|n| (nm * *n).normalize_or_zero()).collect() } else { Vec::new() };
+                    let base = if in_edit { lighten(o.color, 0.0) } else { o.color };
+                    for t in &em.tris {
+                        let p = [wp[t[0] as usize], wp[t[1] as usize], wp[t[2] as usize]];
+                        let fnrm = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
+                        if o.smooth || mode == Shading::Material {
+                            let cs = [0, 1, 2].map(|k| {
+                                let n = if o.smooth { wn[t[k] as usize] } else { fnrm };
+                                self.shade_obj(o, base, n, p[k], rv, mode)
+                            });
+                            batch.tri3(p, cs);
+                        } else {
+                            let c = (p[0] + p[1] + p[2]) / 3.0;
+                            batch.tri(p[0], p[1], p[2], self.shade_obj(o, base, fnrm, c, rv, mode));
                         }
                     }
-                    self.ribbons(&mut batch, rv, &edges, 2.0, sel_col);
                     batch.flush();
-                }
-            } else if o.kind.is_mesh() || overlays {
-                let col = if o.selected && overlays {
-                    sel_col
-                } else if mode == Shading::Wire || !o.kind.is_mesh() {
-                    if o.kind.is_mesh() { hex(0x101010) } else { hex(0x000000) }
-                } else {
-                    o.color
-                };
-                let col = if !o.kind.is_mesh() && !o.selected { Color::new(0.0, 0.0, 0.0, 0.9) } else { col };
-                let edges: Vec<(Vec3, Vec3)> = gd.geo.edges.iter().map(|(a, b)| (m.transform_point3(*a), m.transform_point3(*b))).collect();
-                if o.selected || !o.kind.is_mesh() {
-                    self.ribbons(&mut batch, rv, &edges, if o.selected { 1.6 } else { 1.2 }, col);
-                    batch.flush();
-                } else {
-                    for (a, b) in edges {
-                        draw_line_3d(a, b, col);
+                    if overlays && o.selected && !in_edit {
+                        // Silhouette outline like Blender's selection outline.
+                        let facing: Vec<bool> = em
+                            .tris
+                            .iter()
+                            .map(|t| {
+                                let (a, b, c) = (wp[t[0] as usize], wp[t[1] as usize], wp[t[2] as usize]);
+                                (b - a).cross(c - a).dot(-rv.view_dir_at(a)) > 0.0
+                            })
+                            .collect();
+                        let mut edges = Vec::new();
+                        for (a, b, t1, t2) in &em.adj {
+                            let sil = match t2 {
+                                None => true,
+                                Some(t2) => facing[*t1 as usize] != facing[*t2 as usize],
+                            };
+                            if sil {
+                                edges.push((wp[*a as usize], wp[*b as usize]));
+                            }
+                        }
+                        // Loose edges always show.
+                        if em.tris.is_empty() {
+                            edges.extend(em.edges.iter().map(|e| (wp[e[0] as usize], wp[e[1] as usize])));
+                        }
+                        self.ribbons(&mut batch, rv, &edges, 2.0, sel_col);
+                        batch.flush();
                     }
                 }
-                if o.kind == Kind::Light && overlays {
+                if mode == Shading::Wire || em.tris.is_empty() {
+                    let col = if o.selected && overlays && !in_edit { sel_col } else if mode == Shading::Wire { hex(0x101010) } else { hex(0x202020) };
+                    let edges: Vec<(Vec3, Vec3)> = em.edges.iter().map(|e| (wp[e[0] as usize], wp[e[1] as usize])).collect();
+                    if o.selected && !in_edit {
+                        self.ribbons(&mut batch, rv, &edges, 1.6, col);
+                        batch.flush();
+                    } else {
+                        for (a, b) in edges {
+                            draw_line_3d(a, b, col);
+                        }
+                    }
+                }
+                if in_edit {
+                    self.draw_edit_3d(rv, &mut batch, o);
+                }
+            } else if overlays {
+                let col = if o.selected { sel_col } else { Color::new(0.0, 0.0, 0.0, 0.9) };
+                let edges: Vec<(Vec3, Vec3)> = wire_shape(o.kind).iter().map(|(a, b)| (m.transform_point3(*a), m.transform_point3(*b))).collect();
+                self.ribbons(&mut batch, rv, &edges, if o.selected { 1.6 } else { 1.2 }, col);
+                batch.flush();
+                if o.kind == Kind::Light {
                     // Line down to the floor like Blender.
                     draw_line_3d(o.pos, vec3(o.pos.x, o.pos.y, 0.0), Color::new(0.0, 0.0, 0.0, 0.5));
                 }
@@ -1810,7 +2096,7 @@ impl App {
     }
 
     /// Thick, camera-facing lines (macroquad 3D lines are 1px).
-    fn ribbons(&self, batch: &mut Batch, rv: &RenderView, edges: &[(Vec3, Vec3)], width_px: f32, col: Color) {
+    pub fn ribbons(&self, batch: &mut Batch, rv: &RenderView, edges: &[(Vec3, Vec3)], width_px: f32, col: Color) {
         let w = width_px * 0.5 * self.s().clamp(1.0, 2.0);
         for (a, b) in edges {
             let mid = (*a + *b) * 0.5;
