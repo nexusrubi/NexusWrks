@@ -1,0 +1,70 @@
+name: Website
+
+# Publishes site/ to GitHub Pages with the latest builds from the
+# `latest-main` release, so people can download them from one page.
+# Turn on once: Settings -> Pages -> Source: GitHub Actions.
+
+on:
+  workflow_run:
+    workflows: ["Build Android, iOS and Windows", "Build APK & IPA"]
+    branches: [main]
+    types: [completed]
+  push:
+    branches: [main]
+    paths: ["site/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Collect the latest downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p site/downloads
+          for f in NexusWorks.apk NexusWorks.ipa NexusWorks-Windows-x64.exe; do
+            gh release download latest-main --repo "$GITHUB_REPOSITORY" \
+              --pattern "$f" --dir site/downloads --clobber \
+              || echo "::warning::$f is not in the latest-main release yet"
+          done
+          version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          commit=$(gh release view latest-main --repo "$GITHUB_REPOSITORY" \
+            --json targetCommitish -q .targetCommitish 2>/dev/null || git rev-parse HEAD)
+          python3 - "$version" "$commit" <<'EOF'
+          import json, os, sys, datetime
+          d = "site/downloads"
+          files = {f: {"size": os.path.getsize(os.path.join(d, f))} for f in os.listdir(d) if f != "info.json"}
+          info = {
+              "version": sys.argv[1],
+              "commit": sys.argv[2],
+              "built": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "files": files,
+          }
+          json.dump(info, open(os.path.join(d, "info.json"), "w"), indent=2)
+          print(json.dumps(info, indent=2))
+          EOF
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

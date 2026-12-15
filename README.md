@@ -262,3 +262,11 @@ On Linux, sound needs the ALSA headers (`sudo apt install libasound2-dev`). The 
 | `src/gfx.rs` | Themes, text, rounded shapes and vector icons |
 | `assets/` | Logo, UI font (DejaVu Sans, see its licence file) |
 | `android/`, `ios/` | Platform icons and the iOS `Info.plist` |
+
+## Download website
+
+`site/` is a static downloads page (Android APK, iPhone/iPad IPA, Windows EXE) with
+install steps; it highlights the visitor's own device. `.github/workflows/pages.yml`
+publishes it to GitHub Pages after each build on `main`, copying the files from the
+`latest-main` release into `site/downloads/` with an `info.json` (version, sizes, date).
+Turn it on once in **Settings → Pages → Source: GitHub Actions**.
