@@ -521,6 +521,11 @@ pub struct App {
     pub logo: Texture2D,
     pub logo_small: Texture2D,
     pub ui_zoom: f32,
+    /// Safe-area insets in pixels (left, top, right, bottom): notch, home bar.
+    pub safe: [f32; 4],
+    /// Scroll offset and last content height of the open window (modal).
+    pub modal_scroll: f32,
+    pub modal_content_h: f32,
     pub quit: bool,
     pub nav_press: u8,
     /// Right edge of the viewport toolbar (previous frame), for placing overlay text.
@@ -610,6 +615,9 @@ impl App {
             logo,
             logo_small,
             ui_zoom: 1.0,
+            safe: [0.0; 4],
+            modal_scroll: 0.0,
+            modal_content_h: 0.0,
             quit: false,
             nav_press: 0,
             toolbar_right: 50.0,
@@ -763,6 +771,8 @@ impl App {
     }
 
     fn read_input(&mut self) {
+        self.clip_r = None;
+        self.safe = crate::device::safe_insets();
         let p = &mut self.ptr;
         let (mx, my) = mouse_position();
         p.last = p.pos;
@@ -807,17 +817,43 @@ impl App {
     }
 
     fn compute_layout(&self) -> Layout {
-        let (w, h) = (screen_width(), screen_height());
-        let base = if self.mobile { (w.min(h) / 360.0 * 1.1).clamp(1.0, 4.0) } else { 1.0 };
+        let (full_w, full_h) = (screen_width(), screen_height());
+        let [sl, st, sr, sb] = self.safe;
+        // Everything is laid out inside the safe area, then shifted into place.
+        let (w, h) = ((full_w - sl - sr).max(100.0), (full_h - st - sb).max(100.0));
+        let landscape = full_w > full_h;
+        let base = if self.mobile {
+            match crate::device::density() {
+                // Size by real points, not by pixel count: same size on every phone.
+                Some(d) => {
+                    let pt_min = full_w.min(full_h) / d;
+                    let k = if pt_min >= 600.0 {
+                        1.15 // tablet
+                    } else if landscape {
+                        0.8 // phone on its side: little height, keep it compact
+                    } else {
+                        1.0
+                    };
+                    d * k
+                }
+                None => (full_w.min(full_h) / 360.0 * if landscape { 0.85 } else { 1.0 }).clamp(1.0, 3.5),
+            }
+        } else {
+            1.0
+        };
         let s = base * self.ui_zoom;
+        // A phone on its side: no status bar, timeline only in Animation.
+        let compact = self.mobile && h / s < 520.0;
         let narrow = w < h * 0.95 || w < 560.0 * s;
         let g = 2.0;
         let top = Rect::new(0.0, 0.0, w, 30.0 * s);
         let mut l = Layout { s, narrow, top, ..Default::default() };
         let editor = self.anim_view != AnimView::Timeline;
         let tl_h = match self.ws {
+            Workspace::Animation if compact => (h * 0.4).min(if editor { 170.0 } else { 80.0 } * s),
             Workspace::Animation => if editor { (h * 0.38).clamp(150.0 * s, 300.0 * s) } else { 150.0 * s },
             Workspace::Modeling => 0.0,
+            _ if compact && !narrow => if editor { (h * 0.4).min(170.0 * s) } else { 0.0 },
             _ => if editor { (h * 0.28).clamp(80.0 * s, 220.0 * s) } else { 80.0 * s },
         };
         let y0 = top.h + g;
@@ -837,9 +873,15 @@ impl App {
             l.props = content;
             l.status = Rect::new(0.0, h, w, 0.0);
         } else {
-            let status_h = 24.0 * s;
+            let status_h = if compact { 0.0 } else { 24.0 * s };
             l.status = Rect::new(0.0, h - status_h, w, status_h);
-            let side_w = if self.side_visible { (w * 0.27).clamp(230.0 * s, 330.0 * s) } else { 0.0 };
+            let side_w = if !self.side_visible {
+                0.0
+            } else if compact {
+                (w * 0.3).clamp(200.0 * s, 270.0 * s)
+            } else {
+                (w * 0.27).clamp(230.0 * s, 330.0 * s)
+            };
             let main_w = w - side_w - if side_w > 0.0 { g } else { 0.0 };
             let bottom_y = l.status.y - g;
             let tl_y = bottom_y - tl_h;
@@ -849,10 +891,20 @@ impl App {
             if side_w > 0.0 {
                 let x = main_w + g;
                 let total = bottom_y - y0;
-                let oh = (total * 0.3).max(120.0 * s);
+                let oh = if compact { (total * 0.32).max(90.0 * s) } else { (total * 0.3).max(120.0 * s) };
                 l.outliner = Rect::new(x, y0, side_w, oh);
                 l.props = Rect::new(x, y0 + oh + g, side_w, total - oh - g);
             }
+        }
+        if sl != 0.0 || st != 0.0 {
+            let mv = |r: Rect| Rect::new(r.x + sl, r.y + st, r.w, r.h);
+            l.top = mv(l.top);
+            l.viewport = mv(l.viewport);
+            l.timeline = mv(l.timeline);
+            l.status = mv(l.status);
+            l.outliner = mv(l.outliner);
+            l.props = mv(l.props);
+            l.bottom = mv(l.bottom);
         }
         l
     }

@@ -26,8 +26,9 @@ impl App {
         let tw = r.w - 28.0 * s;
         let rh = if self.mobile || self.ptr.touch { 32.0 } else { 28.0 } * s;
         let gap = 6.0 * s;
-        let mut y = r.y + 46.0 * s;
-        clip(Some(Rect::new(r.x, r.y + 40.0 * s, r.w, r.h - 42.0 * s)));
+        let sc = self.modal_scroll_begin(r, 40.0 * s);
+        let y_top = r.y + 46.0 * s;
+        let mut y = y_top - sc;
 
         let lw = 92.0 * s;
         // Account: Discord login (or a guest name).
@@ -280,7 +281,8 @@ impl App {
         }
         y += rh + gap;
         self.fonts.draw_fit("Discord: Server Settings → Integrations → Webhooks → New Webhook → Copy URL", x, y + 8.0 * s, fs * 0.82, tw, Theme::text_dim());
-        clip(None);
+        y += 24.0 * s;
+        self.modal_scroll_end(y - (y_top - sc) + 10.0 * s);
     }
 
     fn caption_line(&mut self, x: f32, y: &mut f32, text: &str) {

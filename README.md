@@ -63,6 +63,8 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
   * Tap to select, drag to orbit, two fingers to pan and pinch to zoom.
   * Drag the gizmo handles, or drag a selected object, to move it.
   * In portrait mode, the Outliner and Properties move to a tabbed bottom panel.
+  * The interface is sized in real points, so it's the same comfortable size on every phone, from an iPhone mini to a Pro Max. Landscape on a phone switches to a compact layout with a large 3D view (no status bar, timeline only in the Animation workspace).
+  * Stays clear of the notch, Dynamic Island and home indicator (iOS safe area). Windows scroll with a finger drag.
   * Window → Larger/Smaller Interface changes the size of the interface.
 * **Desktop shortcuts** (Blender-style): `Tab`, `Ctrl Tab`, `Ctrl P`/`Alt P`, `F5` (play game), `F8` (physics test), `G R S W`, `E`, `Shift A`, `Shift D`, `X`, `A`/`Alt A`, `H`/`Alt H`, `I`, `T`, `F2`, `Space`, numpad views, `Home`, `F12`, `Ctrl Z`, `Ctrl S`, `Ctrl O`, `[` `]`. Help → Shortcuts & Gestures lists them all.
 

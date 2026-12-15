@@ -1364,17 +1364,17 @@ impl App {
     pub fn jump_button(&self) -> (Vec2, f32) {
         let s = self.s();
         let r = 42.0 * s;
-        (vec2(screen_width() - r - 28.0 * s, screen_height() - r - 34.0 * s), r)
+        (vec2(screen_width() - self.safe[2] - r - 28.0 * s, screen_height() - self.safe[3] - r - 34.0 * s), r)
     }
 
     pub fn game_stop_button(&self) -> Rect {
         let s = self.s();
-        Rect::new(12.0 * s, 12.0 * s, 88.0 * s, 34.0 * s)
+        Rect::new(self.safe[0] + 12.0 * s, self.safe[1] + 12.0 * s, 88.0 * s, 34.0 * s)
     }
 
     pub fn game_team_button(&self) -> Rect {
         let s = self.s();
-        Rect::new(108.0 * s, 12.0 * s, 88.0 * s, 34.0 * s)
+        Rect::new(self.safe[0] + 108.0 * s, self.safe[1] + 12.0 * s, 88.0 * s, 34.0 * s)
     }
 
     fn over_game_ui(&self, p: Vec2) -> bool {
@@ -1438,12 +1438,12 @@ impl App {
         round_rect(tb, 8.0 * s, Color::new(0.0, 0.0, 0.0, 0.5));
         self.fonts.draw_centered(&if peers > 0 { format!("Team {}", peers + 1) } else { "Team".to_string() }, tb.center().x, tb.center().y, fs, WHITE);
         // Score / time.
-        let mut y = 14.0 * s;
+        let mut y = self.safe[1] + 14.0 * s;
         let me = g.local().cloned();
         if let Some(me) = &me {
             let txt = format!("★ {}", me.score);
             let w = self.fonts.width(&txt, fs * 1.3) + 22.0 * s;
-            let r = Rect::new(sw - w - 12.0 * s, y, w, 34.0 * s);
+            let r = Rect::new(sw - self.safe[2] - w - 12.0 * s, y, w, 34.0 * s);
             round_rect(r, 8.0 * s, Color::new(0.0, 0.0, 0.0, 0.5));
             self.fonts.draw_centered(&txt, r.center().x, r.center().y, fs * 1.3, hex(0xffd84a));
             y += 40.0 * s;
@@ -1452,7 +1452,7 @@ impl App {
         let shown = if tl > 0.0 { (tl - g.time).max(0.0) } else { g.time };
         let txt = format!("{}:{:02}", shown as i32 / 60, shown as i32 % 60);
         let w = self.fonts.width(&txt, fs * 1.1) + 20.0 * s;
-        let r = Rect::new(sw - w - 12.0 * s, y, w, 28.0 * s);
+        let r = Rect::new(sw - self.safe[2] - w - 12.0 * s, y, w, 28.0 * s);
         round_rect(r, 8.0 * s, Color::new(0.0, 0.0, 0.0, 0.4));
         self.fonts.draw_centered(&txt, r.center().x, r.center().y, fs * 1.1, if tl > 0.0 && shown < 10.0 { hex(0xff6060) } else { WHITE });
         y += 34.0 * s;
@@ -1461,7 +1461,7 @@ impl App {
             let mut ps: Vec<&Player> = g.players.iter().collect();
             ps.sort_by_key(|p| -p.score);
             let w = 170.0 * s;
-            let r = Rect::new(sw - w - 12.0 * s, y, w, (ps.len() as f32 * 22.0 + 10.0) * s);
+            let r = Rect::new(sw - self.safe[2] - w - 12.0 * s, y, w, (ps.len() as f32 * 22.0 + 10.0) * s);
             round_rect(r, 8.0 * s, Color::new(0.0, 0.0, 0.0, 0.4));
             for (i, p) in ps.iter().enumerate() {
                 let cy = r.y + (16.0 + i as f32 * 22.0) * s;
@@ -1523,7 +1523,7 @@ impl App {
         }
         // Touch controls.
         if self.mobile || self.ptr.touch {
-            let base = vec2(110.0 * s, sh - 120.0 * s);
+            let base = vec2(self.safe[0] + 110.0 * s, sh - self.safe[3] - 120.0 * s);
             let (o, c) = match g.joy {
                 Some((_, o, c)) => (o, o + (c - o).clamp_length_max(60.0 * s)),
                 None => (base, base),

@@ -564,7 +564,7 @@ impl App {
         let mut x = r.x + pad + ls + 6.0 * s;
         let bs = r.h - 6.0 * s;
         let play_w = bs * 1.6;
-        let right_reserved = 2.0 * bs + 2.0 * s + pad + 8.0 * s + play_w + 8.0 * s;
+        let right_reserved = 3.0 * bs + 2.0 * s + pad + 8.0 * s + play_w + 14.0 * s;
         let all = [("File", MenuId::File), ("Edit", MenuId::Edit), ("Render", MenuId::Render), ("Window", MenuId::Window), ("Help", MenuId::Help)];
         let all_w: f32 = all.iter().map(|(l, _)| self.fonts.width(l, fs) + 14.0 * s).sum();
         let compact = x + all_w > r.x + r.w - right_reserved;
@@ -2193,6 +2193,40 @@ impl App {
             Modal::Team => self.draw_team(),
             Modal::Script => self.draw_script_editor(),
         }
+    }
+
+    /// Starts the scrolling part of a window (drag or wheel to scroll). Returns the offset.
+    pub fn modal_scroll_begin(&mut self, r: Rect, top: f32) -> f32 {
+        let s = self.s();
+        if self.prev_modal != self.modal {
+            self.modal_scroll = 0.0;
+            self.modal_content_h = 0.0;
+        }
+        let area = Rect::new(r.x, r.y + top, r.w, r.h - top - 4.0 * s);
+        let max = (self.modal_content_h - area.h).max(0.0);
+        if self.ptr.down && self.ptr.moved && hit(area, self.ptr.press_pos) {
+            self.modal_scroll -= self.ptr.delta.y;
+        }
+        if hit(area, self.ptr.pos) && self.ptr.wheel != 0.0 {
+            self.modal_scroll -= self.ptr.wheel * 40.0 * s;
+        }
+        self.modal_scroll = self.modal_scroll.clamp(0.0, max);
+        clip(Some(area));
+        self.clip_r = Some(area);
+        if max > 0.0 {
+            // Scroll bar.
+            let bh = (area.h * area.h / self.modal_content_h).max(24.0 * s);
+            let by = area.y + (area.h - bh) * self.modal_scroll / max;
+            round_rect(Rect::new(area.x + area.w - 5.0 * s, by, 3.0 * s, bh), 1.5 * s, Color::new(1.0, 1.0, 1.0, 0.25));
+        }
+        self.modal_scroll
+    }
+
+    /// Ends the scrolling part; `content_h` is how tall the content was.
+    pub fn modal_scroll_end(&mut self, content_h: f32) {
+        clip(None);
+        self.clip_r = None;
+        self.modal_content_h = content_h;
     }
 
     pub fn modal_box(&mut self, w: f32, h: f32) -> Rect {

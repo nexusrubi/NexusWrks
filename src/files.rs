@@ -658,7 +658,9 @@ impl App {
         }
         let x = r.x + 16.0 * s;
         let tw = r.w - 32.0 * s;
-        let mut y = r.y + 52.0 * s;
+        let sc = self.modal_scroll_begin(r, 42.0 * s);
+        let y_top = r.y + 52.0 * s;
+        let mut y = y_top - sc;
         let (status, col) = match &self.mcp {
             Some(m) if m.error.is_none() => (format!("Running on port {}", m.port), hex(0x6cc070)),
             Some(m) => (format!("Not running: {}", m.error.clone().unwrap_or_default()), hex(0xe06060)),
@@ -750,6 +752,9 @@ impl App {
                 self.modal = Modal::Prefs;
             }
         }
+        let rows = crate::gfx::THEMES.len().div_ceil(cols);
+        y += rows as f32 * (rh + 6.0 * s) + 8.0 * s;
+        self.modal_scroll_end(y - (y_top - sc));
     }
 
     /// Copies text to the system clipboard and says so.
