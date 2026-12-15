@@ -92,6 +92,8 @@ pub enum PanelId {
     Props,
     Viewport,
     Other,
+    Menu,
+    Shortcuts,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -443,7 +445,30 @@ pub struct Layout {
     pub bottom: Rect,
 }
 
+// Keep the same physical scale across rotations, with room for landscape dialogs.
+fn ui_scale(w: f32, h: f32, mobile: bool, zoom: f32) -> f32 {
+    if !mobile { return zoom; }
+    let short = w.min(h);
+    ((short / 420.0).clamp(0.8, 3.5) * zoom).min(short / 360.0)
+}
+
+#[test]
+fn phone_scale_fits_both_orientations() {
+    for (w, h) in [(320., 568.), (390., 844.), (1080., 2400.), (1536., 2048.)] {
+        let s = ui_scale(w, h, true, 1.0);
+        assert_eq!(s, ui_scale(h, w, true, 1.0));
+        assert!(s < (w / 360.0 * 1.1).clamp(1.0, 4.0));
+        assert!(360.0 * ui_scale(h, w, true, 2.0) <= w + 0.01);
+        assert!(ui_scale(w, h, true, 0.8) < s);
+    }
+    assert_eq!(ui_scale(1280., 720., false, 1.4), 1.4);
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum PrefTab { Display, Local, Hosted }
+
 pub struct App {
+    pub pref_tab: PrefTab,
     pub scene: Scene,
     pub view: OrbitView,
     pub tool: Tool,
@@ -595,6 +620,7 @@ impl App {
             pt_job: None,
             mcp: None,
             mcp_lan: false,
+            pref_tab: PrefTab::Display,
             pending_shots: Vec::new(),
             prev_modal: Modal::Splash,
             sculpt_obj: None,
@@ -700,7 +726,7 @@ impl App {
         if p.pressed {
             p.last = p.pos;
         }
-        let thresh = if p.touch { 10.0 } else { 4.0 };
+        let thresh = if p.touch { 10.0 * self.lay.s.max(1.0) } else { 4.0 };
         if p.down && (p.pos - p.press_pos).length() > thresh {
             p.moved = true;
         }
@@ -716,8 +742,7 @@ impl App {
 
     fn compute_layout(&self) -> Layout {
         let (w, h) = (screen_width(), screen_height());
-        let base = if self.mobile { (w.min(h) / 360.0 * 1.1).clamp(1.0, 4.0) } else { 1.0 };
-        let s = base * self.ui_zoom;
+        let s = ui_scale(w, h, self.mobile, self.ui_zoom);
         let narrow = w < h * 0.95 || w < 560.0 * s;
         let g = 2.0;
         let top = Rect::new(0.0, 0.0, w, 30.0 * s);
@@ -728,9 +753,12 @@ impl App {
             Workspace::Modeling => 0.0,
             _ => if editor { (h * 0.28).clamp(80.0 * s, 220.0 * s) } else { 80.0 * s },
         };
+        let tl_h = if self.mobile && !narrow {
+            tl_h.min(h * 0.30)
+        } else { tl_h };
         let y0 = top.h + g;
         if narrow {
-            let bottom_h = if self.side_visible { (h * 0.36).max(180.0 * s).min(h - 260.0 * s).max(120.0 * s) } else { 0.0 };
+            let bottom_h = if self.side_visible { (h * if self.mobile { 0.30 } else { 0.36 }).max(180.0 * s).min(h - 260.0 * s).max(120.0 * s) } else { 0.0 };
             let status_h = 0.0;
             let bottom = Rect::new(0.0, h - bottom_h - status_h, w, bottom_h);
             let tl_h = tl_h.min(if editor { (h * 0.26).max(110.0 * s) } else { 110.0 * s });
@@ -745,7 +773,7 @@ impl App {
             l.props = content;
             l.status = Rect::new(0.0, h, w, 0.0);
         } else {
-            let status_h = 24.0 * s;
+            let status_h = if self.mobile { 0.0 } else { 24.0 * s };
             l.status = Rect::new(0.0, h - status_h, w, status_h);
             let side_w = if self.side_visible { (w * 0.27).clamp(230.0 * s, 330.0 * s) } else { 0.0 };
             let main_w = w - side_w - if side_w > 0.0 { g } else { 0.0 };

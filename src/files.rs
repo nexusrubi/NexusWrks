@@ -494,11 +494,11 @@ impl App {
         let s = self.s();
         let fs = self.fs();
         let w = (460.0 * s).min(screen_width() - 16.0 * s);
-        let r = self.modal_box(w, (452.0 + if self.mcp_lan { 38.0 } else { 0.0 }) * s);
+        let r = self.modal_box(w, 344.0 * s);
         round_rect(r, 8.0 * s, Theme::menu());
         round_rect_outline(r, 8.0 * s, 1.0, Theme::outline());
         icon(Icon::Ai, vec2(r.x + 22.0 * s, r.y + 22.0 * s), 18.0 * s, Theme::active());
-        self.fonts.draw("Preferences · AI control (MCP)", r.x + 40.0 * s, r.y + 22.0 * s, fs * 1.05, Theme::text());
+        self.fonts.draw("Preferences", r.x + 40.0 * s, r.y + 22.0 * s, fs * 1.05, Theme::text());
         let close = Rect::new(r.x + r.w - 40.0 * s, r.y + 6.0 * s, 32.0 * s, 32.0 * s);
         if self.button(close, "X", false) {
             self.modal = Modal::None;
@@ -507,67 +507,89 @@ impl App {
         let x = r.x + 16.0 * s;
         let tw = r.w - 32.0 * s;
         let mut y = r.y + 52.0 * s;
-        let (status, col) = match &self.mcp {
-            Some(m) if m.error.is_none() => (format!("Running on port {}", m.port), hex(0x6cc070)),
-            Some(m) => (format!("Not running: {}", m.error.clone().unwrap_or_default()), hex(0xe06060)),
-            None => ("Off".to_string(), Theme::text_dim()),
-        };
-        draw_circle(x + 5.0 * s, y, 4.0 * s, col);
-        self.fonts.draw_fit(&status, x + 16.0 * s, y, fs, tw - 16.0 * s, Theme::text());
-        y += 24.0 * s;
+        let tab_w = (tw - 8.0 * s) / 3.0;
         let rh = 30.0 * s;
-        let on = self.mcp.as_ref().map_or(false, |m| m.error.is_none());
-        if self.checkbox(Rect::new(x, y, tw, rh), "Enable MCP server", on) {
-            if on {
-                self.stop_mcp();
-            } else {
+        let bw = (tw - 8.0 * s) / 2.0;
+        for (i, (tab, label)) in [(PrefTab::Display, "Display"), (PrefTab::Local, "Local MCP"), (PrefTab::Hosted, "Hosted MCP")].into_iter().enumerate() {
+            let rect = Rect::new(x + i as f32 * (tab_w + 4.0 * s), y, tab_w, rh);
+            if self.button(rect, label, self.pref_tab == tab) {
+                self.pref_tab = tab;
+            }
+        }
+        y += rh + 16.0 * s;
+        if self.pref_tab == PrefTab::Hosted {
+            const URL: &str = "https://nexusworks.roblenderstudio.workers.dev/mcp";
+            self.fonts.draw("Cloudflare gateway", x, y, fs, Theme::text());
+            self.fonts.draw_fit(URL, x, y + 26.0 * s, fs * 0.88, tw, Theme::active());
+            if self.button(Rect::new(x, y + 46.0 * s, tw, 38.0 * s), "Copy hosted URL", false) {
+                crate::clip::copy(URL);
+                self.toast("Hosted URL copied");
+            }
+            for (i, line) in ["Controls the PC running NexusWorks.", "Requires a configured Worker and tunnel.", "Set the Bearer key in your MCP client."].iter().enumerate() {
+                self.fonts.draw_fit(line, x, y + (110.0 + 22.0 * i as f32) * s, fs, tw, Theme::text_dim());
+            }
+            return;
+        }
+        if self.pref_tab == PrefTab::Local {
+            let (status, col) = match &self.mcp {
+                Some(m) if m.error.is_none() => (format!("Running on port {}", m.port), hex(0x6cc070)),
+                Some(m) => (format!("Not running: {}", m.error.clone().unwrap_or_default()), hex(0xe06060)),
+                None => ("Off".to_string(), Theme::text_dim()),
+            };
+            draw_circle(x + 5.0 * s, y, 4.0 * s, col);
+            self.fonts.draw_fit(&status, x + 16.0 * s, y, fs, tw - 16.0 * s, Theme::text());
+            y += 24.0 * s;
+            let on = self.mcp.as_ref().map_or(false, |m| m.error.is_none());
+            if self.checkbox(Rect::new(x, y, tw, rh), "Enable MCP server", on) {
+                if on {
+                    self.stop_mcp();
+                } else {
+                    self.start_mcp(self.mcp_lan);
+                }
+            }
+            y += rh + 2.0 * s;
+            let lan = self.mcp_lan;
+            if self.checkbox(Rect::new(x, y, tw, rh), "Wi-Fi access (requires token)", lan) {
+                self.mcp_lan = !lan;
                 self.start_mcp(self.mcp_lan);
             }
-        }
-        y += rh + 2.0 * s;
-        let lan = self.mcp_lan;
-        if self.checkbox(Rect::new(x, y, tw, rh), "Allow other devices on Wi-Fi (needs token)", lan) {
-            self.mcp_lan = !lan;
-            self.start_mcp(self.mcp_lan);
-        }
-        y += rh + 8.0 * s;
-        let url = self.mcp_url();
-        let running = on;
-        self.fonts.draw("Endpoint", x, y, fs * 0.85, Theme::text_dim());
-        y += 18.0 * s;
-        let cbw = 70.0 * s;
-        let ur = Rect::new(x, y, tw - cbw - 6.0 * s, rh);
-        round_rect(ur, 4.0 * s, Theme::field());
-        self.fonts.draw_fit(&url, ur.x + 8.0 * s, ur.center().y, fs * 0.9, ur.w - 16.0 * s, Theme::text());
-        if self.button(Rect::new(x + tw - cbw, y, cbw, rh), "Copy", false) {
-            self.copy_to_clipboard(&url, "Endpoint copied", running);
-        }
-        y += rh + 8.0 * s;
-        if self.mcp_lan {
-            let tok = self.mcp.as_ref().map(|m| m.token.clone()).unwrap_or_default();
-            let tr = Rect::new(x, y, tw - cbw - 6.0 * s, rh);
-            round_rect(tr, 4.0 * s, Theme::field());
-            self.fonts.draw_fit(&format!("Token: {tok}"), tr.x + 8.0 * s, tr.center().y, fs * 0.9, tr.w - 16.0 * s, Theme::active());
+            y += rh + 14.0 * s;
+            let url = self.mcp_url();
+            let running = on;
+            self.fonts.draw("Endpoint", x, y, fs * 0.85, Theme::text_dim());
+            y += 18.0 * s;
+            let cbw = 70.0 * s;
+            let ur = Rect::new(x, y, tw - cbw - 6.0 * s, rh);
+            round_rect(ur, 4.0 * s, Theme::field());
+            self.fonts.draw_fit(&url, ur.x + 8.0 * s, ur.center().y, fs * 0.9, ur.w - 16.0 * s, Theme::text());
             if self.button(Rect::new(x + tw - cbw, y, cbw, rh), "Copy", false) {
-                self.copy_to_clipboard(&tok, "Token copied", running);
+                self.copy_to_clipboard(&url, "Endpoint copied", running);
             }
             y += rh + 8.0 * s;
+            if self.mcp_lan {
+                let tok = self.mcp.as_ref().map(|m| m.token.clone()).unwrap_or_default();
+                let tr = Rect::new(x, y, tw - cbw - 6.0 * s, rh);
+                round_rect(tr, 4.0 * s, Theme::field());
+                self.fonts.draw_fit(&format!("Token: {tok}"), tr.x + 8.0 * s, tr.center().y, fs * 0.9, tr.w - 16.0 * s, Theme::active());
+                if self.button(Rect::new(x + tw - cbw, y, cbw, rh), "Copy", false) {
+                    self.copy_to_clipboard(&tok, "Token copied", running);
+                }
+                y += rh + 12.0 * s;
+            }
+            self.fonts.draw("Connect an AI agent:", x, y, fs * 0.85, Theme::text_dim());
+            y += 16.0 * s;
+            if self.button(Rect::new(x, y, bw, rh), "Copy Claude command", false) {
+                let cmd = format!("claude mcp add --transport http nexusworks \"{url}\"");
+                self.copy_to_clipboard(&cmd, "Command copied - paste it in a terminal", running);
+            }
+            if self.button(Rect::new(x + bw + 8.0 * s, y, bw, rh), "Copy JSON config", false) {
+                let json = format!("{{\n  \"mcpServers\": {{\n    \"nexusworks\": {{ \"type\": \"http\", \"url\": \"{url}\" }}\n  }}\n}}");
+                self.copy_to_clipboard(&json, "JSON config copied (Cursor, Claude Desktop, ...)", running);
+            }
+            return;
         }
-        self.fonts.draw("Connect an AI agent:", x, y, fs * 0.85, Theme::text_dim());
-        y += 16.0 * s;
-        let bw = (tw - 8.0 * s) / 2.0;
-        if self.button(Rect::new(x, y, bw, rh), "Copy Claude Code command", false) {
-            let cmd = format!("claude mcp add --transport http nexusworks \"{url}\"");
-            self.copy_to_clipboard(&cmd, "Command copied - paste it in a terminal", running);
-        }
-        if self.button(Rect::new(x + bw + 8.0 * s, y, bw, rh), "Copy JSON config", false) {
-            let json = format!("{{\n  \"mcpServers\": {{\n    \"nexusworks\": {{ \"type\": \"http\", \"url\": \"{url}\" }}\n  }}\n}}");
-            self.copy_to_clipboard(&json, "JSON config copied (Cursor, Claude Desktop, ...)", running);
-        }
-        y += rh + 6.0 * s;
-        self.fonts.draw_fit("Tools: scene_inspect, scene_command, scene_batch, scene_screenshot", x, y + 8.0 * s, fs * 0.8, tw, Theme::text_dim());
-        y += 22.0 * s;
-        y += 6.0 * s;
+        self.fonts.draw("Interface size", x, y, fs, Theme::text_dim());
+        y += 18.0 * s;
         if self.button(Rect::new(x, y, bw, rh), "Smaller UI", false) {
             self.act(Action::UiSmaller);
             self.modal = Modal::Prefs;

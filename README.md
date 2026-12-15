@@ -55,9 +55,12 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
 
 ## AI control (MCP)
 
-NexusWorks runs an MCP server inside the app, at **`http://127.0.0.1:9876/mcp`** (Streamable HTTP, JSON responses). On desktop it starts automatically. On a phone, turn it on in **File → Preferences (AI / MCP)**.
+For remote PC control, see the [Cloudflare Worker setup](examples/cloudflare/README.md). File → Preferences → Hosted MCP copies the gateway URL. Configure the bearer key separately in the client.
 
-**File → Preferences (AI / MCP)** has **Copy** buttons for the endpoint and the token, plus **Copy Claude Code command** and **Copy JSON config** (for Cursor, Claude Desktop and other clients). Paste the result where your AI client asks for it.
+
+NexusWorks runs an MCP server inside the app, at **`http://127.0.0.1:9876/mcp`** (Streamable HTTP, JSON responses). On desktop it starts automatically. On a phone, turn it on in **File → Preferences → Local MCP**.
+
+**File → Preferences → Local MCP** has **Copy** buttons for the endpoint and the token, plus **Copy Claude Code command** and **Copy JSON config** (for Cursor, Claude Desktop and other clients). Paste the result where your AI client asks for it.
 
 Add it to Claude Code:
 
@@ -138,14 +141,15 @@ Physics testing from an AI: build a scene, run it for a few seconds, read back t
 
 Environment variables: `NEXUS_MCP_PORT` changes the port, `NEXUS_MCP=0` turns the server off at startup, `NEXUS_MCP=lan` starts it in Wi-Fi mode, and `NEXUS_DOCS` changes the documents folder.
 
-## Downloads (APK & IPA)
+## Downloads (Windows, APK & IPA)
 
 Each push runs [`.github/workflows/build.yml`](.github/workflows/build.yml). It builds:
 
+* `NexusWorks-Windows-x64.exe`: portable Windows x64 executable.
 * `NexusWorks.apk`: Android 5.0+ (arm64-v8a, armeabi-v7a, x86_64), signed with a debug key so it can be sideloaded.
 * `NexusWorks.ipa`: iOS/iPadOS 13+, **unsigned**. Sign it with your Apple ID (Sideloadly, AltStore) or your developer certificate before installing.
 
-You can download both files from the repository's **Releases** page (pre-release `latest-<branch>`) or from the workflow run's artifacts.
+You can download all three files from the repository's **Releases** page (pre-release `latest-<branch>`) or from the workflow run's artifacts.
 
 ## App icon
 
