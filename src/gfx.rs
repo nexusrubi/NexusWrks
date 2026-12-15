@@ -7,29 +7,122 @@ pub fn hex(c: u32) -> Color {
     Color::from_rgba((c >> 16) as u8, (c >> 8) as u8, c as u8, 255)
 }
 
+/// One colour scheme for the whole interface.
+pub struct Palette {
+    pub name: &'static str,
+    pub gap: u32,
+    pub header: u32,
+    pub region: u32,
+    pub panel: u32,
+    pub panel_head: u32,
+    pub widget: u32,
+    pub widget_hover: u32,
+    pub field: u32,
+    pub accent: u32,
+    pub text: u32,
+    pub text_dim: u32,
+    pub viewport: u32,
+    pub grid: u32,
+    pub sel: u32,
+    pub active: u32,
+    pub key: u32,
+    pub row: u32,
+    pub row_hover: u32,
+    pub outline: u32,
+    pub menu: u32,
+    pub dark: bool,
+}
+
+pub const THEMES: [Palette; 6] = [
+    Palette {
+        name: "Blender Dark", gap: 0x161616, header: 0x303030, region: 0x2b2b2b, panel: 0x3a3a3a, panel_head: 0x424242, widget: 0x545454,
+        widget_hover: 0x656565, field: 0x1d1d1d, accent: 0x4772b3, text: 0xe6e6e6, text_dim: 0x9a9a9a, viewport: 0x3d3d3d, grid: 0x545454,
+        sel: 0xf15800, active: 0xffaa40, key: 0xe6c230, row: 0x262626, row_hover: 0x2e2e2e, outline: 0x555555, menu: 0x171717, dark: true,
+    },
+    Palette {
+        name: "Blender Light", gap: 0x9e9e9e, header: 0xb8b8b8, region: 0xc6c6c6, panel: 0xd3d3d3, panel_head: 0xc0c0c0, widget: 0xe6e6e6,
+        widget_hover: 0xf2f2f2, field: 0xf5f5f5, accent: 0x5680c2, text: 0x161616, text_dim: 0x4c4c4c, viewport: 0x9b9b9b, grid: 0x7f7f7f,
+        sel: 0xe96a00, active: 0xffb34d, key: 0xc89b00, row: 0xbdbdbd, row_hover: 0xcacaca, outline: 0x8a8a8a, menu: 0xe9e9e9, dark: false,
+    },
+    Palette {
+        name: "Midnight", gap: 0x0b0e14, header: 0x161b26, region: 0x121722, panel: 0x1c2333, panel_head: 0x232b3e, widget: 0x2e3850,
+        widget_hover: 0x3a4664, field: 0x0d1119, accent: 0x5b7cfa, text: 0xe3e8f5, text_dim: 0x8a94ad, viewport: 0x1b2130, grid: 0x34405a,
+        sel: 0xff7a3d, active: 0xffc24d, key: 0xf0cf4a, row: 0x111622, row_hover: 0x1a2130, outline: 0x3a4664, menu: 0x0e121b, dark: true,
+    },
+    Palette {
+        name: "Nexus", gap: 0x050505, header: 0x141414, region: 0x101010, panel: 0x1a1a1a, panel_head: 0x222222, widget: 0x2c2c2c,
+        widget_hover: 0x3a3a3a, field: 0x0a0a0a, accent: 0xe8743b, text: 0xf2f2f2, text_dim: 0x8f8f8f, viewport: 0x1e1e1e, grid: 0x3a3a3a,
+        sel: 0x3d8bfd, active: 0x7fb5ff, key: 0xe8743b, row: 0x0e0e0e, row_hover: 0x1c1c1c, outline: 0x333333, menu: 0x0c0c0c, dark: true,
+    },
+    Palette {
+        name: "Forest", gap: 0x10140f, header: 0x1e261c, region: 0x192017, panel: 0x232d21, panel_head: 0x2b3729, widget: 0x3a4a37,
+        widget_hover: 0x485c44, field: 0x0f140e, accent: 0x5fa34a, text: 0xe5eedf, text_dim: 0x92a08b, viewport: 0x2a3327, grid: 0x45543f,
+        sel: 0xf0a030, active: 0xffd166, key: 0xe9c46a, row: 0x161c14, row_hover: 0x1f281d, outline: 0x3f4f3b, menu: 0x121810, dark: true,
+    },
+    Palette {
+        name: "High Contrast", gap: 0x000000, header: 0x101010, region: 0x000000, panel: 0x141414, panel_head: 0x1f1f1f, widget: 0x333333,
+        widget_hover: 0x4d4d4d, field: 0x000000, accent: 0x0a84ff, text: 0xffffff, text_dim: 0xd0d0d0, viewport: 0x202020, grid: 0x5a5a5a,
+        sel: 0xffcc00, active: 0xffff66, key: 0xffcc00, row: 0x0a0a0a, row_hover: 0x262626, outline: 0xbbbbbb, menu: 0x050505, dark: true,
+    },
+];
+
+static THEME_IDX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub fn set_theme(i: usize) {
+    THEME_IDX.store(i.min(THEMES.len() - 1), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn theme_index() -> usize {
+    THEME_IDX.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn theme_by_name(n: &str) -> Option<usize> {
+    let n = n.to_ascii_lowercase().replace(['_', '-'], " ");
+    THEMES.iter().position(|t| t.name.to_ascii_lowercase() == n).or_else(|| match n.as_str() {
+        "dark" | "default" | "blender" => Some(0),
+        "light" => Some(1),
+        "blue" | "night" => Some(2),
+        "orange" | "black" => Some(3),
+        "green" => Some(4),
+        "contrast" | "high" => Some(5),
+        _ => None,
+    })
+}
+
+fn pal() -> &'static Palette {
+    &THEMES[theme_index()]
+}
+
 pub struct Theme;
 impl Theme {
-    pub fn gap() -> Color { hex(0x161616) }
-    pub fn header() -> Color { hex(0x303030) }
-    pub fn region() -> Color { hex(0x2b2b2b) }
-    pub fn panel() -> Color { hex(0x3a3a3a) }
-    pub fn panel_head() -> Color { hex(0x424242) }
-    pub fn widget() -> Color { hex(0x545454) }
-    pub fn widget_hover() -> Color { hex(0x656565) }
-    pub fn field() -> Color { hex(0x1d1d1d) }
-    pub fn accent() -> Color { hex(0x4772b3) }
-    pub fn text() -> Color { hex(0xe6e6e6) }
-    pub fn text_dim() -> Color { hex(0x9a9a9a) }
-    pub fn viewport() -> Color { hex(0x3d3d3d) }
-    pub fn grid() -> Color { Color::new(0.33, 0.33, 0.33, 1.0) }
-    pub fn sel() -> Color { hex(0xf15800) }
-    pub fn active() -> Color { hex(0xffaa40) }
+    pub fn gap() -> Color { hex(pal().gap) }
+    pub fn header() -> Color { hex(pal().header) }
+    pub fn region() -> Color { hex(pal().region) }
+    pub fn panel() -> Color { hex(pal().panel) }
+    pub fn panel_head() -> Color { hex(pal().panel_head) }
+    pub fn widget() -> Color { hex(pal().widget) }
+    pub fn widget_hover() -> Color { hex(pal().widget_hover) }
+    pub fn field() -> Color { hex(pal().field) }
+    pub fn accent() -> Color { hex(pal().accent) }
+    pub fn text() -> Color { hex(pal().text) }
+    pub fn text_dim() -> Color { hex(pal().text_dim) }
+    pub fn viewport() -> Color { hex(pal().viewport) }
+    pub fn grid() -> Color { hex(pal().grid) }
+    pub fn sel() -> Color { hex(pal().sel) }
+    pub fn active() -> Color { hex(pal().active) }
     pub fn x() -> Color { hex(0xff3352) }
     pub fn y() -> Color { hex(0x8bdc00) }
     pub fn z() -> Color { hex(0x2890ff) }
-    pub fn key() -> Color { hex(0xe6c230) }
-    pub fn playhead() -> Color { hex(0x4772b3) }
-    pub fn menu() -> Color { Color::new(0.09, 0.09, 0.09, 0.97) }
+    pub fn key() -> Color { hex(pal().key) }
+    pub fn playhead() -> Color { hex(pal().accent) }
+    pub fn menu() -> Color { with_alpha(hex(pal().menu), 0.97) }
+    /// List rows / editor backgrounds.
+    pub fn row() -> Color { hex(pal().row) }
+    pub fn row_hover() -> Color { hex(pal().row_hover) }
+    pub fn outline() -> Color { hex(pal().outline) }
+    /// Text on accent-coloured widgets.
+    pub fn on_accent() -> Color { WHITE }
+    pub fn dark() -> bool { pal().dark }
 }
 
 pub fn with_alpha(c: Color, a: f32) -> Color {
@@ -203,6 +296,20 @@ pub enum Icon {
     SelEdge,
     SelFace,
     Ai,
+    BrushDraw,
+    BrushInflate,
+    BrushSmooth,
+    BrushGrab,
+    BrushFlatten,
+    BrushPinch,
+    Paint,
+    Eraser,
+    Fill,
+    Graph,
+    Palette,
+    Sculpt,
+    Minus,
+    Mirror,
 }
 
 /// Draws a vector icon centred at `c`, roughly `s` pixels across.
@@ -405,6 +512,110 @@ pub fn icon(ic: Icon, c: Vec2, s: f32, color: Color) {
             if ic == Icon::SelVert {
                 draw_circle(d.x, d.y, t * 2.2, color);
             }
+        }
+        Icon::BrushDraw => {
+            // A bump rising from a surface
+            l(p(-0.9, 0.6), p(-0.45, 0.6));
+            l(p(0.45, 0.6), p(0.9, 0.6));
+            arc(p(0.0, 0.6), h * 0.45, PI, TAU, t, color);
+            draw_circle(c.x, c.y - h * 0.55, h * 0.16, color);
+        }
+        Icon::BrushInflate => {
+            draw_circle_lines(c.x, c.y, h * 0.45, t, color);
+            for a in [0.0f32, 0.5, 1.0, 1.5] {
+                let d = vec2((a * PI).cos(), (a * PI).sin());
+                l(c + d * h * 0.62, c + d * h * 0.92);
+            }
+        }
+        Icon::BrushSmooth => {
+            for k in 0..3 {
+                let y = -0.45 + k as f32 * 0.45;
+                let mut prev = p(-0.85, y);
+                for i in 1..=8 {
+                    let x = -0.85 + i as f32 * 0.2125;
+                    let q = p(x, y + (x * 4.0).sin() * 0.12);
+                    l(prev, q);
+                    prev = q;
+                }
+            }
+        }
+        Icon::BrushGrab => {
+            draw_circle_lines(c.x - h * 0.15, c.y + h * 0.15, h * 0.45, t, color);
+            l(p(0.1, -0.1), p(0.8, -0.8));
+            draw_triangle(p(0.9, -0.9), p(0.35, -0.8), p(0.8, -0.35), color);
+        }
+        Icon::BrushFlatten => {
+            l(p(-0.85, 0.2), p(0.85, 0.2));
+            draw_rectangle(c.x - h * 0.6, c.y - h * 0.65, h * 1.2, h * 0.35, color);
+            l(p(0.0, -0.3), p(0.0, 0.05));
+            draw_triangle(p(0.0, 0.15), p(-0.2, -0.1), p(0.2, -0.1), color);
+        }
+        Icon::BrushPinch => {
+            for sx in [-1.0f32, 1.0] {
+                l(p(0.85 * sx, 0.0), p(0.2 * sx, 0.0));
+                draw_triangle(p(0.1 * sx, 0.0), p(0.35 * sx, -0.22), p(0.35 * sx, 0.22), color);
+            }
+            l(p(0.0, -0.8), p(0.0, 0.8));
+        }
+        Icon::Paint | Icon::Sculpt => {
+            // Brush: handle + tip
+            l(p(0.75, -0.75), p(-0.1, 0.1));
+            draw_triangle(p(-0.25, -0.05), p(0.05, 0.25), p(-0.75, 0.75), color);
+            if ic == Icon::Sculpt {
+                draw_circle_lines(c.x + h * 0.4, c.y + h * 0.45, h * 0.3, t, color);
+            }
+        }
+        Icon::Minus => {
+            draw_circle_lines(c.x, c.y, h * 0.8, t, color);
+            l(p(-0.45, 0.0), p(0.45, 0.0));
+        }
+        Icon::Mirror => {
+            // Dashed mirror plane with a triangle on each side.
+            for i in 0..4 {
+                let y0 = -0.9 + i as f32 * 0.5;
+                l(p(0.0, y0), p(0.0, y0 + 0.28));
+            }
+            draw_triangle(p(-0.2, -0.55), p(-0.2, 0.55), p(-0.85, 0.55), color);
+            draw_triangle_lines(p(0.2, -0.55), p(0.2, 0.55), p(0.85, 0.55), t, color);
+        }
+        Icon::Eraser => {
+            let a = p(-0.2, -0.75);
+            let b = p(0.75, 0.2);
+            let d = p(0.2, 0.75);
+            let e = p(-0.75, -0.2);
+            l(a, b);
+            l(b, d);
+            l(d, e);
+            l(e, a);
+            draw_triangle(e, p(0.0, 0.55), d, color);
+            l(p(-0.5, 0.8), p(0.85, 0.8));
+        }
+        Icon::Fill => {
+            let pts = [p(-0.55, -0.25), p(0.15, -0.8), p(0.7, -0.2), p(0.0, 0.45)];
+            for i in 0..4 {
+                l(pts[i], pts[(i + 1) % 4]);
+            }
+            draw_circle(c.x + h * 0.6, c.y + h * 0.5, h * 0.2, color);
+            draw_triangle(p(0.6, 0.05), p(0.42, 0.45), p(0.78, 0.45), color);
+        }
+        Icon::Graph => {
+            l(p(-0.85, 0.85), p(-0.85, -0.85));
+            l(p(-0.85, 0.85), p(0.85, 0.85));
+            let mut prev = p(-0.75, 0.6);
+            for i in 1..=10 {
+                let x = -0.75 + i as f32 * 0.155;
+                let y = 0.6 - ((x + 0.75) / 1.55 * PI).sin() * 1.1;
+                let q = p(x, y.max(-0.85));
+                l(prev, q);
+                prev = q;
+            }
+        }
+        Icon::Palette => {
+            draw_circle_lines(c.x, c.y, h * 0.8, t, color);
+            for (x, y) in [(-0.35, -0.35), (0.15, -0.5), (0.45, -0.1), (-0.45, 0.15)] {
+                draw_circle(c.x + x * h, c.y + y * h, h * 0.14, color);
+            }
+            draw_circle(c.x + h * 0.2, c.y + h * 0.4, h * 0.18, color);
         }
         Icon::Ai => {
             for (x, y, r) in [(-0.45, -0.3, 0.22), (0.45, -0.3, 0.22), (0.0, 0.5, 0.22)] {

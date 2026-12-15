@@ -7,6 +7,8 @@
 use crate::app::*;
 use crate::mesh::{self, MeshData, ModSlot, Modifier};
 use crate::scene::*;
+use crate::anim::AnimView;
+use crate::sculpt::{Mode, PaintBrush, SculptBrush};
 use macroquad::prelude::*;
 use serde_json::{json, Map, Value};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -248,9 +250,10 @@ fn tools_list() -> Value {
     ])
 }
 
-const ACTIONS: [&str; 30] = [
-    "create", "set", "transform", "material", "delete", "duplicate", "select", "mesh", "get_mesh", "modifier", "edit", "keyframe", "timeline", "world", "view", "render",
+const ACTIONS: &[&str] = &[
+    "create", "set", "transform", "material", "delete", "duplicate", "select", "mesh", "get_mesh", "modifier", "edit", "keyframe", "keyframe_edit", "timeline", "world", "view", "render",
     "render_status", "save", "open", "list_files", "export_obj", "new_scene", "clear_scene", "demo", "undo", "redo", "rename", "look_at", "shade", "visibility",
+    "mode", "sculpt", "sculpt_detail", "paint", "texture", "anim_editor", "theme",
 ];
 
 const COMMAND_HELP: &str = "Run one command in NexusWorks (a Blender-like 3D editor; Z is up, units are metres, rotations are Euler XYZ degrees, colours are [r,g,b] 0-1 or \"#rrggbb\"). Objects are addressed by \"name\" (default: the active object). Actions:\n\
@@ -262,10 +265,18 @@ const COMMAND_HELP: &str = "Run one command in NexusWorks (a Blender-like 3D edi
 - mesh: name, vertices [[x,y,z]...], faces [[i,j,k,...]...], edges [[i,j]...], location/rotation/scale, smooth. Creates a mesh object or replaces an existing object's mesh. get_mesh: name, evaluated.\n\
 - modifier: name, op (add|set|remove|apply|clear|move_up), type (subsurf|mirror|array|solidify|smooth|twist) for add, index for set/remove/apply/move_up (default last), enabled, and parameters: levels; x,y,z (bool); count, offset [x,y,z]; thickness; factor, repeat; angle.\n\
 - edit: name, op (extrude|subdivide|delete|delete_faces|merge|fill|flip|transform), select (\"all\" | [vertex indices] | {\"faces\":[...]} | {\"normal\":[x,y,z],\"threshold\":0.9} | {\"verts\":[...]}), then optional move [x,y,z] / scale (number or [x,y,z]) / rotate [x,y,z] degrees applied to the resulting selection (object space). Extrude + move pulls faces out.\n\
-- keyframe: name or names[], frame (default current), clear (bool). Set the transform first, then keyframe; repeat at other frames to animate.\n\
+- keyframe: name or names[], frame (default current), location/rotation/scale (keyed at that frame), interpolation (bezier|linear|constant|ease_in|ease_out|back|bounce|elastic: how it moves on to the next key), clear (bool). Repeat at other frames to animate.\n\
+- keyframe_edit: name or names[], frames [..] (default all keys), op list|delete|interpolation (with interpolation)|move (with offset frames)|set (channel \"location.z\" etc. + value). Returns every key with its values.\n\
+- anim_editor: editor timeline|dope_sheet|graph - switches the bottom editor (and to the Animation workspace if it is small).\n\
+- mode: mode object|edit|sculpt|paint, name - switch the UI's interaction mode for an object.\n\
+- sculpt: name, brush draw|inflate|smooth|grab|flatten|pinch, points [[x,y,z],...] world space (a stroke; points are snapped onto the surface toward the mesh centre and resampled), radius (world, default 12% of object size), strength 0-1, invert (bool: dig/deflate/sharpen), symmetry (bool, mirror across local X), repeat (n passes), move [x,y,z] (grab only). Sculpting needs many vertices: run sculpt_detail first.\n\
+- sculpt_detail: name, levels (1-3) - Catmull-Clark subdivide the mesh itself for more sculpt detail.\n\
+- paint: name, points [[x,y,z],...] world space, color, radius (world), strength 0-1, brush draw|soften|erase|fill (fill paints the whole texture). Creates an image texture on first use; it shows in Solid/Material views, renders and saved files.\n\
+- texture: name, op create|clear (blank in the object colour; optional color, size 128-4096)|remove|save (PNG in Documents/textures).\n\
+- theme: theme (Blender Dark|Blender Light|Midnight|Nexus|Forest|High Contrast, or index 0-5). Without theme it lists them.\n\
 - timeline: frame, start, end, fps, play (bool).\n\
 - world: color, strength.\n\
-- view: preset (front|back|right|left|top|bottom|camera|perspective|orthographic|frame_all|frame_selected|align_camera), shading (wire|solid|material), workspace (layout|modeling|shading|animation), edit_mode (bool), name (for edit_mode).\n\
+- view: preset (front|back|right|left|top|bottom|camera|perspective|orthographic|frame_all|frame_selected|align_camera), shading (wire|solid|material), workspace (layout|modeling|shading|animation), editor (timeline|dope_sheet|graph), theme, edit_mode (bool), name (for edit_mode).\n\
 - render: engine (path|raster), samples, bounces, percent, resolution [w,h], show (bool, default true). Path renders run in the background and auto-save a PNG; poll render_status (include_image=true returns it).\n\
 - save: name. open: name. list_files. export_obj: name. new_scene. clear_scene. demo. undo. redo.";
 
@@ -524,7 +535,7 @@ impl App {
             "scene_inspect" => Ok(text(self.mcp_inspect(args)?)),
             "scene_command" => {
                 let r = self.mcp_cmd(args, true);
-                self.validate_edit();
+                self.validate_modes();
                 Ok(text(r?))
             }
             "scene_batch" => {
@@ -539,12 +550,13 @@ impl App {
                             self.scene = snapshot;
                             self.undo.pop();
                             self.edit = None;
+                            self.validate_modes();
                             let act = str_arg(c, "action").unwrap_or("?");
                             return Err(format!("command {i} ({act}) failed: {e}. The whole batch was rolled back."));
                         }
                     }
                 }
-                self.validate_edit();
+                self.validate_modes();
                 Ok(text(json!({"ok": true, "results": results})))
             }
             "scene_screenshot" => {
@@ -606,6 +618,13 @@ impl App {
         }
         if !o.keys.is_empty() {
             m.insert("keyframes".into(), json!(o.keys.iter().map(|k| k.frame).collect::<Vec<_>>()));
+            if o.keys.iter().any(|k| k.interp != Interp::Bezier) {
+                m.insert("interpolation".into(), json!(o.keys.iter().map(|k| interp_name(k.interp)).collect::<Vec<_>>()));
+            }
+        }
+        if let Some(t) = &o.texture {
+            let fits = o.mesh.as_ref().map_or(false, |me| mesh::topo_sig(me) == t.sig);
+            m.insert("texture".into(), json!({"size": t.size, "matches_mesh": fits}));
         }
         Value::Object(m)
     }
@@ -623,7 +642,11 @@ impl App {
         Ok(json!({
             "objects": objects,
             "active": self.scene.active_obj().map(|o| o.name.clone()),
-            "mode": if self.in_edit() { "edit" } else { "object" },
+            "mode": mode_name(self.mode()),
+            "mode_object": self.brush_obj().or(self.edit.as_ref().map(|e| e.obj)).and_then(|i| self.scene.objects.get(i)).map(|o| o.name.clone()),
+            "theme": crate::gfx::THEMES[crate::gfx::theme_index()].name,
+            "anim_editor": anim_view_name(self.anim_view),
+            "brushes": {"sculpt": self.brushes.sculpt.label(), "sculpt_radius_px": self.brushes.sculpt_radius, "sculpt_strength": self.brushes.sculpt_strength, "symmetry_x": self.brushes.symmetry_x, "paint": self.brushes.paint.label(), "paint_color": hex_of(self.brushes.color), "paint_radius_px": self.brushes.paint_radius},
             "edit_selection": self.edit_mesh().map(|(o, m, e)| json!({"object": o.name, "selected_vertices": e.sel.iter().filter(|s| **s).count(), "vertices": m.verts.len()})),
             "timeline": {"frame": self.frame, "start": self.frame_start, "end": self.frame_end, "fps": self.fps, "playing": self.playing},
             "world": {"color": hex_of(self.world_color), "strength": self.world_strength},
@@ -753,10 +776,16 @@ impl App {
     pub fn mcp_cmd(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
         let action = str_arg(c, "action").ok_or("missing \"action\"")?.to_ascii_lowercase();
         // Commands that restructure objects leave Edit Mode.
-        if !matches!(action.as_str(), "view" | "render_status" | "list_files" | "get_mesh" | "timeline" | "world" | "select") {
+        if !matches!(action.as_str(), "view" | "render_status" | "list_files" | "get_mesh" | "timeline" | "world" | "select" | "mode" | "undo" | "redo" | "theme" | "anim_editor" | "render" | "save" | "export_obj" | "keyframe" | "insert_keyframe" | "keyframe_edit" | "sculpt" | "paint" | "texture" | "sculpt_detail" | "set" | "transform" | "material" | "rename" | "shade" | "visibility" | "light" | "camera" | "look_at") {
             if action != "edit" {
                 self.edit = None;
             }
+            // Object indices may shift: leave Sculpt / Texture Paint too.
+            self.sculpt_obj = None;
+            self.paint_obj = None;
+            self.stroke = None;
+        } else if matches!(action.as_str(), "sculpt" | "paint" | "texture" | "sculpt_detail") {
+            self.edit = None;
         }
         match action.as_str() {
             "create" | "add" => {
@@ -1009,6 +1038,10 @@ impl App {
                 }
                 let frame = c.get("frame").and_then(|v| v.as_i64()).map(|f| f as i32).unwrap_or(self.frame);
                 let clear = c.get("clear").and_then(|v| v.as_bool()).unwrap_or(false);
+                let interp = match str_arg(c, "interpolation").or_else(|| str_arg(c, "interp")) {
+                    Some(n) => Some(Interp::from_name(n).ok_or_else(|| format!("unknown interpolation \"{n}\" ({})", interp_names()))?),
+                    None => None,
+                };
                 self.undo_point(undo);
                 if !clear && frame != self.frame {
                     // Key the values given in this command at that frame without disturbing the others.
@@ -1023,6 +1056,11 @@ impl App {
                             self.apply_props(i, c)?;
                         }
                         self.scene.objects[i].insert_key(frame);
+                        if let Some(ip) = interp {
+                            if let Some(k) = self.scene.objects[i].keys.iter_mut().find(|k| k.frame == frame) {
+                                k.interp = ip;
+                            }
+                        }
                     }
                 }
                 if self.frame_end < frame {
@@ -1116,15 +1154,23 @@ impl App {
                         if e {
                             let i = self.target(c)?;
                             self.select_only(i);
+                            self.set_mode(Mode::Edit)?;
+                        } else {
+                            self.set_mode(Mode::Object)?;
                         }
-                        self.toggle_edit();
                     }
+                }
+                if let Some(e) = str_arg(c, "editor") {
+                    self.anim_view = anim_view_of(e)?;
+                }
+                if let Some(t) = c.get("theme") {
+                    self.set_theme_value(t)?;
                 }
                 self.menu = None;
                 if self.modal != Modal::Render {
                     self.modal = Modal::None;
                 }
-                Ok(json!({"shading": format!("{:?}", self.shading).to_lowercase(), "camera_view": self.view.cam_view, "mode": if self.in_edit() { "edit" } else { "object" }}))
+                Ok(json!({"shading": format!("{:?}", self.shading).to_lowercase(), "camera_view": self.view.cam_view, "mode": mode_name(self.mode()), "editor": anim_view_name(self.anim_view), "theme": crate::gfx::THEMES[crate::gfx::theme_index()].name}))
             }
             "render" => {
                 if let Some(e) = str_arg(c, "engine") {
@@ -1230,6 +1276,65 @@ impl App {
                 let n = self.redo.len();
                 self.act(Action::Redo);
                 Ok(json!({"redone": n != self.redo.len()}))
+            }
+            "mode" => {
+                let m = str_arg(c, "mode").ok_or("mode: object|edit|sculpt|paint")?;
+                let m = Mode::from_name(m).ok_or_else(|| format!("unknown mode \"{m}\" (object|edit|sculpt|paint)"))?;
+                if m != Mode::Object {
+                    let i = self.target(c)?;
+                    if self.brush_obj() != Some(i) && self.edit.as_ref().map(|e| e.obj) != Some(i) {
+                        self.set_mode(Mode::Object)?;
+                    }
+                    self.select_only(i);
+                }
+                self.set_mode(m)?;
+                Ok(json!({"mode": mode_name(self.mode()), "object": self.scene.active_obj().map(|o| o.name.clone())}))
+            }
+            "sculpt" => self.mcp_sculpt(c, undo),
+            "sculpt_detail" | "add_detail" => {
+                let i = self.target(c)?;
+                let levels = c.get("levels").and_then(|v| v.as_u64()).unwrap_or(1).clamp(1, 3);
+                let prev = (self.sculpt_obj, self.paint_obj);
+                self.sculpt_obj = Some(i);
+                self.paint_obj = None;
+                let mut n = 0;
+                let mut res = Ok(());
+                for _ in 0..levels {
+                    match self.sculpt_add_detail() {
+                        Ok(v) => n = v,
+                        Err(e) => {
+                            res = Err(e);
+                            break;
+                        }
+                    }
+                    if !undo {
+                        // In a batch the whole batch is one undo step.
+                        self.undo.pop();
+                    }
+                }
+                (self.sculpt_obj, self.paint_obj) = prev;
+                res?;
+                self.validate_modes();
+                Ok(json!({"object": self.scene.objects[i].name, "vertices": n}))
+            }
+            "paint" => self.mcp_paint(c, undo),
+            "texture" => self.mcp_texture(c, undo),
+            "keyframe_edit" | "keyframes" => self.mcp_keyframe_edit(c, undo),
+            "anim_editor" | "editor" => {
+                let v = str_arg(c, "editor").or_else(|| str_arg(c, "view")).ok_or("editor: timeline|dope_sheet|graph")?;
+                self.anim_view = anim_view_of(v)?;
+                if c.get("show").and_then(|v| v.as_bool()).unwrap_or(true) && self.ws != Workspace::Animation && self.lay.timeline.h < 120.0 {
+                    self.act(Action::Ws(Workspace::Animation));
+                    self.anim_view = anim_view_of(v)?;
+                }
+                Ok(json!({"editor": anim_view_name(self.anim_view), "label": self.anim_view.label()}))
+            }
+            "theme" => {
+                let t = c.get("theme").or_else(|| c.get("name")).or_else(|| c.get("index"));
+                if let Some(t) = t {
+                    self.set_theme_value(t)?;
+                }
+                Ok(json!({"theme": crate::gfx::THEMES[crate::gfx::theme_index()].name, "dark": crate::gfx::Theme::dark(), "available": crate::gfx::THEMES.iter().map(|t| t.name).collect::<Vec<_>>()}))
             }
             _ => Err(format!("unknown action \"{action}\". Valid: {}", ACTIONS.join(", "))),
         }
@@ -1346,6 +1451,31 @@ impl App {
     }
 }
 
+pub fn unbase64(s: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let mut buf = 0u32;
+    let mut bits = 0;
+    for c in s.bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            b'=' | b'\n' | b'\r' | b' ' => continue,
+            _ => return None,
+        } as u32;
+        buf = (buf << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buf >> bits) as u8);
+            buf &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
 pub fn base64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
@@ -1360,6 +1490,328 @@ pub fn base64(data: &[u8]) -> String {
     out
 }
 
+// ---------------------------------------------------------------- sculpt / paint / animation helpers
+
+fn mode_name(m: Mode) -> &'static str {
+    match m {
+        Mode::Object => "object",
+        Mode::Edit => "edit",
+        Mode::Sculpt => "sculpt",
+        Mode::Paint => "paint",
+    }
+}
+
+fn anim_view_of(n: &str) -> Result<AnimView, String> {
+    match n.to_ascii_lowercase().replace(['-', ' '], "_").as_str() {
+        "timeline" => Ok(AnimView::Timeline),
+        "dope_sheet" | "dopesheet" | "dope" => Ok(AnimView::DopeSheet),
+        "graph" | "graph_editor" | "curves" | "fcurves" => Ok(AnimView::Graph),
+        _ => Err(format!("unknown editor \"{n}\" (timeline|dope_sheet|graph)")),
+    }
+}
+
+fn anim_view_name(v: AnimView) -> &'static str {
+    match v {
+        AnimView::Timeline => "timeline",
+        AnimView::DopeSheet => "dope_sheet",
+        AnimView::Graph => "graph",
+    }
+}
+
+fn interp_names() -> String {
+    Interp::ALL.iter().map(|i| i.label().to_ascii_lowercase().replace(' ', "_")).collect::<Vec<_>>().join("|")
+}
+
+fn interp_name(i: Interp) -> String {
+    i.label().to_ascii_lowercase().replace(' ', "_")
+}
+
+/// A list of [x,y,z] points (or a single point).
+fn points_of(c: &Value) -> Result<Vec<Vec3>, String> {
+    match c.get("points").or_else(|| c.get("point")).or_else(|| c.get("location")) {
+        None => Err("points: [[x,y,z], ...] (world space) is required".into()),
+        Some(Value::Array(a)) if !a.is_empty() && a[0].is_array() => a.iter().map(vec3_of).collect(),
+        Some(v) => Ok(vec![vec3_of(v)?]),
+    }
+}
+
+/// Resamples a polyline so consecutive points are at most `step` apart.
+fn resample(pts: &[Vec3], step: f32, cap: usize) -> Vec<Vec3> {
+    let mut out = vec![pts[0]];
+    for w in pts.windows(2) {
+        let d = (w[1] - w[0]).length();
+        let n = ((d / step.max(1e-5)).ceil() as usize).max(1);
+        for k in 1..=n {
+            out.push(w[0].lerp(w[1], k as f32 / n as f32));
+            if out.len() >= cap {
+                return out;
+            }
+        }
+    }
+    out
+}
+
+impl App {
+    fn set_theme_value(&mut self, t: &Value) -> Result<(), String> {
+        let n = crate::gfx::THEMES.len();
+        let i = match t {
+            Value::Number(x) => x.as_u64().map(|v| v as usize).filter(|&v| v < n).ok_or_else(|| format!("theme index must be 0..{}", n - 1))?,
+            Value::String(name) => crate::gfx::theme_by_name(name).ok_or_else(|| {
+                format!("unknown theme \"{name}\" ({})", crate::gfx::THEMES.iter().map(|t| t.name).collect::<Vec<_>>().join(", "))
+            })?,
+            _ => return Err("theme: name or index".into()),
+        };
+        self.act(Action::Theme(i as u8));
+        Ok(())
+    }
+
+    /// World-space size of object `i` (bounding box diagonal).
+    fn world_size(&self, i: usize) -> f32 {
+        let o = &self.scene.objects[i];
+        o.mesh.as_ref().map(|m| {
+            let (lo, hi) = m.bounds();
+            ((hi - lo) * o.scale.abs()).length()
+        }).unwrap_or(1.0).max(1e-3)
+    }
+
+    fn mcp_sculpt(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
+        let i = self.target(c)?;
+        if self.scene.objects[i].mesh.is_none() {
+            return Err("sculpt needs a mesh object".into());
+        }
+        let brush = match str_arg(c, "brush") {
+            Some(b) => SculptBrush::from_name(b).ok_or_else(|| format!("unknown brush \"{b}\" (draw|inflate|smooth|grab|flatten|pinch)"))?,
+            None => self.brushes.sculpt,
+        };
+        let pts = points_of(c)?;
+        let radius_w = c.get("radius").and_then(num).unwrap_or(self.world_size(i) * 0.12).max(1e-4);
+        let strength = c.get("strength").and_then(num).unwrap_or(self.brushes.sculpt_strength).clamp(0.0, 1.0);
+        let invert = c.get("invert").and_then(|v| v.as_bool()).unwrap_or(false);
+        let sym = c.get("symmetry").and_then(|v| v.as_bool()).unwrap_or(self.brushes.symmetry_x);
+        let sc = self.scene.objects[i].scale.abs().max_element().max(1e-6);
+        let r = radius_w / sc;
+        self.undo_point(undo);
+        let mut dabs = 0;
+        let mut moved = 0;
+        if brush == SculptBrush::Grab {
+            let d = c.get("move").or_else(|| c.get("delta")).ok_or("grab needs move [x,y,z] (world space)")?;
+            let d = vec3_of(d)?;
+            let inv = self.scene.objects[i].matrix().inverse();
+            let dl = inv.transform_vector3(d);
+            for p in &pts {
+                let lp = self.surface_point(i, *p);
+                moved += self.grab_at(i, lp, r, dl, sym);
+                dabs += 1;
+            }
+        } else {
+            let pts = if pts.len() > 1 { resample(&pts, radius_w * 0.25, 4000) } else { pts };
+            let nb = if brush == SculptBrush::Smooth { Some(crate::sculpt::mesh_neighbors(self.scene.objects[i].mesh.as_ref().unwrap())) } else { None };
+            let repeat = c.get("repeat").and_then(|v| v.as_u64()).unwrap_or(1).clamp(1, 50);
+            for _ in 0..repeat {
+                for p in &pts {
+                    let lp = self.surface_point(i, *p);
+                    self.sculpt_dab(i, lp, r, brush, strength, invert, sym, nb.as_deref());
+                    dabs += 1;
+                }
+            }
+        }
+        let o = &mut self.scene.objects[i];
+        o.kind = Kind::Mesh;
+        o.touch();
+        let mut out = json!({"object": o.name, "brush": brush.label(), "dabs": dabs, "radius": radius_w, "vertices": o.mesh.as_ref().map_or(0, |m| m.verts.len())});
+        if brush == SculptBrush::Grab {
+            out["moved_vertices"] = json!(moved);
+        }
+        if o.mesh.as_ref().map_or(0, |m| m.verts.len()) < 1000 {
+            out["hint"] = json!("Low vertex count: run sculpt_detail (or add a subsurf modifier and apply it) for smoother sculpting.");
+        }
+        Ok(out)
+    }
+
+    fn mcp_paint(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
+        let i = self.target(c)?;
+        if self.scene.objects[i].mesh.is_none() {
+            return Err("paint needs a mesh object".into());
+        }
+        let brush = match str_arg(c, "brush") {
+            Some(b) => PaintBrush::from_name(b).ok_or_else(|| format!("unknown brush \"{b}\" (draw|soften|erase|fill)"))?,
+            None if c.get("fill").and_then(|v| v.as_bool()).unwrap_or(false) => PaintBrush::Fill,
+            None => PaintBrush::Draw,
+        };
+        let color = match c.get("color") {
+            Some(v) => color_of(v)?,
+            None => self.brushes.color,
+        };
+        let strength = c.get("strength").and_then(num).unwrap_or(1.0).clamp(0.0, 1.0);
+        let radius_w = c.get("radius").and_then(num).unwrap_or(self.world_size(i) * 0.06).max(1e-4);
+        let pts = if brush == PaintBrush::Fill {
+            points_of(c).unwrap_or_else(|_| vec![self.scene.objects[i].pos])
+        } else {
+            points_of(c)?
+        };
+        self.undo_point(undo);
+        let created = self.ensure_texture(i, false)?;
+        let sc = self.scene.objects[i].scale.abs().max_element().max(1e-6);
+        let r = radius_w / sc;
+        let pts = if pts.len() > 1 && brush != PaintBrush::Fill { resample(&pts, radius_w * 0.25, 4000) } else { pts };
+        let mut dabs = 0;
+        for p in &pts {
+            let lp = self.surface_point(i, *p);
+            self.paint_dab(i, lp, r, brush, color, strength);
+            dabs += 1;
+            if brush == PaintBrush::Fill {
+                break;
+            }
+        }
+        if self.shading == Shading::Wire {
+            self.shading = Shading::Solid;
+        }
+        let o = &self.scene.objects[i];
+        Ok(json!({"object": o.name, "brush": brush.label(), "dabs": dabs, "radius": radius_w, "color": hex_of(color), "texture_created": created, "texture_size": o.texture.as_ref().map(|t| t.size)}))
+    }
+
+    fn mcp_texture(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
+        let i = self.target(c)?;
+        if self.scene.objects[i].mesh.is_none() {
+            return Err("textures need a mesh object".into());
+        }
+        let op = str_arg(c, "op").unwrap_or("create").to_ascii_lowercase();
+        if let Some(sz) = c.get("size").and_then(|v| v.as_u64()) {
+            if !(128..=4096).contains(&sz) {
+                return Err("size must be 128..4096".into());
+            }
+            self.brushes.tex_size = sz as u32;
+        }
+        match op.as_str() {
+            "create" | "new" | "clear" => {
+                self.undo_point(undo);
+                if let Some(v) = c.get("color") {
+                    // The blank texture takes the object colour.
+                    self.scene.objects[i].color = color_of(v)?;
+                }
+                self.ensure_texture(i, op != "create" || c.get("size").is_some() || c.get("color").is_some())?;
+                let t = self.scene.objects[i].texture.as_ref().unwrap();
+                Ok(json!({"object": self.scene.objects[i].name, "size": t.size}))
+            }
+            "remove" | "delete" => {
+                self.undo_point(undo);
+                let o = &mut self.scene.objects[i];
+                let had = o.texture.take().is_some();
+                o.tex_rev = next_id();
+                if self.paint_obj == Some(i) {
+                    self.paint_obj = None;
+                }
+                Ok(json!({"object": o.name, "removed": had}))
+            }
+            "save" | "save_png" | "export" => {
+                let p = self.save_texture_png(i)?;
+                Ok(json!({"path": p.display().to_string()}))
+            }
+            _ => Err(format!("unknown texture op \"{op}\" (create|clear|remove|save)")),
+        }
+    }
+
+    fn mcp_keyframe_edit(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
+        let mut idx = Vec::new();
+        if let Some(a) = c.get("names").and_then(|n| n.as_array()) {
+            for n in a.iter().filter_map(|v| v.as_str()) {
+                idx.push(self.scene.find(n).ok_or_else(|| format!("no object named \"{n}\""))?);
+            }
+        } else {
+            idx.push(self.target(c)?);
+        }
+        let frames: Option<Vec<i32>> = match c.get("frames").or_else(|| c.get("frame")) {
+            None => None,
+            Some(Value::Array(a)) => Some(a.iter().map(|v| v.as_i64().map(|f| f as i32).ok_or("frames must be integers")).collect::<Result<_, _>>()?),
+            Some(v) => Some(vec![v.as_i64().ok_or("frame must be an integer")? as i32]),
+        };
+        let pick = |f: i32| frames.as_ref().map_or(true, |fs| fs.contains(&f));
+        let op = str_arg(c, "op").unwrap_or(if c.get("interpolation").is_some() { "interpolation" } else { "list" }).to_ascii_lowercase();
+        let mut changed = 0;
+        match op.as_str() {
+            "list" | "get" => {}
+            "delete" | "remove" => {
+                self.undo_point(undo);
+                for &i in &idx {
+                    let o = &mut self.scene.objects[i];
+                    let n = o.keys.len();
+                    o.keys.retain(|k| !pick(k.frame));
+                    changed += n - o.keys.len();
+                }
+            }
+            "interpolation" | "interp" => {
+                let n = str_arg(c, "interpolation").or_else(|| str_arg(c, "interp")).ok_or_else(|| format!("interpolation: {}", interp_names()))?;
+                let ip = Interp::from_name(n).ok_or_else(|| format!("unknown interpolation \"{n}\" ({})", interp_names()))?;
+                self.undo_point(undo);
+                for &i in &idx {
+                    for k in self.scene.objects[i].keys.iter_mut().filter(|k| pick(k.frame)) {
+                        k.interp = ip;
+                        changed += 1;
+                    }
+                }
+            }
+            "move" | "offset" => {
+                let off = c.get("offset").and_then(|v| v.as_i64()).ok_or("move needs offset (frames)")? as i32;
+                self.undo_point(undo);
+                for &i in &idx {
+                    let o = &mut self.scene.objects[i];
+                    let (mut mv, keep): (Vec<Key>, Vec<Key>) = o.keys.drain(..).partition(|k| pick(k.frame));
+                    changed += mv.len();
+                    mv.iter_mut().for_each(|k| k.frame += off);
+                    // Moved keys win over keys already at the target frames.
+                    let mut keys: Vec<Key> = keep.into_iter().filter(|k| !mv.iter().any(|m| m.frame == k.frame)).collect();
+                    keys.append(&mut mv);
+                    o.keys = keys;
+                    o.keys.sort_by_key(|k| k.frame);
+                }
+            }
+            "set" | "value" => {
+                // Set one channel value on the picked keys.
+                let ch = str_arg(c, "channel").ok_or("set needs channel (location.x .. scale.z) and value")?;
+                let chi = channel_index(ch)?;
+                let v = c.get("value").and_then(num).ok_or("set needs value")?;
+                self.undo_point(undo);
+                for &i in &idx {
+                    for k in self.scene.objects[i].keys.iter_mut().filter(|k| pick(k.frame)) {
+                        k.set_channel(chi, v);
+                        changed += 1;
+                    }
+                }
+            }
+            _ => return Err(format!("unknown op \"{op}\" (list|delete|interpolation|move|set)")),
+        }
+        let fr = self.frame;
+        self.set_frame(fr);
+        let objs: Vec<Value> = idx.iter().map(|&i| {
+            let o = &self.scene.objects[i];
+            json!({"name": o.name, "keyframes": o.keys.iter().map(key_json).collect::<Vec<_>>()})
+        }).collect();
+        Ok(json!({"op": op, "changed": changed, "objects": objs}))
+    }
+}
+
+fn channel_index(n: &str) -> Result<usize, String> {
+    let n = n.to_ascii_lowercase().replace(['_', ' '], ".");
+    let (a, b) = n.split_once('.').ok_or("channel like \"location.z\"")?;
+    let base = match a {
+        "location" | "loc" | "pos" | "position" => 0,
+        "rotation" | "rot" => 3,
+        "scale" => 6,
+        _ => return Err(format!("unknown channel \"{n}\"")),
+    };
+    let ax = match b {
+        "x" => 0,
+        "y" => 1,
+        "z" => 2,
+        _ => return Err(format!("unknown axis in \"{n}\"")),
+    };
+    Ok(base + ax)
+}
+
+fn key_json(k: &Key) -> Value {
+    json!({"frame": k.frame, "location": v3j(k.pos), "rotation": v3j(k.rot), "scale": v3j(k.scale), "interpolation": interp_name(k.interp)})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1369,6 +1821,9 @@ mod tests {
         assert_eq!(base64(b"Man"), "TWFu");
         assert_eq!(base64(b"Ma"), "TWE=");
         assert_eq!(base64(b"M"), "TQ==");
+        for t in [&b"Man"[..], b"Ma", b"M", b"hello world!!"] {
+            assert_eq!(unbase64(&base64(t)).unwrap(), t);
+        }
     }
 
     #[test]
@@ -1388,5 +1843,28 @@ mod tests {
         assert_eq!(m2, Modifier::Subsurf { levels: 3 });
         let a = merge_modifier(&modifier_kind("array").unwrap(), &json!({"count": 5, "offset": [0, 2, 0]})).unwrap();
         assert_eq!(a, Modifier::Array { count: 5, offset: [0.0, 2.0, 0.0] });
+    }
+
+    #[test]
+    fn channels_and_resample() {
+        assert_eq!(channel_index("location.z").unwrap(), 2);
+        assert_eq!(channel_index("rotation_x").unwrap(), 3);
+        assert_eq!(channel_index("scale.y").unwrap(), 7);
+        assert!(channel_index("color.r").is_err());
+        let r = resample(&[Vec3::ZERO, vec3(1.0, 0.0, 0.0)], 0.25, 100);
+        assert_eq!(r.len(), 5);
+        assert!((r[4] - vec3(1.0, 0.0, 0.0)).length() < 1e-6);
+        assert!(anim_view_of("Dope Sheet").is_ok() && anim_view_of("graph").is_ok() && anim_view_of("x").is_err());
+    }
+
+    #[test]
+    fn interpolation_endpoints() {
+        for ip in Interp::ALL {
+            assert!(ip.apply(0.0).abs() < 1e-4, "{:?}", ip);
+            if ip != Interp::Constant {
+                assert!((ip.apply(1.0) - 1.0).abs() < 1e-3, "{:?}", ip);
+            }
+            assert!(Interp::from_name(&interp_name(ip)) == Some(ip));
+        }
     }
 }

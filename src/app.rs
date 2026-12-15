@@ -1,7 +1,10 @@
 //! Application state, 3D viewport (rendering, navigation, picking, gizmos) and input.
 
 use crate::gfx::*;
+use crate::anim::{AnimView, KeyDrag};
 use crate::edit::{EditOp, EditState, SelMode};
+use crate::scene::Interp;
+use crate::sculpt::{Brushes, Mode, PaintBrush, SculptBrush, Stroke};
 use crate::mesh::{apply_modifiers, wire_shape, EvalMesh};
 use crate::scene::*;
 use macroquad::prelude::*;
@@ -29,6 +32,7 @@ pub enum Shading {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PropTab {
+    Tool,
     Render,
     World,
     Object,
@@ -71,6 +75,11 @@ pub enum MenuId {
     Mode,
     Mesh,
     AddModifier,
+    Sculpt,
+    Paint,
+    AnimEditor,
+    Keys,
+    Theme,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -142,6 +151,19 @@ pub enum Action {
     ConvertToMesh,
     AddModifier(u8),
     Prefs,
+    SetMode(Mode),
+    Sculpt(SculptBrush),
+    Paint(PaintBrush),
+    SculptDetail,
+    ToggleInvert,
+    ToggleSymmetry,
+    NewTexture,
+    SaveTexture,
+    Anim(AnimView),
+    KeyInterp(Interp),
+    DeleteKeys,
+    SelectAllKeys,
+    Theme(u8),
 }
 
 pub enum MenuItem {
@@ -269,11 +291,12 @@ impl RenderView {
 pub struct Batch {
     verts: Vec<Vertex>,
     idx: Vec<u16>,
+    pub texture: Option<Texture2D>,
 }
 
 impl Batch {
     pub fn new() -> Self {
-        Batch { verts: Vec::with_capacity(3000), idx: Vec::with_capacity(3000) }
+        Batch { verts: Vec::with_capacity(3000), idx: Vec::with_capacity(3000), texture: None }
     }
     pub fn tri(&mut self, a: Vec3, b: Vec3, c: Vec3, col: Color) {
         if self.verts.len() + 3 > 2400 {
@@ -295,6 +318,16 @@ impl Batch {
         }
         self.idx.extend_from_slice(&[base, base + 1, base + 2]);
     }
+    pub fn tri_uv(&mut self, p: [Vec3; 3], uv: [Vec2; 3], c: [Color; 3]) {
+        if self.verts.len() + 3 > 2400 {
+            self.flush();
+        }
+        let base = self.verts.len() as u16;
+        for i in 0..3 {
+            self.verts.push(Vertex::new2(p[i], uv[i], c[i]));
+        }
+        self.idx.extend_from_slice(&[base, base + 1, base + 2]);
+    }
     pub fn quad(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, col: Color) {
         self.tri(a, b, c, col);
         self.tri(a, c, d, col);
@@ -303,7 +336,7 @@ impl Batch {
         if self.verts.is_empty() {
             return;
         }
-        let mesh = Mesh { vertices: std::mem::take(&mut self.verts), indices: std::mem::take(&mut self.idx), texture: None };
+        let mesh = Mesh { vertices: std::mem::take(&mut self.verts), indices: std::mem::take(&mut self.idx), texture: self.texture.clone() };
         draw_mesh(&mesh);
         self.verts = mesh.vertices;
         self.idx = mesh.indices;
@@ -346,6 +379,10 @@ pub enum Drag {
     Field { id: String, start_val: f32, start_x: f32 },
     Scroll(PanelId),
     Scrub,
+    /// Sculpt / texture paint stroke.
+    Stroke,
+    /// Dope Sheet / Graph Editor key drag.
+    Keys(Box<KeyDrag>),
 }
 
 pub struct FieldPress {
@@ -450,6 +487,18 @@ pub struct App {
     pub mcp_lan: bool,
     /// Modal shown in the previous frame (a modal opened by this frame's click must not close on the same release).
     pub prev_modal: Modal,
+    // Sculpt / Texture Paint
+    pub sculpt_obj: Option<usize>,
+    pub paint_obj: Option<usize>,
+    pub stroke: Option<Stroke>,
+    pub brushes: Brushes,
+    pub tex_cache: RefCell<HashMap<u64, (u64, Texture2D)>>,
+    // Animation editors
+    pub anim_view: AnimView,
+    pub sel_keys: HashSet<(u64, i32)>,
+    pub graph_mask: u16,
+    pub graph_range: Option<(f32, f32)>,
+    pub key_drag_undo: bool,
     pub pending_shots: Vec<(serde_json::Value, u32, std::sync::mpsc::Sender<serde_json::Value>)>,
 }
 
@@ -521,7 +570,18 @@ impl App {
             mcp_lan: false,
             pending_shots: Vec::new(),
             prev_modal: Modal::Splash,
+            sculpt_obj: None,
+            paint_obj: None,
+            stroke: None,
+            brushes: Brushes::default(),
+            tex_cache: RefCell::new(HashMap::new()),
+            anim_view: AnimView::Timeline,
+            sel_keys: HashSet::new(),
+            graph_mask: 0b000_111_111,
+            graph_range: None,
+            key_drag_undo: false,
         };
+        app.load_prefs();
         // The AI (MCP) server is on by default on desktop; phones turn it on in Preferences.
         let mcp_env = std::env::var("NEXUS_MCP").ok();
         if mcp_env.as_deref() == Some("lan") {
@@ -625,17 +685,18 @@ impl App {
         let g = 2.0;
         let top = Rect::new(0.0, 0.0, w, 30.0 * s);
         let mut l = Layout { s, narrow, top, ..Default::default() };
+        let editor = self.anim_view != AnimView::Timeline;
         let tl_h = match self.ws {
-            Workspace::Animation => 150.0 * s,
+            Workspace::Animation => if editor { (h * 0.38).clamp(150.0 * s, 300.0 * s) } else { 150.0 * s },
             Workspace::Modeling => 0.0,
-            _ => 80.0 * s,
+            _ => if editor { (h * 0.28).clamp(80.0 * s, 220.0 * s) } else { 80.0 * s },
         };
         let y0 = top.h + g;
         if narrow {
             let bottom_h = if self.side_visible { (h * 0.36).max(180.0 * s).min(h - 260.0 * s).max(120.0 * s) } else { 0.0 };
             let status_h = 0.0;
             let bottom = Rect::new(0.0, h - bottom_h - status_h, w, bottom_h);
-            let tl_h = tl_h.min(110.0 * s);
+            let tl_h = tl_h.min(if editor { (h * 0.26).max(110.0 * s) } else { 110.0 * s });
             let tl_y = bottom.y - if bottom_h > 0.0 { g } else { 0.0 } - tl_h;
             l.timeline = Rect::new(0.0, tl_y, w, tl_h);
             let vp_bottom = if tl_h > 0.0 { tl_y - g } else { bottom.y - g };
@@ -723,7 +784,8 @@ impl App {
 
     pub fn push_undo(&mut self) {
         self.undo.push(self.scene.clone());
-        if self.undo.len() > 64 {
+        let cap = if self.scene.objects.iter().any(|o| o.texture.is_some()) { 24 } else { 64 };
+        while self.undo.len() > cap {
             self.undo.remove(0);
         }
         self.redo.clear();
@@ -733,6 +795,17 @@ impl App {
 
     pub fn act(&mut self, a: Action) {
         self.menu = None;
+        if self.in_brush_mode() {
+            match a {
+                Action::Add(_) | Action::New | Action::Demo | Action::Open | Action::Hide | Action::ConvertToMesh | Action::Delete | Action::Duplicate => {
+                    self.sculpt_obj = None;
+                    self.paint_obj = None;
+                    self.stroke = None;
+                }
+                Action::SelAll | Action::SelNone | Action::SelInvert => return,
+                _ => {}
+            }
+        }
         // Object-level actions leave Edit Mode first; selection/delete act on vertices inside it.
         if self.in_edit() {
             match a {
@@ -744,7 +817,78 @@ impl App {
             }
         }
         match a {
-            Action::ToggleEdit => self.toggle_edit(),
+            Action::ToggleEdit => {
+                let m = if self.mode() == Mode::Object { Mode::Edit } else { Mode::Object };
+                self.act(Action::SetMode(m));
+            }
+            Action::SetMode(m) => {
+                if let Err(e) = self.set_mode(m) {
+                    self.toast(e);
+                } else if m == Mode::Object {
+                    self.toast("Object Mode");
+                }
+            }
+            Action::Sculpt(b) => {
+                self.brushes.sculpt = b;
+                if self.mode() != Mode::Sculpt {
+                    self.act(Action::SetMode(Mode::Sculpt));
+                }
+            }
+            Action::Paint(b) => {
+                self.brushes.paint = b;
+                if self.mode() != Mode::Paint {
+                    self.act(Action::SetMode(Mode::Paint));
+                }
+            }
+            Action::SculptDetail => match self.sculpt_add_detail() {
+                Ok(n) => self.toast(format!("Detail added - {n} vertices")),
+                Err(e) => self.toast(e),
+            },
+            Action::ToggleInvert => self.brushes.invert = !self.brushes.invert,
+            Action::ToggleSymmetry => {
+                self.brushes.symmetry_x = !self.brushes.symmetry_x;
+                self.toast(if self.brushes.symmetry_x { "X symmetry on" } else { "X symmetry off" });
+            }
+            Action::NewTexture => {
+                if let Some(i) = self.paint_obj.or(self.scene.active) {
+                    self.push_undo();
+                    match self.ensure_texture(i, true) {
+                        Ok(_) => self.toast("New texture"),
+                        Err(e) => self.toast(e),
+                    }
+                }
+            }
+            Action::SaveTexture => {
+                let r = self.paint_obj.or(self.scene.active).ok_or_else(|| "No object".to_string()).and_then(|i| self.save_texture_png(i));
+                match r {
+                    Ok(p) => self.toast(format!("Saved textures/{}", p.file_name().and_then(|s| s.to_str()).unwrap_or(""))),
+                    Err(e) => self.toast(e),
+                }
+            }
+            Action::Anim(v) => {
+                self.anim_view = v;
+                if v != AnimView::Timeline && self.lay.timeline.h < 1.0 {
+                    self.ws = Workspace::Animation;
+                }
+            }
+            Action::KeyInterp(ip) => {
+                let n = self.set_selected_interp(ip);
+                if n == 0 {
+                    self.toast("Select keyframes in the Dope Sheet or Graph Editor first");
+                } else {
+                    self.toast(format!("{} interpolation on {n} key(s)", ip.label()));
+                }
+            }
+            Action::DeleteKeys => {
+                let n = self.delete_selected_keys();
+                self.toast(if n == 0 { "No keyframes selected".to_string() } else { format!("Deleted {n} keyframe(s)") });
+            }
+            Action::SelectAllKeys => self.select_all_keys(),
+            Action::Theme(i) => {
+                crate::gfx::set_theme(i as usize);
+                self.save_prefs();
+                self.toast(format!("Theme: {}", crate::gfx::THEMES[i as usize].name));
+            }
             Action::SelMode(m) => {
                 if let Some(e) = &mut self.edit {
                     e.mode = m;
@@ -817,8 +961,10 @@ impl App {
             Action::Quit => self.quit = true,
             Action::Undo => {
                 if let Some(s) = self.undo.pop() {
+                    let keep = self.brush_keep();
                     self.redo.push(std::mem::replace(&mut self.scene, s));
-                    self.validate_edit();
+                    self.validate_modes();
+                    self.brush_reattach(keep);
                     self.toast("Undo");
                 } else {
                     self.toast("Nothing to undo");
@@ -826,8 +972,10 @@ impl App {
             }
             Action::Redo => {
                 if let Some(s) = self.redo.pop() {
+                    let keep = self.brush_keep();
                     self.undo.push(std::mem::replace(&mut self.scene, s));
-                    self.validate_edit();
+                    self.validate_modes();
+                    self.brush_reattach(keep);
                     self.toast("Redo");
                 } else {
                     self.toast("Nothing to redo");
@@ -911,13 +1059,24 @@ impl App {
                         self.prop_tab = PropTab::Data;
                     }
                     Workspace::Modeling => self.shading = Shading::Solid,
-                    Workspace::Animation => self.prop_tab = PropTab::Object,
+                    Workspace::Animation => {
+                        self.prop_tab = PropTab::Object;
+                        if self.anim_view == AnimView::Timeline {
+                            self.anim_view = AnimView::DopeSheet;
+                        }
+                    }
                     Workspace::Layout => {}
                 }
             }
             Action::ToggleSide => self.side_visible = !self.side_visible,
-            Action::UiBigger => self.ui_zoom = (self.ui_zoom + 0.1).min(2.0),
-            Action::UiSmaller => self.ui_zoom = (self.ui_zoom - 0.1).max(0.6),
+            Action::UiBigger => {
+                self.ui_zoom = (self.ui_zoom + 0.1).min(2.0);
+                self.save_prefs();
+            }
+            Action::UiSmaller => {
+                self.ui_zoom = (self.ui_zoom - 0.1).max(0.6);
+                self.save_prefs();
+            }
             Action::Splash => self.modal = Modal::Splash,
             Action::Shortcuts => self.modal = Modal::Shortcuts,
             Action::FrameAll => self.frame_objects(false),
@@ -1283,7 +1442,67 @@ impl App {
         let k = |c| is_key_pressed(c);
         let mut acts = Vec::new();
         let edit = self.in_edit();
-        if k(KeyCode::Tab) {
+        // Animation editors (pointer over them)
+        let over_anim = self.anim_view != AnimView::Timeline && hit(self.lay.timeline, self.ptr.pos);
+        if over_anim && !ctrl {
+            if k(KeyCode::X) || k(KeyCode::Delete) {
+                return self.act(Action::DeleteKeys);
+            }
+            if k(KeyCode::A) && !alt {
+                return self.act(Action::SelectAllKeys);
+            }
+            if k(KeyCode::A) && alt {
+                self.sel_keys.clear();
+                return;
+            }
+            if k(KeyCode::T) {
+                self.menu = Some((MenuId::Keys, self.ptr.pos));
+                return;
+            }
+        }
+        // Brush modes: Blender's sculpt/paint hotkeys
+        if self.in_brush_mode() && !ctrl && !alt {
+            let r = if self.sculpt_obj.is_some() { &mut self.brushes.sculpt_radius } else { &mut self.brushes.paint_radius };
+            if k(KeyCode::LeftBracket) {
+                *r = (*r / 1.15).max(3.0);
+                return;
+            }
+            if k(KeyCode::RightBracket) {
+                *r = (*r * 1.15).min(400.0);
+                return;
+            }
+            if self.sculpt_obj.is_some() {
+                let map = [
+                    (KeyCode::X, SculptBrush::Draw),
+                    (KeyCode::D, SculptBrush::Draw),
+                    (KeyCode::I, SculptBrush::Inflate),
+                    (KeyCode::S, SculptBrush::Smooth),
+                    (KeyCode::G, SculptBrush::Grab),
+                    (KeyCode::F, SculptBrush::Flatten),
+                    (KeyCode::P, SculptBrush::Pinch),
+                ];
+                for (key, b) in map {
+                    if k(key) && !shift {
+                        self.brushes.sculpt = b;
+                        return;
+                    }
+                }
+                if shift && k(KeyCode::D) {
+                    return self.act(Action::SculptDetail);
+                }
+            } else {
+                let map = [(KeyCode::D, PaintBrush::Draw), (KeyCode::S, PaintBrush::Soften), (KeyCode::E, PaintBrush::Erase), (KeyCode::F, PaintBrush::Fill)];
+                for (key, b) in map {
+                    if k(key) {
+                        self.brushes.paint = b;
+                        return;
+                    }
+                }
+            }
+        }
+        if k(KeyCode::Tab) && ctrl {
+            self.menu = Some((MenuId::Mode, self.ptr.pos));
+        } else if k(KeyCode::Tab) {
             acts.push(Action::ToggleEdit);
         } else if ctrl && shift && k(KeyCode::S) {
             acts.push(Action::SaveAs);
@@ -1461,7 +1680,7 @@ impl App {
 
     // ------------------------------------------------------------------ viewport input
 
-    fn over_overlay(&self, p: Vec2) -> bool {
+    pub fn over_overlay(&self, p: Vec2) -> bool {
         self.overlay_rects.iter().any(|r| hit(*r, p))
     }
 
@@ -1497,6 +1716,12 @@ impl App {
             }
             _ => {
                 let rv = self.main_render_view();
+                if self.in_brush_mode() {
+                    if !self.begin_stroke(&rv, p) {
+                        self.drag = Drag::Pending { origin: PanelId::Viewport, hit_selected: false };
+                    }
+                    return;
+                }
                 if let Some(axis) = self.gizmo_hit(&rv, p) {
                     self.start_transform(&rv, axis, self.tool, p);
                     return;
@@ -1537,6 +1762,8 @@ impl App {
                 self.view.dist = (self.view.dist * (d.y * 0.01).exp()).clamp(0.05, 5000.0);
             }
             Drag::Transform(_) => self.apply_transform(),
+            Drag::Stroke => self.update_stroke(),
+            Drag::Keys(_) => self.update_key_drag(),
             _ => {}
         }
     }
@@ -1549,6 +1776,9 @@ impl App {
                 let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
                 if self.in_edit() {
                     self.edit_pick(&rv, self.ptr.press_pos, shift);
+                    return;
+                }
+                if self.in_brush_mode() {
                     return;
                 }
                 match self.pick(&rv, self.ptr.press_pos) {
@@ -1576,6 +1806,7 @@ impl App {
             Drag::Transform(_) => {
                 self.autokey_selected();
             }
+            Drag::Stroke => self.end_stroke(),
             _ => {}
         }
     }
@@ -1641,7 +1872,7 @@ impl App {
     // ------------------------------------------------------------------ gizmo
 
     pub fn gizmo_target(&self) -> Option<Vec3> {
-        if self.tool == Tool::Select {
+        if self.tool == Tool::Select || self.in_brush_mode() {
             return None;
         }
         if self.in_edit() {
@@ -2021,23 +2252,35 @@ impl App {
                 if mode != Shading::Wire && !em.tris.is_empty() {
                     let nm = Mat3::from_mat4(m.inverse().transpose());
                     let wn: Vec<Vec3> = if o.smooth { em.vnormals.iter().map(|n| (nm * *n).normalize_or_zero()).collect() } else { Vec::new() };
-                    let base = if in_edit { lighten(o.color, 0.0) } else { o.color };
-                    for t in &em.tris {
+                    let texd = self.object_texture(o, &em);
+                    if let Some((tex, _)) = &texd {
+                        batch.flush();
+                        batch.texture = Some(tex.clone());
+                    }
+                    let base = if texd.is_some() { WHITE } else { o.color };
+                    for (ti, t) in em.tris.iter().enumerate() {
                         let p = [wp[t[0] as usize], wp[t[1] as usize], wp[t[2] as usize]];
                         let fnrm = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
-                        if o.smooth || mode == Shading::Material {
+                        if o.smooth || mode == Shading::Material || texd.is_some() {
                             let cs = [0, 1, 2].map(|k| {
                                 let n = if o.smooth { wn[t[k] as usize] } else { fnrm };
                                 self.shade_obj(o, base, n, p[k], rv, mode)
                             });
-                            batch.tri3(p, cs);
+                            match &texd {
+                                Some((_, uv)) => {
+                                    let c = em.tri_corners[ti];
+                                    batch.tri_uv(p, [uv[c[0] as usize], uv[c[1] as usize], uv[c[2] as usize]], cs);
+                                }
+                                None => batch.tri3(p, cs),
+                            }
                         } else {
                             let c = (p[0] + p[1] + p[2]) / 3.0;
                             batch.tri(p[0], p[1], p[2], self.shade_obj(o, base, fnrm, c, rv, mode));
                         }
                     }
                     batch.flush();
-                    if overlays && o.selected && !in_edit {
+                    batch.texture = None;
+                    if overlays && o.selected && !in_edit && !self.in_brush_mode() {
                         // Silhouette outline like Blender's selection outline.
                         let facing: Vec<bool> = em
                             .tris

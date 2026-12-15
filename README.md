@@ -7,7 +7,7 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
 ## Features
 
 * **Blender-style layout.** The top bar has the File, Edit, Render, Window and Help menus plus workspace tabs (Layout, Modeling, Shading, Animation). The 3D viewport has a header (View, Select, Add, Object), a tool shelf, a navigation gizmo, an Outliner, a Properties editor with Render, World, Object and Material/Data tabs, a Timeline and a status bar.
-* **Dark theme** with Blender's colours, rounded panels, collapsible property panels, and number fields you drag to change.
+* **Themes:** Blender Dark, Blender Light, Midnight, Nexus, Forest and High Contrast (Window menu or File → Preferences; the choice is remembered). Rounded panels, collapsible property panels, and number fields you drag to change.
 * **3D viewport:**
   * Z-up world with a floor grid, coloured axes and a 3D cursor.
   * Wireframe, Solid and Material Preview shading.
@@ -16,9 +16,16 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
   * Perspective and orthographic views. Tap an axis on the navigation gizmo to jump to Front, Right, Top or another axis view. You can also look through the scene camera.
 * **Objects:** plane, cube, circle, UV sphere, icosphere, cylinder, cone, torus, empty, point light and camera. You can duplicate, delete, hide, unhide and rename them, and clear their location, rotation or scale. Undo and redo are supported.
 * **Edit Mode (`Tab`):** real editable meshes with vertex, edge and face selection (`1 2 3`). Extrude (`E`), subdivide, delete vertices or faces (`X`), merge at centre (`M`), fill / make face (`F`) and flip normals (`Alt N`). Move, rotate and scale the selection with the gizmo. Shade Smooth / Flat.
+* **Sculpt Mode** (Mode menu or `Ctrl Tab`): Draw, Inflate, Smooth, Grab, Flatten and Pinch brushes with X symmetry, add/subtract (hold `Ctrl` to invert), radius (`[` `]`) and strength. **Add Detail** (`Shift D`) subdivides the mesh for finer sculpting. Hotkeys `X I S G F P` pick brushes.
+* **Texture Paint:** paint straight onto objects with Draw, Soften, Erase and Fill brushes, a colour picker and palette. The painted image texture shows in Solid and Material views and in path-traced renders, is saved inside `.nexus` files, and can be exported as a PNG (`textures/`).
 * **Modifiers** (Properties → wrench tab), non-destructive and stackable: Subdivision Surface (Catmull-Clark), Mirror, Array, Solidify, Smooth and Twist. Each one can be toggled, reordered, applied or removed.
 * **Materials:** base colour (palette or RGB), metallic, roughness and emission. Lights have colour, power and radius (soft shadows). Cameras have a focal length.
-* **Animation:** insert keyframes, auto-keying, and a timeline with scrubbing, playback, and jumping to the previous or next keyframe. Keyed fields turn yellow or green, as in Blender.
+* **Animation:** insert keyframes, auto-keying, and three editors (switch with the button at the left of the timeline header):
+  * **Timeline** with scrubbing, playback and jumping to the previous or next keyframe.
+  * **Dope Sheet**: select (click, `Shift` click, `A`), drag to move and delete (`X`) keyframes for every object.
+  * **Graph Editor**: the animation curves of the active object per channel (location, rotation, scale X/Y/Z); drag key points to change values and timing.
+  * **Interpolation** per keyframe (`T` or the Key menu): Bezier, Linear, Constant, Ease In, Ease Out, Back, Bounce and Elastic.
+  * Keyed fields turn yellow or green, as in Blender.
 * **Rendering:** F12 renders through the scene camera with the **Nexus Path Tracer**: a progressive, multi-threaded CPU path tracer with a BVH, soft shadows, glossy metals, emission, world lighting and filmic tone mapping. Samples, bounces and resolution % are in Properties → Render. **Save PNG** writes the image to `renders/`. The fast **Raster** engine is still there.
 * **Files:** File → Save / Save As / Open (`Ctrl S`, `Ctrl Shift S`, `Ctrl O`) with `.nexus` files (JSON), and File → Export OBJ (`Ctrl E`). Files go to `Documents/NexusWorks` on desktop, the Files app on iPhone/iPad (*On My iPhone → NexusWorks*), and the app's own storage on Android.
 * **AI control (MCP):** a built-in [Model Context Protocol](https://modelcontextprotocol.io) server lets AI agents build, edit, animate and render scenes. See [below](#ai-control-mcp).
@@ -28,7 +35,7 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
   * Drag the gizmo handles, or drag a selected object, to move it.
   * In portrait mode, the Outliner and Properties move to a tabbed bottom panel.
   * Window → Larger/Smaller Interface changes the size of the interface.
-* **Desktop shortcuts** (Blender-style): `Tab`, `G R S W`, `E`, `Shift A`, `Shift D`, `X`, `A`/`Alt A`, `H`/`Alt H`, `I`, `F2`, `Space`, numpad views, `Home`, `F12`, `Ctrl Z`, `Ctrl S`, `Ctrl O`. Help → Shortcuts & Gestures lists them all.
+* **Desktop shortcuts** (Blender-style): `Tab`, `Ctrl Tab`, `G R S W`, `E`, `Shift A`, `Shift D`, `X`, `A`/`Alt A`, `H`/`Alt H`, `I`, `T`, `F2`, `Space`, numpad views, `Home`, `F12`, `Ctrl Z`, `Ctrl S`, `Ctrl O`, `[` `]`. Help → Shortcuts & Gestures lists them all.
 
 ## AI control (MCP)
 
@@ -50,8 +57,8 @@ cargo build --release --manifest-path tools/nexusworks-mcp/Cargo.toml
 
 | Tool | What it does |
 | --- | --- |
-| `scene_inspect` | Lists every object (transform, material, light/camera settings, mesh size, modifiers, keyframes), plus the timeline, world, render settings and current file. Can also return a mesh's vertices and faces. |
-| `scene_command` | One action: `create`, `set`, `look_at`, `delete`, `duplicate`, `select`, `mesh` (build any mesh from vertices and faces), `get_mesh`, `modifier`, `edit` (extrude, subdivide, merge, fill, flip, delete, plus move/rotate/scale of the selection), `keyframe`, `timeline`, `world`, `view`, `render`, `render_status`, `save`, `open`, `list_files`, `export_obj`, `new_scene`, `clear_scene`, `demo`, `undo`, `redo`. |
+| `scene_inspect` | Lists every object (transform, material, light/camera settings, mesh size, modifiers, keyframes and their interpolation, texture), plus the mode, theme, brushes, animation editor, timeline, world, render settings and current file. Can also return a mesh's vertices and faces. |
+| `scene_command` | One action: `create`, `set`, `look_at`, `delete`, `duplicate`, `select`, `mesh` (build any mesh from vertices and faces), `get_mesh`, `modifier`, `edit` (extrude, subdivide, merge, fill, flip, delete, plus move/rotate/scale of the selection), `mode` (object/edit/sculpt/paint), `sculpt` (any brush along a stroke of 3D points), `sculpt_detail`, `paint` (brush strokes or fill in any colour), `texture` (create, clear, remove, save PNG), `keyframe` (with interpolation), `keyframe_edit` (list, delete, move, set values, change interpolation), `anim_editor` (timeline/dope sheet/graph), `theme`, `timeline`, `world`, `view`, `render`, `render_status`, `save`, `open`, `list_files`, `export_obj`, `new_scene`, `clear_scene`, `demo`, `undo`, `redo`. |
 | `scene_batch` | Several commands as **one undo step**. If any command fails, the whole batch is rolled back. |
 | `scene_screenshot` | PNG of the app window. With `render_image: true` it returns the latest path-traced render. |
 
@@ -64,6 +71,22 @@ Example batch:
   {"action": "modifier", "name": "Body", "op": "add", "type": "subsurf", "levels": 2},
   {"action": "look_at", "name": "Camera", "target": [0, 0, 1]},
   {"action": "render", "samples": 64}
+]}
+```
+
+Sculpting and painting from an AI (points are world-space and snap onto the surface):
+
+```json
+{"commands": [
+  {"action": "create", "type": "uv_sphere", "name": "Head", "location": [0, 0, 1], "color": "#d9a37a"},
+  {"action": "sculpt_detail", "name": "Head", "levels": 2},
+  {"action": "sculpt", "name": "Head", "brush": "inflate", "points": [[0, -1, 0.9]], "radius": 0.2, "repeat": 3},
+  {"action": "sculpt", "name": "Head", "brush": "grab", "points": [[0, 0, 2]], "radius": 0.4, "move": [0, 0, 0.4]},
+  {"action": "paint", "name": "Head", "points": [[-0.35, -1, 0.7], [0, -1, 0.6], [0.35, -1, 0.7]], "color": "#c03030", "radius": 0.05},
+  {"action": "keyframe", "name": "Head", "frame": 1},
+  {"action": "keyframe", "name": "Head", "frame": 30, "location": [0, 0, 2], "interpolation": "bounce"},
+  {"action": "anim_editor", "editor": "graph"},
+  {"action": "theme", "theme": "Midnight"}
 ]}
 ```
 
@@ -112,13 +135,15 @@ NEXUS_MOBILE=1 cargo run --release  # desktop window with phone-sized UI
 | `src/main.rs` | Window setup and main loop |
 | `src/app.rs` | App state, actions, camera/navigation, picking, gizmos, 3D drawing |
 | `src/panels.rs` | Blender-style UI: menus, header, toolbar, outliner, properties (incl. modifiers), timeline, splash, render view |
-| `src/scene.rs` | Objects, keyframes, serialisation |
+| `src/scene.rs` | Objects, keyframes and interpolation, painted textures, serialisation |
 | `src/mesh.rs` | Mesh data, primitives, edit operators, modifiers (Catmull-Clark etc.) |
 | `src/edit.rs` | Edit Mode: selection, picking, operators, overlay drawing |
+| `src/sculpt.rs` | Modes, Sculpt brushes, Texture Paint (image textures, UV atlas), Tool properties |
+| `src/anim.rs` | Dope Sheet and Graph Editor |
 | `src/pathtrace.rs` | Nexus Path Tracer (BVH, progressive multi-threaded rendering) |
 | `src/files.rs` | `.nexus` save/open, OBJ export, file browser, preferences screen |
 | `src/mcp.rs` | Built-in MCP server and its tools |
 | `tools/nexusworks-mcp/` | Optional stdio ⇄ HTTP bridge for stdio-only MCP clients |
-| `src/gfx.rs` | Theme colours, text, rounded shapes and vector icons |
+| `src/gfx.rs` | Themes, text, rounded shapes and vector icons |
 | `assets/` | Logo, UI font (DejaVu Sans, see its licence file) |
 | `android/`, `ios/` | Platform icons and the iOS `Info.plist` |

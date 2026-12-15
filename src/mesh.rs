@@ -825,15 +825,32 @@ pub struct EvalMesh {
     pub adj: Vec<(u32, u32, u32, Option<u32>)>,
     pub nverts: usize,
     pub nfaces: usize,
+    /// For each triangle, the face-corner indices (faces in order) its vertices come from.
+    pub tri_corners: Vec<[u32; 3]>,
+    /// Topology signature (matches `PaintTexture::sig` when the texture fits this mesh).
+    pub sig: u64,
+}
+
+/// Hash of the face list: textures painted on a mesh stay valid while this is unchanged.
+pub fn topo_sig(m: &MeshData) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    m.verts.len().hash(&mut h);
+    m.faces.hash(&mut h);
+    h.finish()
 }
 
 impl EvalMesh {
     pub fn build(m: &MeshData) -> EvalMesh {
         let mut tris = Vec::with_capacity(m.tri_count());
+        let mut tri_corners = Vec::with_capacity(m.tri_count());
+        let mut corner = 0u32;
         for f in &m.faces {
             for i in 1..f.len().saturating_sub(1) {
                 tris.push([f[0], f[i], f[i + 1]]);
+                tri_corners.push([corner, corner + i as u32, corner + i as u32 + 1]);
             }
+            corner += f.len() as u32;
         }
         // Silhouette adjacency uses polygon edges (so quad diagonals never show).
         let mut map: HashMap<(u32, u32), usize> = HashMap::new();
@@ -869,6 +886,8 @@ impl EvalMesh {
             adj,
             nverts: m.verts.len(),
             nfaces: m.faces.len(),
+            tri_corners,
+            sig: topo_sig(m),
         }
     }
 }

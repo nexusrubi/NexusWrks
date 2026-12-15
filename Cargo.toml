@@ -1,6 +1,6 @@
 [package]
 name = "nexusworks"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.79"
 description = "NexusWorks - a Blender-style 3D creation app for phones, tablets and desktops"
@@ -27,8 +27,8 @@ opt-level = 2
 [package.metadata.android]
 package_name = "com.nexusworks.app"
 label = "NexusWorks"
-version_code = 2
-version_name = "0.2.0"
+version_code = 3
+version_name = "0.3.0"
 res = "android/res"
 icon = "@mipmap/ic_launcher"
 min_sdk_version = 21

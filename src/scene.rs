@@ -109,12 +109,146 @@ impl Kind {
     }
 }
 
+/// How the animation moves from a keyframe to the next one.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Interp {
+    #[default]
+    Bezier,
+    Linear,
+    Constant,
+    EaseIn,
+    EaseOut,
+    Back,
+    Bounce,
+    Elastic,
+}
+
+impl Interp {
+    pub const ALL: [Interp; 8] = [Interp::Bezier, Interp::Linear, Interp::Constant, Interp::EaseIn, Interp::EaseOut, Interp::Back, Interp::Bounce, Interp::Elastic];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Interp::Bezier => "Bezier",
+            Interp::Linear => "Linear",
+            Interp::Constant => "Constant",
+            Interp::EaseIn => "Ease In",
+            Interp::EaseOut => "Ease Out",
+            Interp::Back => "Back",
+            Interp::Bounce => "Bounce",
+            Interp::Elastic => "Elastic",
+        }
+    }
+
+    pub fn from_name(n: &str) -> Option<Interp> {
+        let n = n.to_ascii_lowercase().replace(['_', '-', ' '], "");
+        Interp::ALL.into_iter().find(|i| i.label().to_ascii_lowercase().replace(' ', "") == n).or(match n.as_str() {
+            "smooth" | "ease" | "easeinout" => Some(Interp::Bezier),
+            "step" | "hold" => Some(Interp::Constant),
+            _ => None,
+        })
+    }
+
+    /// Maps 0..1 time to 0..1 progress.
+    pub fn apply(self, t: f32) -> f32 {
+        let t = t.clamp(0.0, 1.0);
+        match self {
+            Interp::Bezier => t * t * (3.0 - 2.0 * t),
+            Interp::Linear => t,
+            Interp::Constant => 0.0,
+            Interp::EaseIn => t * t * t,
+            Interp::EaseOut => 1.0 - (1.0 - t).powi(3),
+            Interp::Back => {
+                let c = 1.70158;
+                1.0 + (c + 1.0) * (t - 1.0).powi(3) + c * (t - 1.0).powi(2)
+            }
+            Interp::Bounce => {
+                let (n, d) = (7.5625, 2.75);
+                if t < 1.0 / d {
+                    n * t * t
+                } else if t < 2.0 / d {
+                    let t = t - 1.5 / d;
+                    n * t * t + 0.75
+                } else if t < 2.5 / d {
+                    let t = t - 2.25 / d;
+                    n * t * t + 0.9375
+                } else {
+                    let t = t - 2.625 / d;
+                    n * t * t + 0.984375
+                }
+            }
+            Interp::Elastic => {
+                if t <= 0.0 || t >= 1.0 {
+                    t
+                } else {
+                    2f32.powf(-10.0 * t) * ((t * 10.0 - 0.75) * std::f32::consts::TAU / 3.0).sin() + 1.0
+                }
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Key {
     pub frame: i32,
     pub pos: Vec3,
     pub rot: Vec3,
     pub scale: Vec3,
+    /// Interpolation towards the next keyframe.
+    #[serde(default)]
+    pub interp: Interp,
+}
+
+impl Key {
+    /// Channel 0-8: location XYZ, rotation XYZ, scale XYZ.
+    pub fn channel(&self, c: usize) -> f32 {
+        match c / 3 {
+            0 => self.pos[c % 3],
+            1 => self.rot[c % 3],
+            _ => self.scale[c % 3],
+        }
+    }
+    pub fn set_channel(&mut self, c: usize, v: f32) {
+        match c / 3 {
+            0 => self.pos[c % 3] = v,
+            1 => self.rot[c % 3] = v,
+            _ => self.scale[c % 3] = v,
+        }
+    }
+}
+
+/// An image painted onto a mesh (Texture Paint). UVs come from an automatic per-face atlas.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PaintTexture {
+    pub size: u32,
+    /// One UV per face corner, faces in order (0..1, origin top-left).
+    pub uv: Vec<[f32; 2]>,
+    /// Topology the UVs were made for (see `crate::paint::topo_sig`).
+    pub sig: u64,
+    /// RGBA8 pixels, shared between undo steps until painted on.
+    #[serde(with = "png_serde")]
+    pub pixels: std::sync::Arc<Vec<u8>>,
+}
+
+mod png_serde {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::sync::Arc;
+    // Stored as base64 PNG of a square RGBA image; the size is inferred on load.
+    pub fn serialize<S: Serializer>(px: &Arc<Vec<u8>>, s: S) -> Result<S::Ok, S::Error> {
+        let n = ((px.len() / 4) as f64).sqrt() as u32;
+        let img = image::RgbaImage::from_raw(n, n, px.as_ref().clone()).ok_or_else(|| serde::ser::Error::custom("bad texture"))?;
+        let mut out = Vec::new();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageOutputFormat::Png)
+            .map_err(serde::ser::Error::custom)?;
+        crate::mcp::base64(&out).serialize(s)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<Vec<u8>>, D::Error> {
+        let b64 = String::deserialize(d)?;
+        let bytes = crate::mcp::unbase64(&b64).ok_or_else(|| serde::de::Error::custom("bad base64"))?;
+        let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).map_err(serde::de::Error::custom)?;
+        Ok(Arc::new(img.to_rgba8().into_raw()))
+    }
 }
 
 pub mod color_serde {
@@ -166,6 +300,12 @@ pub struct Object {
     pub modifiers: Vec<ModSlot>,
     #[serde(default)]
     pub smooth: bool,
+    /// Painted texture (Texture Paint mode).
+    #[serde(default)]
+    pub texture: Option<PaintTexture>,
+    /// Changes whenever `texture` pixels change (GPU texture cache).
+    #[serde(skip, default = "new_uid")]
+    pub tex_rev: u64,
     /// Unique id (stable across undo; renewed on duplicate/load).
     #[serde(skip, default = "new_uid")]
     pub uid: u64,
@@ -199,6 +339,8 @@ impl Object {
             mesh: kind.primitive(),
             modifiers: Vec::new(),
             smooth: matches!(kind, Kind::UvSphere | Kind::IcoSphere | Kind::Torus | Kind::Capsule),
+            texture: None,
+            tex_rev: next_id(),
             uid: next_id(),
             rev: next_id(),
         }
@@ -220,9 +362,12 @@ impl Object {
     }
 
     pub fn insert_key(&mut self, frame: i32) {
-        let k = Key { frame, pos: self.pos, rot: self.rot, scale: self.scale };
+        let mut k = Key { frame, pos: self.pos, rot: self.rot, scale: self.scale, interp: Interp::Bezier };
         match self.keys.binary_search_by_key(&frame, |k| k.frame) {
-            Ok(i) => self.keys[i] = k,
+            Ok(i) => {
+                k.interp = self.keys[i].interp;
+                self.keys[i] = k
+            }
             Err(i) => self.keys.insert(i, k),
         }
     }
@@ -232,26 +377,28 @@ impl Object {
     }
 
     /// Applies the animation at `frame` (smooth "bezier-like" easing between keys).
-    pub fn evaluate(&mut self, frame: f32) {
-        if self.keys.is_empty() {
-            return;
-        }
-        let first = self.keys[0];
+    /// Animated (location, rotation, scale) at `frame`, if the object has keyframes.
+    pub fn sample(&self, frame: f32) -> Option<(Vec3, Vec3, Vec3)> {
+        let first = *self.keys.first()?;
         let last = *self.keys.last().unwrap();
-        let (p, r, s) = if frame <= first.frame as f32 {
+        Some(if frame <= first.frame as f32 {
             (first.pos, first.rot, first.scale)
         } else if frame >= last.frame as f32 {
             (last.pos, last.rot, last.scale)
         } else {
             let i = self.keys.iter().position(|k| k.frame as f32 > frame).unwrap();
             let (a, b) = (self.keys[i - 1], self.keys[i]);
-            let t = (frame - a.frame as f32) / (b.frame - a.frame) as f32;
-            let t = t * t * (3.0 - 2.0 * t);
+            let t = a.interp.apply((frame - a.frame as f32) / (b.frame - a.frame) as f32);
             (a.pos.lerp(b.pos, t), a.rot.lerp(b.rot, t), a.scale.lerp(b.scale, t))
-        };
-        self.pos = p;
-        self.rot = r;
-        self.scale = s;
+        })
+    }
+
+    pub fn evaluate(&mut self, frame: f32) {
+        if let Some((p, r, s)) = self.sample(frame) {
+            self.pos = p;
+            self.rot = r;
+            self.scale = s;
+        }
     }
 }
 

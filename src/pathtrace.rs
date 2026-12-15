@@ -16,6 +16,43 @@ pub struct Material {
     pub metallic: f32,
     pub roughness: f32,
     pub emission: Vec3,
+    /// Painted image texture (index into the scene's textures): replaces `albedo`,
+    /// and emission becomes texture × `emit`.
+    pub tex: Option<u32>,
+    pub emit: f32,
+}
+
+/// sRGB 8-bit RGBA image.
+pub struct PtTexture {
+    pub size: u32,
+    pub pixels: Arc<Vec<u8>>,
+}
+
+fn srgb_lut() -> &'static [f32; 256] {
+    static LUT: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
+    LUT.get_or_init(|| std::array::from_fn(|i| srgb_to_linear(i as f32 / 255.0)))
+}
+
+impl PtTexture {
+    /// Bilinear sample (linear colour) at uv, v pointing down the image rows.
+    fn sample(&self, uv: Vec2) -> Vec3 {
+        let n = self.size as i32;
+        let lut = srgb_lut();
+        let x = uv.x * n as f32 - 0.5;
+        let y = uv.y * n as f32 - 0.5;
+        let (x0, y0) = (x.floor(), y.floor());
+        let (fx, fy) = (x - x0, y - y0);
+        let px = |xx: i32, yy: i32| {
+            let xx = xx.clamp(0, n - 1);
+            let yy = yy.clamp(0, n - 1);
+            let o = ((yy * n + xx) * 4) as usize;
+            vec3(lut[self.pixels[o] as usize], lut[self.pixels[o + 1] as usize], lut[self.pixels[o + 2] as usize])
+        };
+        let (x0, y0) = (x0 as i32, y0 as i32);
+        let top = px(x0, y0).lerp(px(x0 + 1, y0), fx);
+        let bot = px(x0, y0 + 1).lerp(px(x0 + 1, y0 + 1), fx);
+        top.lerp(bot, fy)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -32,6 +69,7 @@ struct Tri {
     e1: Vec3,
     e2: Vec3,
     n: [Vec3; 3],
+    uv: [Vec2; 3],
     mat: u32,
 }
 
@@ -59,6 +97,7 @@ pub struct PtScene {
     tris: Vec<Tri>,
     nodes: Vec<Node>,
     mats: Vec<Material>,
+    textures: Vec<PtTexture>,
     lights: Vec<PointLight>,
     world_top: Vec3,
     world_bottom: Vec3,
@@ -68,6 +107,7 @@ pub struct PtScene {
 pub struct SceneBuilder {
     tris: Vec<Tri>,
     mats: Vec<Material>,
+    textures: Vec<PtTexture>,
     lights: Vec<PointLight>,
 }
 
@@ -85,14 +125,21 @@ pub fn color_lin(c: Color) -> Vec3 {
 
 impl SceneBuilder {
     pub fn new() -> Self {
-        SceneBuilder { tris: Vec::new(), mats: Vec::new(), lights: Vec::new() }
+        SceneBuilder { tris: Vec::new(), mats: Vec::new(), textures: Vec::new(), lights: Vec::new() }
     }
 
     /// Adds a mesh in world space. `normals` are per-vertex (smooth) or `None` for flat shading.
-    pub fn add_mesh(&mut self, pos: &[Vec3], tris: &[[u32; 3]], normals: Option<&[Vec3]>, mat: Material) {
+    pub fn add_texture(&mut self, t: PtTexture) -> u32 {
+        self.textures.push(t);
+        self.textures.len() as u32 - 1
+    }
+
+    /// Adds a mesh in world space. `normals` are per-vertex (smooth) or `None` for flat shading;
+    /// `uvs` are per triangle (for a textured material).
+    pub fn add_mesh(&mut self, pos: &[Vec3], tris: &[[u32; 3]], normals: Option<&[Vec3]>, uvs: Option<&[[Vec2; 3]]>, mat: Material) {
         let mi = self.mats.len() as u32;
         self.mats.push(mat);
-        for t in tris {
+        for (ti, t) in tris.iter().enumerate() {
             let (a, b, c) = (pos[t[0] as usize], pos[t[1] as usize], pos[t[2] as usize]);
             let e1 = b - a;
             let e2 = c - a;
@@ -114,7 +161,8 @@ impl SceneBuilder {
                 }
                 None => [fnrm; 3],
             };
-            self.tris.push(Tri { v0: a, e1, e2, n, mat: mi });
+            let uv = uvs.and_then(|u| u.get(ti)).copied().unwrap_or([Vec2::ZERO; 3]);
+            self.tris.push(Tri { v0: a, e1, e2, n, uv, mat: mi });
         }
     }
 
@@ -137,6 +185,7 @@ impl SceneBuilder {
             tris: self.tris,
             nodes,
             mats: self.mats,
+            textures: self.textures,
             lights: self.lights,
             world_top: world * 1.08,
             world_bottom: world * 0.9,
@@ -282,7 +331,12 @@ impl PtScene {
                 break;
             };
             let tri = &self.tris[h.tri as usize];
-            let m = self.mats[tri.mat as usize];
+            let mut m = self.mats[tri.mat as usize];
+            if let Some(ti) = m.tex {
+                let uv = tri.uv[0] * (1.0 - h.u - h.v) + tri.uv[1] * h.u + tri.uv[2] * h.v;
+                m.albedo = self.textures[ti as usize].sample(uv);
+                m.emission = m.albedo * m.emit;
+            }
             let p = o + d * h.t;
             let geo_n = tri.e1.cross(tri.e2).normalize();
             let mut n = (tri.n[0] * (1.0 - h.u - h.v) + tri.n[1] * h.u + tri.n[2] * h.v).normalize_or_zero();
@@ -603,8 +657,8 @@ mod tests {
         let m = crate::mesh::cube();
         let e = crate::mesh::EvalMesh::build(&m);
         let mut b = SceneBuilder::new();
-        let mat = Material { albedo: Vec3::splat(0.8), metallic: 0.0, roughness: 0.5, emission: Vec3::ZERO };
-        b.add_mesh(&e.pos, &e.tris, None, mat);
+        let mat = Material { albedo: Vec3::splat(0.8), metallic: 0.0, roughness: 0.5, emission: Vec3::ZERO, tex: None, emit: 0.0 };
+        b.add_mesh(&e.pos, &e.tris, None, None, mat);
         let cam = CameraData { pos: vec3(0.0, -5.0, 0.0), fwd: Vec3::Y, right: Vec3::X, up: Vec3::Z, tan_half_w: 0.5, tan_half_h: 0.5 };
         let s = b.build(cam, Vec3::splat(0.2));
         let h = s.intersect(vec3(0.0, -5.0, 0.0), Vec3::Y, f32::MAX, false).expect("hit");
@@ -646,8 +700,18 @@ impl crate::app::App {
             let pos: Vec<Vec3> = e.pos.iter().map(|p| m.transform_point3(*p)).collect();
             let nrm: Vec<Vec3> = e.vnormals.iter().map(|n| nm.transform_vector3(*n).normalize_or_zero()).collect();
             let albedo = color_lin(o.color);
-            let mat = Material { albedo, metallic: o.metallic.clamp(0.0, 1.0), roughness: o.roughness.clamp(0.0, 1.0), emission: albedo * o.emission.max(0.0) };
-            b.add_mesh(&pos, &e.tris, if o.smooth { Some(&nrm) } else { None }, mat);
+            let mut mat = Material { albedo, metallic: o.metallic.clamp(0.0, 1.0), roughness: o.roughness.clamp(0.0, 1.0), emission: albedo * o.emission.max(0.0), tex: None, emit: o.emission.max(0.0) };
+            // Painted texture, if it still fits the evaluated mesh.
+            let mut uvs = None;
+            if let Some(t) = &o.texture {
+                let need = e.tri_corners.iter().map(|c| c[0].max(c[1]).max(c[2]) as usize + 1).max().unwrap_or(0);
+                if t.sig == e.sig && t.uv.len() >= need && e.tri_corners.len() == e.tris.len() {
+                    let uv = |k: u32| vec2(t.uv[k as usize][0], t.uv[k as usize][1]);
+                    uvs = Some(e.tri_corners.iter().map(|c| [uv(c[0]), uv(c[1]), uv(c[2])]).collect::<Vec<_>>());
+                    mat.tex = Some(b.add_texture(PtTexture { size: t.size, pixels: t.pixels.clone() }));
+                }
+            }
+            b.add_mesh(&pos, &e.tris, if o.smooth { Some(&nrm) } else { None }, uvs.as_deref(), mat);
         }
         let world = color_lin(self.world_color) * self.world_strength;
         Ok(b.build(cam, world))

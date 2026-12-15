@@ -170,7 +170,31 @@ pub fn obj_text(app: &App) -> String {
     out
 }
 
+#[derive(Serialize, Deserialize, Default)]
+struct Prefs {
+    #[serde(default)]
+    theme: usize,
+    #[serde(default)]
+    ui_zoom: Option<f32>,
+}
+
 impl App {
+    pub fn load_prefs(&mut self) {
+        let Ok(t) = std::fs::read_to_string(docs_dir().join(".prefs.json")) else { return };
+        let Ok(p) = serde_json::from_str::<Prefs>(&t) else { return };
+        crate::gfx::set_theme(p.theme);
+        if let Some(z) = p.ui_zoom {
+            self.ui_zoom = z.clamp(0.6, 2.0);
+        }
+    }
+
+    pub fn save_prefs(&self) {
+        let p = Prefs { theme: crate::gfx::theme_index(), ui_zoom: Some(self.ui_zoom) };
+        if let Ok(t) = serde_json::to_string(&p) {
+            let _ = std::fs::write(docs_dir().join(".prefs.json"), t);
+        }
+    }
+
     pub fn to_save_file(&self) -> SaveFile {
         SaveFile {
             app: "NexusWorks".into(),
@@ -205,10 +229,11 @@ impl App {
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let f: SaveFile = serde_json::from_str(&text).map_err(|e| format!("Not a NexusWorks file: {e}"))?;
         self.push_undo();
-        self.edit = None;
+        self.exit_modes();
         self.scene = f.scene;
         for o in &mut self.scene.objects {
             o.uid = next_id();
+            o.tex_rev = next_id();
             o.touch();
             o.selected = false;
         }
@@ -346,7 +371,7 @@ impl App {
         let r = self.modal_box(w, 150.0 * s);
         let r = if self.mobile { Rect::new(r.x, (screen_height() * 0.12).min(r.y), r.w, r.h) } else { r };
         round_rect(r, 8.0 * s, Theme::menu());
-        round_rect_outline(r, 8.0 * s, 1.0, hex(0x555555));
+        round_rect_outline(r, 8.0 * s, 1.0, Theme::outline());
         self.fonts.draw(title, r.x + 14.0 * s, r.y + 20.0 * s, fs * 1.1, Theme::text());
         let fr = Rect::new(r.x + 14.0 * s, r.y + 40.0 * s, r.w - 28.0 * s, 34.0 * s);
         round_rect(fr, 4.0 * s, Theme::field());
@@ -388,7 +413,7 @@ impl App {
         let h = (110.0 * s + row * files.len().max(1) as f32).min(screen_height() - 40.0 * s);
         let r = self.modal_box(w, h);
         round_rect(r, 8.0 * s, Theme::menu());
-        round_rect_outline(r, 8.0 * s, 1.0, hex(0x555555));
+        round_rect_outline(r, 8.0 * s, 1.0, Theme::outline());
         icon(Icon::Folder, vec2(r.x + 22.0 * s, r.y + 22.0 * s), 16.0 * s, Theme::text());
         self.fonts.draw("Open", r.x + 38.0 * s, r.y + 22.0 * s, fs * 1.1, Theme::text());
         let close = Rect::new(r.x + r.w - 40.0 * s, r.y + 6.0 * s, 32.0 * s, 32.0 * s);
@@ -411,7 +436,7 @@ impl App {
             let rr = Rect::new(list.x, y, list.w, row - 2.0 * s);
             let cur = self.current_file.as_deref() == Some(f.name.as_str());
             if self.hover(rr) || cur {
-                round_rect(rr, 4.0 * s, if cur { hex(0x334a6b) } else { hex(0x2e2e2e) });
+                round_rect(rr, 4.0 * s, if cur { with_alpha(Theme::accent(), 0.45) } else { Theme::row_hover() });
             }
             icon(Icon::Save, vec2(rr.x + 16.0 * s, rr.center().y), 14.0 * s, Theme::text_dim());
             let del = Rect::new(rr.x + rr.w - row, rr.y, row, rr.h);
@@ -457,9 +482,9 @@ impl App {
         let s = self.s();
         let fs = self.fs();
         let w = (460.0 * s).min(screen_width() - 16.0 * s);
-        let r = self.modal_box(w, 330.0 * s);
+        let r = self.modal_box(w, 430.0 * s);
         round_rect(r, 8.0 * s, Theme::menu());
-        round_rect_outline(r, 8.0 * s, 1.0, hex(0x555555));
+        round_rect_outline(r, 8.0 * s, 1.0, Theme::outline());
         icon(Icon::Ai, vec2(r.x + 22.0 * s, r.y + 22.0 * s), 18.0 * s, Theme::active());
         self.fonts.draw("Preferences · AI control (MCP)", r.x + 40.0 * s, r.y + 22.0 * s, fs * 1.05, Theme::text());
         let close = Rect::new(r.x + r.w - 40.0 * s, r.y + 6.0 * s, 32.0 * s, 32.0 * s);
@@ -524,6 +549,28 @@ impl App {
         if self.button(Rect::new(x + bw + 8.0 * s, y, bw, rh), "Larger UI", false) {
             self.act(Action::UiBigger);
             self.modal = Modal::Prefs;
+        }
+        y += rh + 12.0 * s;
+        self.fonts.draw("Theme", x, y, fs * 0.85, Theme::text_dim());
+        y += 14.0 * s;
+        let cols = 3;
+        let cw = (tw - 8.0 * s * (cols - 1) as f32) / cols as f32;
+        let cur = crate::gfx::theme_index();
+        for (i, t) in crate::gfx::THEMES.iter().enumerate() {
+            let br = Rect::new(x + (i % cols) as f32 * (cw + 8.0 * s), y + (i / cols) as f32 * (rh + 6.0 * s), cw, rh);
+            // A swatch of the theme's own colours.
+            round_rect(br, 4.0 * s, hex(t.header));
+            round_rect(Rect::new(br.x + 3.0 * s, br.y + br.h - 6.0 * s, br.w - 6.0 * s, 3.0 * s), 1.5 * s, hex(t.accent));
+            if i == cur {
+                round_rect_outline(br, 4.0 * s, 2.0 * s, hex(t.accent));
+            } else if self.hover(br) {
+                round_rect_outline(br, 4.0 * s, 1.0, Theme::outline());
+            }
+            self.fonts.draw_centered(t.name, br.center().x, br.center().y - 1.5 * s, fs * 0.82, hex(t.text));
+            if self.click(br) {
+                self.act(Action::Theme(i as u8));
+                self.modal = Modal::Prefs;
+            }
         }
     }
 }

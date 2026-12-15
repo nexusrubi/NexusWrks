@@ -2,7 +2,10 @@
 //! properties editor, timeline, status bar, menus and modal screens.
 
 use crate::app::*;
+use crate::anim::AnimView;
 use crate::edit::{EditOp, SelMode};
+use crate::scene::Interp;
+use crate::sculpt::{Mode, PaintBrush, SculptBrush};
 use crate::gfx::*;
 use crate::scene::*;
 use macroquad::prelude::*;
@@ -38,7 +41,7 @@ impl App {
         let fs = self.fs();
         let max_w = r.w - 8.0 * s;
         let w = self.fonts.width(label, fs).min(max_w);
-        self.fonts.draw_fit(label, r.x + (r.w - w) / 2.0, r.y + r.h / 2.0, fs, max_w, Theme::text());
+        self.fonts.draw_fit(label, r.x + (r.w - w) / 2.0, r.y + r.h / 2.0, fs, max_w, if active { Theme::on_accent() } else { Theme::text() });
         self.click(r)
     }
 
@@ -62,7 +65,7 @@ impl App {
         } else if !flat {
             round_rect(r, 4.0 * s, Theme::widget());
         }
-        icon(ic, r.center(), r.h.min(r.w) * 0.55, Theme::text());
+        icon(ic, r.center(), r.h.min(r.w) * 0.55, if active { Theme::on_accent() } else { Theme::text() });
         self.click(r)
     }
 
@@ -72,8 +75,8 @@ impl App {
         round_rect(b, 3.0 * s, if val { Theme::accent() } else { Theme::widget() });
         if val {
             let t = 2.0 * s;
-            draw_line(b.x + 3.5 * s, b.y + 8.5 * s, b.x + 6.5 * s, b.y + 11.5 * s, t, Theme::text());
-            draw_line(b.x + 6.5 * s, b.y + 11.5 * s, b.x + 12.5 * s, b.y + 4.5 * s, t, Theme::text());
+            draw_line(b.x + 3.5 * s, b.y + 8.5 * s, b.x + 6.5 * s, b.y + 11.5 * s, t, Theme::on_accent());
+            draw_line(b.x + 6.5 * s, b.y + 11.5 * s, b.x + 12.5 * s, b.y + 4.5 * s, t, Theme::on_accent());
         }
         self.fonts.draw(label, b.x + b.w + 6.0 * s, r.y + r.h / 2.0, self.fs(), Theme::text());
         self.click(r)
@@ -85,6 +88,9 @@ impl App {
         let s = self.s();
         let hov = self.hover(r);
         let mut bg = tint.unwrap_or(Theme::field());
+        // Readable text on tinted (keyed / animated) fields in light themes too.
+        let lum = |c: Color| 0.3 * c.r + 0.59 * c.g + 0.11 * c.b;
+        let (txt, txt_dim) = if lum(bg) < 0.4 { (hex(0xeeeeee), hex(0xb4b4b4)) } else { (Theme::text(), Theme::text_dim()) };
         if hov {
             bg = lighten(bg, 0.04);
         }
@@ -95,7 +101,7 @@ impl App {
         round_rect(r, 4.0 * s, bg);
         let fs = self.fs();
         if hov || self.ptr.touch {
-            let c = with_alpha(Theme::text_dim(), if hov { 1.0 } else { 0.5 });
+            let c = with_alpha(txt_dim, if hov { 1.0 } else { 0.5 });
             let ah = r.h * 0.18;
             let lx = r.x + 7.0 * s;
             draw_triangle(vec2(lx, r.center().y), vec2(lx + ah, r.center().y - ah), vec2(lx + ah, r.center().y + ah), c);
@@ -104,10 +110,10 @@ impl App {
         }
         let text = format!("{} {}", fmt_num(val, decimals), suffix).trim_end().to_string();
         if !label.is_empty() {
-            self.fonts.draw(label, r.x + 16.0 * s, r.center().y, fs, Theme::text_dim());
-            self.fonts.draw_right(&text, r.x + r.w - 16.0 * s, r.center().y, fs, Theme::text());
+            self.fonts.draw(label, r.x + 16.0 * s, r.center().y, fs, txt_dim);
+            self.fonts.draw_right(&text, r.x + r.w - 16.0 * s, r.center().y, fs, txt);
         } else {
-            self.fonts.draw_centered(&text, r.center().x, r.center().y, fs, Theme::text());
+            self.fonts.draw_centered(&text, r.center().x, r.center().y, fs, txt);
         }
 
         if self.press_in(r) {
@@ -169,7 +175,7 @@ impl App {
         open
     }
 
-    fn color_swatch_row(&mut self, x: f32, y: &mut f32, w: f32, id: &str, col: Color) -> Option<Color> {
+    pub fn color_swatch_row(&mut self, x: f32, y: &mut f32, w: f32, id: &str, col: Color) -> Option<Color> {
         let s = self.s();
         let mut out = None;
         let rh = 22.0 * s;
@@ -268,6 +274,10 @@ impl App {
                 v.push(Item("Toggle Side Panels", "N", Action::ToggleSide));
                 v.push(Item("Larger Interface", "", Action::UiBigger));
                 v.push(Item("Smaller Interface", "", Action::UiSmaller));
+                v.push(Header("Theme"));
+                v.extend(self.menu_items(MenuId::Theme));
+                v.push(Header("Editors"));
+                v.extend(self.menu_items(MenuId::AnimEditor));
                 v
             }
             MenuId::Help => vec![
@@ -316,9 +326,54 @@ impl App {
                 Item("Camera", "", Action::Add(Kind::Camera)),
             ],
             MenuId::Mode => vec![
-                Item("Object Mode", "Tab", if self.in_edit() { Action::ToggleEdit } else { Action::Splash }),
-                Item("Edit Mode", "Tab", if self.in_edit() { Action::Splash } else { Action::ToggleEdit }),
+                Item("Object Mode", "", Action::SetMode(Mode::Object)),
+                Item("Edit Mode", "Tab", Action::SetMode(Mode::Edit)),
+                Item("Sculpt Mode", "", Action::SetMode(Mode::Sculpt)),
+                Item("Texture Paint", "", Action::SetMode(Mode::Paint)),
             ],
+            MenuId::Sculpt => vec![
+                Header("Brushes"),
+                Item("Draw", "X", Action::Sculpt(SculptBrush::Draw)),
+                Item("Inflate", "I", Action::Sculpt(SculptBrush::Inflate)),
+                Item("Smooth", "S", Action::Sculpt(SculptBrush::Smooth)),
+                Item("Grab", "G", Action::Sculpt(SculptBrush::Grab)),
+                Item("Flatten", "F", Action::Sculpt(SculptBrush::Flatten)),
+                Item("Pinch", "P", Action::Sculpt(SculptBrush::Pinch)),
+                Sep,
+                Item(if self.brushes.invert { "Brush Direction: Subtract" } else { "Brush Direction: Add" }, "Ctrl", Action::ToggleInvert),
+                Item(if self.brushes.symmetry_x { "X Symmetry: On" } else { "X Symmetry: Off" }, "", Action::ToggleSymmetry),
+                Item("Add Detail (Subdivide)", "Shift D", Action::SculptDetail),
+                Sep,
+                Item("Shade Smooth", "", Action::ShadeSmooth(true)),
+                Item("Shade Flat", "", Action::ShadeSmooth(false)),
+            ],
+            MenuId::Paint => vec![
+                Header("Brushes"),
+                Item("Draw", "D", Action::Paint(PaintBrush::Draw)),
+                Item("Soften", "S", Action::Paint(PaintBrush::Soften)),
+                Item("Erase", "E", Action::Paint(PaintBrush::Erase)),
+                Item("Fill", "F", Action::Paint(PaintBrush::Fill)),
+                Sep,
+                Item("New Texture", "", Action::NewTexture),
+                Item("Save Texture as PNG", "", Action::SaveTexture),
+            ],
+            MenuId::AnimEditor => vec![
+                Item("Timeline", "", Action::Anim(AnimView::Timeline)),
+                Item("Dope Sheet", "", Action::Anim(AnimView::DopeSheet)),
+                Item("Graph Editor", "", Action::Anim(AnimView::Graph)),
+            ],
+            MenuId::Keys => {
+                let mut v = vec![Header("Interpolation")];
+                for ip in Interp::ALL {
+                    v.push(Item(ip.label(), "", Action::KeyInterp(ip)));
+                }
+                v.push(Sep);
+                v.push(Item("Select All Keyframes", "A", Action::SelectAllKeys));
+                v.push(Item("Insert Keyframe", "I", Action::InsertKey));
+                v.push(Item("Delete Keyframes", "X", Action::DeleteKeys));
+                v
+            }
+            MenuId::Theme => crate::gfx::THEMES.iter().enumerate().map(|(i, t)| Item(t.name, if i == crate::gfx::theme_index() { "✓" } else { "" }, Action::Theme(i as u8))).collect(),
             MenuId::Mesh => vec![
                 Header("Select Mode"),
                 Item("Vertex", "1", Action::SelMode(SelMode::Vert)),
@@ -399,7 +454,7 @@ impl App {
         self.menu_rect = Some(r);
         round_rect(Rect::new(r.x + 2.0 * s, r.y + 3.0 * s, r.w, r.h), 6.0 * s, Color::new(0.0, 0.0, 0.0, 0.35));
         round_rect(r, 6.0 * s, Theme::menu());
-        round_rect_outline(r, 6.0 * s, 1.0, hex(0x3a3a3a));
+        round_rect_outline(r, 6.0 * s, 1.0, Theme::panel());
         let mut cy = r.y + 4.0 * s;
         let mut action = None;
         for it in &items {
@@ -426,7 +481,7 @@ impl App {
                     cy += 24.0 * s;
                 }
                 MenuItem::Sep => {
-                    draw_line(r.x + 8.0 * s, cy + 4.5 * s, r.x + r.w - 8.0 * s, cy + 4.5 * s, 1.0, hex(0x333333));
+                    draw_line(r.x + 8.0 * s, cy + 4.5 * s, r.x + r.w - 8.0 * s, cy + 4.5 * s, 1.0, Theme::row_hover());
                     cy += 9.0 * s;
                 }
             }
@@ -582,6 +637,7 @@ impl App {
         }
 
         self.draw_gizmo(&rv);
+        self.draw_brush_cursor(&rv);
         self.draw_view_info(vp);
         clip(None);
         self.draw_viewport_header(vp);
@@ -726,21 +782,29 @@ impl App {
 
         let mut x = r.x + 6.0 * s;
         let edit = self.in_edit();
-        let menus: Vec<(&str, MenuId)> = if edit {
-            vec![("View", MenuId::View), ("Select", MenuId::Select), ("Mesh", MenuId::Mesh)]
-        } else {
-            vec![("View", MenuId::View), ("Select", MenuId::Select), ("Add", MenuId::Add), ("Object", MenuId::Object)]
+        let mode = self.mode();
+        let menus: Vec<(&str, MenuId)> = match mode {
+            Mode::Edit => vec![("View", MenuId::View), ("Select", MenuId::Select), ("Mesh", MenuId::Mesh)],
+            Mode::Sculpt => vec![("View", MenuId::View), ("Sculpt", MenuId::Sculpt)],
+            Mode::Paint => vec![("View", MenuId::View), ("Paint", MenuId::Paint)],
+            Mode::Object => vec![("View", MenuId::View), ("Select", MenuId::Select), ("Add", MenuId::Add), ("Object", MenuId::Object)],
         };
         // Mode selector (full label when there's room, icon-only otherwise).
-        let mode_label = if edit { "Edit Mode" } else { "Object Mode" };
-        let full_w = self.fonts.width("Object Mode", fs) + 34.0 * s;
+        let mode_label = mode.label();
+        let mode_icon = match mode {
+            Mode::Edit => Icon::Mesh,
+            Mode::Sculpt => Icon::Sculpt,
+            Mode::Paint => Icon::Paint,
+            Mode::Object => Icon::Object,
+        };
+        let full_w = self.fonts.width("Texture Paint", fs) + 34.0 * s;
         let mode_w = if self.lay.narrow { bh * 1.3 } else { full_w };
         {
             let mr = Rect::new(x, r.y + 4.0 * s, mode_w, bh);
             let open = matches!(self.menu, Some((MenuId::Mode, _)));
             let hov = self.hover(mr);
             round_rect(mr, 4.0 * s, if open { Theme::active() } else if hov { lighten(Theme::widget(), 0.08) } else { Theme::widget() });
-            icon(if edit { Icon::Mesh } else { Icon::Object }, vec2(mr.x + 11.0 * s, mr.center().y), 12.0 * s, if open { Theme::text() } else { Theme::active() });
+            icon(mode_icon, vec2(mr.x + 11.0 * s, mr.center().y), 12.0 * s, if open { Theme::text() } else { Theme::active() });
             if !self.lay.narrow {
                 self.fonts.draw(mode_label, mr.x + 22.0 * s, mr.center().y, fs, Theme::text());
             }
@@ -774,7 +838,7 @@ impl App {
             if self.text_button(br, label, open) {
                 self.open_menu(id, vec2(br.x, r.y + h));
             }
-            if !self.ptr.touch && self.menu.is_some() && !open && hit(br, self.ptr.pos) && matches!(self.menu, Some((m, _)) if matches!(m, MenuId::View | MenuId::Select | MenuId::Add | MenuId::Object | MenuId::Mesh)) {
+            if !self.ptr.touch && self.menu.is_some() && !open && hit(br, self.ptr.pos) && matches!(self.menu, Some((m, _)) if matches!(m, MenuId::View | MenuId::Select | MenuId::Add | MenuId::Object | MenuId::Mesh | MenuId::Sculpt | MenuId::Paint)) {
                 self.open_menu(id, vec2(br.x, r.y + h));
             }
             x += w;
@@ -782,6 +846,10 @@ impl App {
     }
 
     fn draw_toolbar(&mut self, vp: Rect) {
+        if self.in_brush_mode() {
+            self.draw_brush_toolbar(vp);
+            return;
+        }
         let s = self.s();
         let b = if self.ptr.touch || self.mobile { 36.0 } else { 32.0 } * s;
         let x = vp.x + 6.0 * s;
@@ -826,6 +894,60 @@ impl App {
                 }
             }
             ay += b + gap;
+        }
+    }
+
+    /// Left toolbar in Sculpt / Texture Paint: brushes, then stroke options.
+    fn draw_brush_toolbar(&mut self, vp: Rect) {
+        let s = self.s();
+        let b = if self.ptr.touch || self.mobile { 36.0 } else { 32.0 } * s;
+        let gap = 2.0 * s;
+        let x = vp.x + 6.0 * s;
+        let y0 = vp.y + 38.0 * s;
+        let sculpt = self.sculpt_obj.is_some();
+        let brushes: Vec<(Icon, Action, bool)> = if sculpt {
+            SculptBrush::ALL.iter().map(|&br| (br.icon(), Action::Sculpt(br), self.brushes.sculpt == br)).collect()
+        } else {
+            PaintBrush::ALL.iter().map(|&br| (br.icon(), Action::Paint(br), self.brushes.paint == br)).collect()
+        };
+        let opts: Vec<(Icon, Action, bool)> = if sculpt {
+            vec![
+                (Icon::Minus, Action::ToggleInvert, self.brushes.invert),
+                (Icon::Mirror, Action::ToggleSymmetry, self.brushes.symmetry_x),
+                (Icon::Grid, Action::SculptDetail, false),
+                (Icon::Object, Action::SetMode(Mode::Object), false),
+            ]
+        } else {
+            vec![(Icon::Palette, Action::NewTexture, false), (Icon::Save, Action::SaveTexture, false), (Icon::Object, Action::SetMode(Mode::Object), false)]
+        };
+        let avail = vp.h - 46.0 * s;
+        // Shrink the buttons on short viewports so every brush stays reachable.
+        let most = brushes.len().max(opts.len()) as f32;
+        let b = b.min(((avail - 6.0 * s) / most - gap).max(18.0 * s));
+        let col_h = |n: usize| n as f32 * (b + gap) - gap + 6.0 * s;
+        let one_column = col_h(brushes.len()) + 10.0 * s + col_h(opts.len()) <= avail;
+        let mut groups = vec![(x, y0, brushes)];
+        if one_column {
+            groups.push((x, y0 + col_h(groups[0].2.len()) + 10.0 * s, opts));
+        } else {
+            groups.push((x + b + 12.0 * s, y0, opts));
+        }
+        self.toolbar_right = x + b + 3.0 * s;
+        for (gx, gy, items) in groups {
+            let bg = Rect::new(gx - 3.0 * s, gy - 3.0 * s, b + 6.0 * s, col_h(items.len()));
+            if bg.y + bg.h > vp.y + vp.h {
+                continue;
+            }
+            self.toolbar_right = self.toolbar_right.max(bg.x + bg.w);
+            round_rect(bg, 6.0 * s, with_alpha(Theme::header(), 0.92));
+            self.overlay(bg);
+            let mut y = gy;
+            for (ic, a, on) in items {
+                if self.icon_button(Rect::new(gx, y, b, b), ic, on, true) {
+                    self.act(a);
+                }
+                y += b + gap;
+            }
         }
     }
 
@@ -1050,18 +1172,13 @@ impl App {
             let o = &self.scene.objects[i];
             let active = self.scene.active == Some(i);
             if active && o.selected {
-                round_rect(r, 3.0 * s, hex(0x334d80));
+                round_rect(r, 3.0 * s, with_alpha(Theme::accent(), 0.6));
             } else if o.selected {
-                round_rect(r, 3.0 * s, hex(0x2c3a52));
+                round_rect(r, 3.0 * s, with_alpha(Theme::accent(), 0.35));
             } else if i % 2 == 1 {
                 draw_rectangle(r.x, r.y, r.w, r.h, Color::new(1.0, 1.0, 1.0, 0.02));
             }
-            let (ic, col) = match o.kind {
-                Kind::Camera => (Icon::Camera, hex(0x8fc66b)),
-                Kind::Light => (Icon::Light, hex(0xf0d060)),
-                Kind::Empty => (Icon::Empty, hex(0xd9a35f)),
-                _ => (Icon::Mesh, hex(0xf2994a)),
-            };
+            let (ic, col) = kind_icon(o.kind);
             let alpha = if o.visible { 1.0 } else { 0.4 };
             draw_line(x + 30.0 * s, y, x + 30.0 * s, y + row / 2.0, 1.0, Color::new(1.0, 1.0, 1.0, 0.12));
             icon(ic, vec2(x + 48.0 * s, y + row / 2.0), 13.0 * s, with_alpha(col, alpha));
@@ -1112,21 +1229,26 @@ impl App {
         // Vertical tab column
         let tab_w = if self.ptr.touch || self.mobile { 38.0 } else { 30.0 } * s;
         let col = Rect::new(area.x, area.y, tab_w, area.h);
-        draw_rectangle(col.x + 2.0 * s, col.y + 2.0 * s, col.w - 2.0 * s, col.h - 6.0 * s, hex(0x232323));
+        draw_rectangle(col.x + 2.0 * s, col.y + 2.0 * s, col.w - 2.0 * s, col.h - 6.0 * s, Theme::row());
         let data_icon = match self.scene.active_obj().map(|o| o.kind) {
             Some(Kind::Light) => Icon::Light,
             Some(Kind::Camera) => Icon::Camera,
             Some(Kind::Empty) => Icon::Empty,
             _ => Icon::Sphere,
         };
-        let tabs = [(PropTab::Render, Icon::Render, hex(0xb0b0b0)), (PropTab::World, Icon::World, hex(0xd65a5a)), (PropTab::Object, Icon::Object, hex(0xf2994a)), (PropTab::Modifiers, Icon::Wrench, hex(0x5f9bd6)), (PropTab::Data, data_icon, hex(0xe06666))];
+        let mut tabs = vec![(PropTab::Render, Icon::Render, hex(0xb0b0b0)), (PropTab::World, Icon::World, hex(0xd65a5a)), (PropTab::Object, Icon::Object, hex(0xf2994a)), (PropTab::Modifiers, Icon::Wrench, hex(0x5f9bd6)), (PropTab::Data, data_icon, hex(0xe06666))];
+        if self.in_brush_mode() {
+            tabs.insert(0, (PropTab::Tool, if self.sculpt_obj.is_some() { Icon::Sculpt } else { Icon::Paint }, hex(0xd9a35f)));
+        } else if self.prop_tab == PropTab::Tool {
+            self.prop_tab = PropTab::Object;
+        }
         let mut ty = area.y + 6.0 * s;
         for (t, ic, c) in tabs {
             let r = Rect::new(col.x + 4.0 * s, ty, tab_w - 6.0 * s, tab_w - 6.0 * s);
             if self.prop_tab == t {
                 round_rect(r, 4.0 * s, Theme::panel());
             } else if self.hover(r) {
-                round_rect(r, 4.0 * s, hex(0x333333));
+                round_rect(r, 4.0 * s, Theme::row_hover());
             }
             icon(ic, r.center(), r.w * 0.5, c);
             if self.click(r) {
@@ -1147,6 +1269,7 @@ impl App {
             PropTab::Object => self.props_object(x, &mut y, w),
             PropTab::Data => self.props_data(x, &mut y, w),
             PropTab::Modifiers => self.props_modifiers(x, &mut y, w),
+            PropTab::Tool => self.props_tool(x, &mut y, w),
             PropTab::World => self.props_world(x, &mut y, w),
             PropTab::Render => self.props_render(x, &mut y, w),
         }
@@ -1154,11 +1277,11 @@ impl App {
         self.scroll.insert(key + 100, y - y0 + 20.0 * s);
     }
 
-    fn row_h(&self) -> f32 {
+    pub fn row_h(&self) -> f32 {
         if self.ptr.touch || self.mobile { 28.0 * self.s() } else { 22.0 * self.s() }
     }
 
-    fn label_w(&self, w: f32) -> f32 {
+    pub fn label_w(&self, w: f32) -> f32 {
         (w * 0.36).min(110.0 * self.s())
     }
 
@@ -1466,7 +1589,7 @@ impl App {
             let slot = self.scene.objects[ai].modifiers[mi].clone();
             // Header row: enable toggle, name, up/apply/remove
             let hr = Rect::new(x, *y, w, rh);
-            round_rect(hr, 4.0 * s, hex(0x3a3a3a));
+            round_rect(hr, 4.0 * s, Theme::panel());
             icon(Icon::Wrench, vec2(hr.x + 12.0 * s, hr.center().y), 12.0 * s, hex(0x5f9bd6));
             let small = rh;
             let rem_r = Rect::new(hr.x + hr.w - small, hr.y, small, small);
@@ -1712,8 +1835,32 @@ impl App {
         let fs = self.fs();
         let bh = hh - 8.0 * s;
         let bw = bh * 1.2;
-        // Header: autokey + insert key on the left
+        // Header: editor type, autokey + insert key on the left
         let mut x = r.x + 6.0 * s;
+        {
+            let er = Rect::new(x, r.y + 4.0 * s, bw * 1.5, bh);
+            let open = matches!(self.menu, Some((MenuId::AnimEditor, _)));
+            round_rect(er, 4.0 * s, if open { Theme::active() } else if self.hover(er) { Theme::widget_hover() } else { Theme::widget() });
+            icon(self.anim_view.icon(), vec2(er.x + bh * 0.55, er.center().y), bh * 0.6, if open { Theme::on_accent() } else { Theme::text() });
+            // little dropdown chevron
+            let cx = er.x + er.w - bh * 0.35;
+            let cy = er.center().y;
+            draw_triangle(vec2(cx - 3.5 * s, cy - 2.0 * s), vec2(cx + 3.5 * s, cy - 2.0 * s), vec2(cx, cy + 2.5 * s), Theme::text_dim());
+            if self.click(er) {
+                self.open_menu(MenuId::AnimEditor, vec2(er.x, r.y + hh));
+            }
+            x += er.w + 4.0 * s;
+            if self.anim_view != AnimView::Timeline && r.w >= 420.0 * s {
+                let label = "Key";
+                let kw = self.fonts.width(label, fs) + 14.0 * s;
+                let kr = Rect::new(x, r.y + 4.0 * s, kw, bh);
+                let open = matches!(self.menu, Some((MenuId::Keys, _)));
+                if self.text_button(kr, label, open) {
+                    self.open_menu(MenuId::Keys, vec2(kr.x, r.y + hh));
+                }
+                x += kw + 4.0 * s;
+            }
+        }
         let rec = Rect::new(x, r.y + 4.0 * s, bw, bh);
         let ak = self.autokey;
         round_rect(rec, 4.0 * s, if ak { hex(0x7a2a2a) } else if self.hover(rec) { Theme::widget_hover() } else { Theme::widget() });
@@ -1785,8 +1932,13 @@ impl App {
         if body.h < 8.0 {
             return;
         }
+        match self.anim_view {
+            AnimView::DopeSheet => return self.draw_dopesheet(body),
+            AnimView::Graph => return self.draw_graph(body),
+            AnimView::Timeline => {}
+        }
         clip(Some(body));
-        draw_rectangle(body.x, body.y, body.w, body.h, hex(0x262626));
+        draw_rectangle(body.x, body.y, body.w, body.h, Theme::row());
         let a = (self.frame_start - 3) as f32;
         let b = (self.frame_end + 3) as f32;
         let pad = 10.0 * s;
@@ -1797,7 +1949,7 @@ impl App {
         draw_rectangle(ex, body.y, body.x + body.w - ex, body.h, Color::new(0.0, 0.0, 0.0, 0.25));
         // Ruler
         let ruler_h = 18.0 * s;
-        draw_rectangle(body.x, body.y, body.w, ruler_h, hex(0x2e2e2e));
+        draw_rectangle(body.x, body.y, body.w, ruler_h, Theme::row_hover());
         let px_per_frame = (body.w - 2.0 * pad) / (b - a);
         let step = [1, 2, 5, 10, 20, 25, 50, 100, 250, 500, 1000].iter().copied().find(|st| *st as f32 * px_per_frame >= 38.0 * s).unwrap_or(1000);
         let first = ((a / step as f32).ceil() as i32) * step;
@@ -1916,7 +2068,7 @@ impl App {
         let vp = self.lay.viewport;
         let r = Rect::new(vp.x + (vp.w - w) / 2.0, vp.y + vp.h - 46.0 * s, w, 30.0 * s);
         round_rect(r, 8.0 * s, Color::new(0.08, 0.08, 0.08, 0.92 * alpha));
-        self.fonts.draw_centered(&msg, r.center().x, r.center().y, fs, with_alpha(Theme::text(), alpha));
+        self.fonts.draw_centered(&msg, r.center().x, r.center().y, fs, with_alpha(hex(0xeeeeee), alpha));
     }
 
     // ------------------------------------------------------------------ modals
@@ -1938,7 +2090,7 @@ impl App {
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.0, 0.0, 0.0, 0.55));
         let r = Rect::new((sw - w) / 2.0, (sh - h) / 2.0, w, h);
         round_rect(Rect::new(r.x + 3.0, r.y + 5.0, r.w, r.h), 10.0 * self.s(), Color::new(0.0, 0.0, 0.0, 0.4));
-        round_rect(r, 10.0 * self.s(), hex(0x232323));
+        round_rect(r, 10.0 * self.s(), Theme::row());
         // Click outside closes.
         if self.prev_modal == self.modal && self.ptr.released && !self.ptr.moved && !hit(r, self.ptr.press_pos) && !hit(r, self.ptr.pos) {
             self.modal = Modal::None;
@@ -2004,7 +2156,7 @@ impl App {
     fn draw_shortcuts(&mut self) {
         let s = self.s();
         let (sw, sh) = (screen_width(), screen_height());
-        let lines: [(&str, &str); 26] = [
+        let lines: &[(&str, &str)] = &[
             ("Tap / LMB", "Select object"),
             ("Drag on empty space", "Orbit view"),
             ("Two-finger drag", "Pan view"),
@@ -2019,6 +2171,11 @@ impl App {
             ("Tab", "Object / Edit Mode"),
             ("1 2 3 (Edit Mode)", "Vertex / Edge / Face select"),
             ("E / M / F (Edit Mode)", "Extrude / Merge / Fill"),
+            ("Ctrl Tab", "Mode menu (Sculpt / Texture Paint)"),
+            ("X I S G F P (Sculpt)", "Draw / Inflate / Smooth / Grab / Flatten / Pinch"),
+            ("D S E F (Paint)", "Draw / Soften / Erase / Fill"),
+            ("[ ]  /  Ctrl drag", "Brush radius  /  invert brush"),
+            ("A / X / T (Dope Sheet, Graph)", "Select all / delete / interpolation"),
             ("Ctrl S / Ctrl O / Ctrl E", "Save / Open / Export OBJ"),
             ("Shift A", "Add menu"),
             ("Shift D", "Duplicate"),
@@ -2057,7 +2214,7 @@ impl App {
     fn draw_render(&mut self) {
         let s = self.s();
         let (sw, sh) = (screen_width(), screen_height());
-        draw_rectangle(0.0, 0.0, sw, sh, hex(0x1a1a1a));
+        draw_rectangle(0.0, 0.0, sw, sh, Theme::gap());
         let th = 34.0 * s;
         draw_rectangle(0.0, 0.0, sw, th, Theme::header());
         draw_texture_ex(&self.logo_small, 6.0 * s, 4.0 * s, WHITE, DrawTextureParams { dest_size: Some(vec2(th - 8.0 * s, th - 8.0 * s)), ..Default::default() });
@@ -2112,5 +2269,15 @@ impl App {
         let cam = self.scene_camera().map(|c| c.name.clone()).unwrap_or_default();
         let info = format!("Frame {}  |  {}x{}  |  {}  |  Nexus Raster", self.frame, self.res.0 as i32, self.res.1 as i32, cam);
         self.fonts.draw_centered(&info, sw / 2.0, sh - 16.0 * s, self.fs() * 0.95, Theme::text_dim());
+    }
+}
+
+/// Outliner icon and colour for an object kind.
+pub fn kind_icon(k: Kind) -> (Icon, Color) {
+    match k {
+        Kind::Camera => (Icon::Camera, hex(0x8fc66b)),
+        Kind::Light => (Icon::Light, hex(0xf0d060)),
+        Kind::Empty => (Icon::Empty, hex(0xd9a35f)),
+        _ => (Icon::Mesh, hex(0xf2994a)),
     }
 }
