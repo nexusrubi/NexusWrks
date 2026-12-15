@@ -1,1 +1,201 @@
-# NexusWrks
+# NexusWorks
+
+NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. It's written in Rust with [macroquad](https://github.com/not-fl3/macroquad).
+
+![logo](assets/logo.png)
+
+## Features
+
+* **Blender-style layout.** The top bar has the File, Edit, Render, Window and Help menus plus workspace tabs (Layout, Modeling, Shading, Animation). The 3D viewport has a header (View, Select, Add, Object), a tool shelf, a navigation gizmo, an Outliner, a Properties editor with Render, World, Object and Material/Data tabs, a Timeline and a status bar.
+* **Themes:** Blender Dark, Blender Light, Midnight, Nexus, Forest and High Contrast (Window menu or File → Preferences; the choice is remembered). Rounded panels, collapsible property panels, and number fields you drag to change.
+* **3D viewport:**
+  * Z-up world with a floor grid, coloured axes and a 3D cursor.
+  * Wireframe, Solid and Material Preview shading.
+  * Orange outline around selected objects.
+  * Move, rotate and scale gizmos, with optional snapping.
+  * Perspective and orthographic views. Tap an axis on the navigation gizmo to jump to Front, Right, Top or another axis view. You can also look through the scene camera.
+* **Objects:** plane, cube, circle, UV sphere, icosphere, cylinder, cone, torus, empty, point light and camera. You can duplicate, delete, hide, unhide and rename them, and clear their location, rotation or scale. Undo and redo are supported.
+* **Edit Mode (`Tab`):** real editable meshes with vertex, edge and face selection (`1 2 3`). Extrude (`E`), subdivide, delete vertices or faces (`X`), merge at centre (`M`), fill / make face (`F`) and flip normals (`Alt N`). Move, rotate and scale the selection with the gizmo. Shade Smooth / Flat.
+* **Sculpt Mode** (Mode menu or `Ctrl Tab`): Draw, Inflate, Smooth, Grab, Flatten and Pinch brushes with X symmetry, add/subtract (hold `Ctrl` to invert), radius (`[` `]`) and strength. **Add Detail** (`Shift D`) subdivides the mesh for finer sculpting. Hotkeys `X I S G F P` pick brushes.
+* **Texture Paint:** paint straight onto objects with Draw, Soften, Erase and Fill brushes, a colour picker and palette. The painted image texture shows in Solid and Material views and in path-traced renders, is saved inside `.nexus` files, and can be exported as a PNG (`textures/`).
+* **Modifiers** (Properties → wrench tab), non-destructive and stackable: Subdivision Surface (Catmull-Clark), Mirror, Array, Solidify, Smooth and Twist. Each one can be toggled, reordered, applied or removed.
+* **Materials:** base colour (palette or RGB), metallic, roughness and emission. Lights have colour, power and radius (soft shadows). Cameras have a focal length.
+* **Animation:** insert keyframes, auto-keying, and three editors (switch with the button at the left of the timeline header):
+  * **Timeline** with scrubbing, playback and jumping to the previous or next keyframe.
+  * **Dope Sheet**: select (click, `Shift` click, `A`), drag to move and delete (`X`) keyframes for every object.
+  * **Graph Editor**: the animation curves of the active object per channel (location, rotation, scale X/Y/Z); drag key points to change values and timing.
+  * **Interpolation** per keyframe (`T` or the Key menu): Bezier, Linear, Constant, Ease In, Ease Out, Back, Bounce and Elastic.
+  * Keyed fields turn yellow or green, as in Blender.
+* **Rigging (armatures and bones):**
+  * Add → Armature → **Single Bone** or **Human Rig** (hips, spine, chest, neck, head, arms, hands, legs and feet).
+  * Bones are drawn as Blender-style octahedrons, in front of meshes by default, with dashed lines to unconnected parents.
+  * **Armature Edit Mode** (`Tab`): click joints or bones, **Extrude** (`E`) new bones from a tip, **Add Bone** (`Shift A`), delete (`X`) and move heads and tails with the gizmo. The Bone tab sets the name, parent, Connected, Deform, head, tail and roll.
+  * **Pose Mode** (`Ctrl Tab`, or `Tab` back from Edit Mode): rotate, move and scale bones with the gizmo. Children follow their parents. Clear the pose (`Alt R`, `Alt G`, `Alt S`). The Bone tab has the pose fields, Clear Pose and Insert Keyframe.
+  * **Skinning:** select meshes, then the armature, and use **Parent to Armature** (`Ctrl P`). Automatic weights bind each vertex to the nearest bones (up to 4), and the meshes deform live as you pose, in the viewport and in renders. **Clear Parent** (`Alt P`) unbinds.
+  * **Pose animation:** keyframes on an armature store the whole pose and interpolate between keys with the usual interpolation types.
+* **Physics playtest** (`F5`, or the green ▶ button in the top bar):
+  * **Add → Physics:** Part, Bouncy Ball, Jelly Cube, Squishy Ball, Metal Crate, Bomb, Fireball, and anchored Platform and Ramp pieces. Any mesh can get physics in **Properties → Physics** (the green ball tab).
+  * **Anchored or unanchored:** unanchored parts fall, tumble, roll and stack. Anchored parts, and meshes without physics, stay put and act as solid ground. There's also a floor at Z = 0.
+  * **Rigid or squishy:** squishy bodies squash when they land, jiggle and spring back up. Squishiness, bounciness, friction, mass and gravity can be set per part. Start velocity and spin let you launch things.
+  * **Drag parts while playing to grab and throw them** (mouse or finger).
+  * **VFX:** impact bursts (Dust, Sparks, Confetti, Stars, Splash, Explosion) and trails (Fire, Smoke, Sparkles, Bubbles, Rainbow).
+  * **SFX:** impact sounds (Boing, Thud, Clink, Pop, Splat, Squish, Boom), synthesised in the app; louder hits play louder. Tap a sound in the panel to hear it.
+  * **Explode on impact:** blows the part up and knocks nearby parts away.
+  * Stop (`F5`, `Esc` or the red button) puts everything back where it started. World settings: gravity, floor, speed, effects on/off and volume.
+* **Rendering:** F12 renders through the scene camera with the **Nexus Path Tracer**: a progressive, multi-threaded CPU path tracer with a BVH, soft shadows, glossy metals, emission, world lighting and filmic tone mapping. Samples, bounces and resolution % are in Properties → Render. **Save PNG** writes the image to `renders/`. The fast **Raster** engine is still there.
+* **Files:** File → Save / Save As / Open (`Ctrl S`, `Ctrl Shift S`, `Ctrl O`) with `.nexus` files (JSON), and File → Export OBJ (`Ctrl E`). Files go to `Documents/NexusWorks` on desktop, the Files app on iPhone/iPad (*On My iPhone → NexusWorks*), and the app's own storage on Android.
+* **AI control (MCP):** a built-in [Model Context Protocol](https://modelcontextprotocol.io) server lets AI agents build, edit, animate and render scenes. See [below](#ai-control-mcp).
+* **Mobile-friendly:**
+  * Large touch targets.
+  * Tap to select, drag to orbit, two fingers to pan and pinch to zoom.
+  * Drag the gizmo handles, or drag a selected object, to move it.
+  * In portrait mode, the Outliner and Properties move to a tabbed bottom panel.
+  * Window → Larger/Smaller Interface changes the size of the interface.
+* **Desktop shortcuts** (Blender-style): `Tab`, `Ctrl Tab`, `Ctrl P`/`Alt P`, `F5`, `G R S W`, `E`, `Shift A`, `Shift D`, `X`, `A`/`Alt A`, `H`/`Alt H`, `I`, `T`, `F2`, `Space`, numpad views, `Home`, `F12`, `Ctrl Z`, `Ctrl S`, `Ctrl O`, `[` `]`. Help → Shortcuts & Gestures lists them all.
+
+## AI control (MCP)
+
+NexusWorks runs an MCP server inside the app, at **`http://127.0.0.1:9876/mcp`** (Streamable HTTP, JSON responses). On desktop it starts automatically. On a phone, turn it on in **File → Preferences (AI / MCP)**.
+
+**File → Preferences (AI / MCP)** has **Copy** buttons for the endpoint and the token, plus **Copy Claude Code command** and **Copy JSON config** (for Cursor, Claude Desktop and other clients). Paste the result where your AI client asks for it.
+
+Add it to Claude Code:
+
+```sh
+claude mcp add --transport http nexusworks http://127.0.0.1:9876/mcp
+```
+
+Other clients can use the same URL. If a client only supports stdio servers, build the small bridge in `tools/nexusworks-mcp` and point the client at it:
+
+```sh
+cargo build --release --manifest-path tools/nexusworks-mcp/Cargo.toml
+# command: tools/nexusworks-mcp/target/release/nexusworks-mcp
+# env:     NEXUS_MCP_URL=http://127.0.0.1:9876/mcp   (optional)
+```
+
+| Tool | What it does |
+| --- | --- |
+| `scene_inspect` | Lists every object (transform, material, armature bones and pose, skin bindings, light/camera settings, mesh size, modifiers, keyframes and their interpolation, texture), plus the mode, theme, brushes, animation editor, timeline, world, render settings and current file. Can also return a mesh's vertices and faces. |
+| `scene_command` | One action: `create`, `set`, `look_at`, `delete`, `duplicate`, `select`, `mesh` (build any mesh from vertices and faces), `get_mesh`, `modifier`, `edit` (extrude, subdivide, merge, fill, flip, delete, plus move/rotate/scale of the selection), `mode` (object/edit/sculpt/paint/pose), `bone` (list, add, extrude, set, remove bones), `pose` (rotate, move or scale bones, reset, and keyframe the pose), `parent` (bind meshes to an armature with automatic weights, or clear it), `add_part` (ready-made physics parts), `physics` (anchored, rigid/squishy, bounciness, friction, VFX, SFX, explode, world gravity), `simulate` (play, stop, or run the physics for N seconds and report where everything landed), `play_sound`, `sculpt` (any brush along a stroke of 3D points), `sculpt_detail`, `paint` (brush strokes or fill in any colour), `texture` (create, clear, remove, save PNG), `keyframe` (with interpolation), `keyframe_edit` (list, delete, move, set values, change interpolation), `anim_editor` (timeline/dope sheet/graph), `theme`, `timeline`, `world`, `view`, `render`, `render_status`, `save`, `open`, `list_files`, `export_obj`, `new_scene`, `clear_scene`, `demo`, `undo`, `redo`. |
+| `scene_batch` | Several commands as **one undo step**. If any command fails, the whole batch is rolled back. |
+| `scene_screenshot` | PNG of the app window. With `render_image: true` it returns the latest path-traced render. |
+
+Example batch:
+
+```json
+{"commands": [
+  {"action": "create", "type": "cube", "name": "Body", "location": [0, 0, 1], "color": "#e8743b"},
+  {"action": "edit", "name": "Body", "op": "extrude", "select": {"normal": [0, 0, 1]}, "move": [0, 0, 1], "scale": 0.6},
+  {"action": "modifier", "name": "Body", "op": "add", "type": "subsurf", "levels": 2},
+  {"action": "look_at", "name": "Camera", "target": [0, 0, 1]},
+  {"action": "render", "samples": 64}
+]}
+```
+
+Sculpting and painting from an AI (points are world-space and snap onto the surface):
+
+```json
+{"commands": [
+  {"action": "create", "type": "uv_sphere", "name": "Head", "location": [0, 0, 1], "color": "#d9a37a"},
+  {"action": "sculpt_detail", "name": "Head", "levels": 2},
+  {"action": "sculpt", "name": "Head", "brush": "inflate", "points": [[0, -1, 0.9]], "radius": 0.2, "repeat": 3},
+  {"action": "sculpt", "name": "Head", "brush": "grab", "points": [[0, 0, 2]], "radius": 0.4, "move": [0, 0, 0.4]},
+  {"action": "paint", "name": "Head", "points": [[-0.35, -1, 0.7], [0, -1, 0.6], [0.35, -1, 0.7]], "color": "#c03030", "radius": 0.05},
+  {"action": "keyframe", "name": "Head", "frame": 1},
+  {"action": "keyframe", "name": "Head", "frame": 30, "location": [0, 0, 2], "interpolation": "bounce"},
+  {"action": "anim_editor", "editor": "graph"},
+  {"action": "theme", "theme": "Midnight"}
+]}
+```
+
+Rigging from an AI: `create` with `"type": "armature"` takes `"preset": "human"` or a `bones` list (`name`, `head`, `tail`, `parent`, `connected`, `roll`). Bone rotations are Euler XYZ degrees in each bone's own space (Y runs along the bone):
+
+```json
+{"commands": [
+  {"action": "create", "type": "armature", "name": "Rig", "preset": "human"},
+  {"action": "create", "type": "cylinder", "name": "Arm", "location": [0.5, 0, 1.45], "rotation": [0, 90, 0], "scale": [0.07, 0.07, 0.4]},
+  {"action": "sculpt_detail", "name": "Arm", "levels": 2},
+  {"action": "parent", "names": ["Arm"], "armature": "Rig"},
+  {"action": "pose", "name": "Rig", "reset": true, "keyframe": 1},
+  {"action": "pose", "name": "Rig", "bones": {"upper_arm.L": {"rotation": [60, 0, 0]}, "forearm.L": {"rotation": [0, 0, 70]}}, "keyframe": 24, "interpolation": "ease_in_out"}
+]}
+```
+
+Physics testing from an AI: build a scene, run it for a few seconds, read back the results, then take a screenshot:
+
+```json
+{"commands": [
+  {"action": "add_part", "part": "platform", "location": [0, 0, 1]},
+  {"action": "add_part", "part": "jelly_cube", "location": [0, 0, 3], "squishiness": 0.8, "trail_fx": "sparkles"},
+  {"action": "create", "type": "uv_sphere", "name": "Rock", "location": [0.2, 0, 5], "scale": 0.3, "physics": {"bounciness": 0.7, "impact_fx": "sparks", "sound": "clink"}},
+  {"action": "simulate", "op": "step", "seconds": 2.5}
+]}
+```
+
+`simulate` returns each body's location, velocity and whether it is resting, plus recent impacts and anything that exploded. `{"action": "simulate", "op": "stop"}` resets the scene.
+
+**Controlling a phone from your computer:** in Preferences, turn on *Allow other devices on Wi-Fi*. The server then listens on the phone's Wi-Fi address and requires the token shown on screen, either as `?token=…` in the URL or as an `Authorization: Bearer …` header. The Preferences screen shows the full endpoint to copy. Without that option the server only accepts connections from the device itself. Requests from web pages (any `Origin` other than localhost) are always refused.
+
+Environment variables: `NEXUS_MCP_PORT` changes the port, `NEXUS_MCP=0` turns the server off at startup, `NEXUS_MCP=lan` starts it in Wi-Fi mode, and `NEXUS_DOCS` changes the documents folder.
+
+## Downloads (APK & IPA)
+
+Each push runs [`.github/workflows/build.yml`](.github/workflows/build.yml). It builds:
+
+* `NexusWorks.apk`: Android 5.0+ (arm64-v8a, armeabi-v7a, x86_64), signed with a debug key so it can be sideloaded.
+* `NexusWorks.ipa`: iOS/iPadOS 13+, **unsigned**. Sign it with your Apple ID (Sideloadly, AltStore) or your developer certificate before installing.
+
+You can download both files from the repository's **Releases** page (pre-release `latest-<branch>`) or from the workflow run's artifacts.
+
+## App icon
+
+Everything comes from **`assets/logo.png`**. To change the icon, replace that file and run:
+
+```sh
+python3 scripts/gen_icons.py   # needs Pillow
+```
+
+This regenerates:
+
+* the Android launcher icons (`android/res`, adaptive icon included),
+* the iOS asset catalog (`ios/Assets.xcassets`),
+* the in-app logo and the desktop window icon.
+
+CI runs this script automatically.
+
+## Building yourself
+
+```sh
+cargo run --release                 # desktop (Linux / macOS / Windows)
+NEXUS_MOBILE=1 cargo run --release  # desktop window with phone-sized UI
+./scripts/build_android.sh          # -> dist/NexusWorks.apk (needs Docker)
+./scripts/build_ios.sh              # -> dist/NexusWorks.ipa (needs macOS + Xcode)
+```
+
+On Linux, sound needs the ALSA headers (`sudo apt install libasound2-dev`). The app still runs on a machine with no sound card.
+
+## Project layout
+
+| Path | What |
+| --- | --- |
+| `src/main.rs` | Window setup and main loop |
+| `src/app.rs` | App state, actions, camera/navigation, picking, gizmos, 3D drawing |
+| `src/panels.rs` | Blender-style UI: menus, header, toolbar, outliner, properties (incl. modifiers), timeline, splash, render view |
+| `src/scene.rs` | Objects, keyframes and interpolation, painted textures, serialisation |
+| `src/mesh.rs` | Mesh data, primitives, edit operators, modifiers (Catmull-Clark etc.) |
+| `src/edit.rs` | Edit Mode: selection, picking, operators, overlay drawing |
+| `src/sculpt.rs` | Modes, Sculpt brushes, Texture Paint (image textures, UV atlas), Tool properties |
+| `src/anim.rs` | Dope Sheet and Graph Editor |
+| `src/rig.rs` | Armatures, bones, Edit/Pose Mode, automatic weights and skinning, Bone properties |
+| `src/physics.rs` | Physics playtest: shape-matching rigid and squishy bodies, collisions, grab and throw, explosions |
+| `src/physics_ui.rs` | Properties → Physics tab |
+| `src/fx.rs`, `src/sfx.rs` | Particle VFX, and sound effects synthesised at startup |
+| `src/mcp_physics.rs` | MCP `physics`, `add_part`, `simulate` and `play_sound` actions |
+| `src/clip.rs` | System clipboard (including iOS) |
+| `src/pathtrace.rs` | Nexus Path Tracer (BVH, progressive multi-threaded rendering) |
+| `src/files.rs` | `.nexus` save/open, OBJ export, file browser, preferences screen |
+| `src/mcp.rs` | Built-in MCP server and its tools |
+| `tools/nexusworks-mcp/` | Optional stdio ⇄ HTTP bridge for stdio-only MCP clients |
+| `src/gfx.rs` | Themes, text, rounded shapes and vector icons |
+| `assets/` | Logo, UI font (DejaVu Sans, see its licence file) |
+| `android/`, `ios/` | Platform icons and the iOS `Info.plist` |

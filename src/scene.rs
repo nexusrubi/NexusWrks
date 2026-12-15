@@ -1,0 +1,507 @@
+//! Scene data: objects (with editable meshes and modifier stacks), keyframes.
+
+use crate::mesh::{self, MeshData, ModSlot};
+use macroquad::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::f32::consts::PI;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+/// A process-wide unique number (object ids and mesh revisions).
+pub fn next_id() -> u64 {
+    NEXT_ID.fetch_add(1, Ordering::Relaxed)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Plane,
+    Cube,
+    Circle,
+    UvSphere,
+    IcoSphere,
+    Cylinder,
+    Cone,
+    Torus,
+    Grid,
+    Capsule,
+    /// A custom mesh (made by editing tools or by an AI through MCP).
+    Mesh,
+    Empty,
+    Light,
+    Camera,
+    /// A skeleton of bones (see `rig.rs`).
+    Armature,
+}
+
+impl Kind {
+    pub const PRIMITIVES: [Kind; 10] = [
+        Kind::Plane,
+        Kind::Cube,
+        Kind::Circle,
+        Kind::UvSphere,
+        Kind::IcoSphere,
+        Kind::Cylinder,
+        Kind::Cone,
+        Kind::Torus,
+        Kind::Grid,
+        Kind::Capsule,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Plane => "Plane",
+            Kind::Cube => "Cube",
+            Kind::Circle => "Circle",
+            Kind::UvSphere => "Sphere",
+            Kind::IcoSphere => "Icosphere",
+            Kind::Cylinder => "Cylinder",
+            Kind::Cone => "Cone",
+            Kind::Torus => "Torus",
+            Kind::Grid => "Grid",
+            Kind::Capsule => "Capsule",
+            Kind::Mesh => "Mesh",
+            Kind::Empty => "Empty",
+            Kind::Light => "Light",
+            Kind::Camera => "Camera",
+            Kind::Armature => "Armature",
+        }
+    }
+
+    pub fn from_name(s: &str) -> Option<Kind> {
+        let s = s.to_ascii_lowercase().replace([' ', '-'], "_");
+        Some(match s.as_str() {
+            "plane" => Kind::Plane,
+            "cube" | "box" => Kind::Cube,
+            "circle" => Kind::Circle,
+            "sphere" | "uv_sphere" | "uvsphere" => Kind::UvSphere,
+            "icosphere" | "ico_sphere" => Kind::IcoSphere,
+            "cylinder" => Kind::Cylinder,
+            "cone" => Kind::Cone,
+            "torus" | "donut" => Kind::Torus,
+            "grid" => Kind::Grid,
+            "capsule" => Kind::Capsule,
+            "mesh" => Kind::Mesh,
+            "empty" => Kind::Empty,
+            "light" | "point_light" => Kind::Light,
+            "camera" => Kind::Camera,
+            "armature" | "skeleton" | "rig" | "bones" => Kind::Armature,
+            _ => return None,
+        })
+    }
+
+    pub fn is_mesh(self) -> bool {
+        !matches!(self, Kind::Empty | Kind::Light | Kind::Camera | Kind::Armature)
+    }
+
+    pub fn primitive(self) -> Option<MeshData> {
+        Some(match self {
+            Kind::Plane => mesh::plane(),
+            Kind::Cube => mesh::cube(),
+            Kind::Circle => mesh::circle(32),
+            Kind::UvSphere => mesh::uv_sphere(32, 16),
+            Kind::IcoSphere => mesh::ico_sphere(2),
+            Kind::Cylinder => mesh::cylinder(32, 1.0),
+            Kind::Cone => mesh::cylinder(32, 0.0),
+            Kind::Torus => mesh::torus(48, 12, 1.0, 0.25),
+            Kind::Grid => mesh::grid(10),
+            Kind::Capsule => mesh::capsule(),
+            Kind::Mesh => MeshData::default(),
+            _ => return None,
+        })
+    }
+}
+
+/// How the animation moves from a keyframe to the next one.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Interp {
+    #[default]
+    Bezier,
+    Linear,
+    Constant,
+    EaseIn,
+    EaseOut,
+    Back,
+    Bounce,
+    Elastic,
+}
+
+impl Interp {
+    pub const ALL: [Interp; 8] = [Interp::Bezier, Interp::Linear, Interp::Constant, Interp::EaseIn, Interp::EaseOut, Interp::Back, Interp::Bounce, Interp::Elastic];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Interp::Bezier => "Bezier",
+            Interp::Linear => "Linear",
+            Interp::Constant => "Constant",
+            Interp::EaseIn => "Ease In",
+            Interp::EaseOut => "Ease Out",
+            Interp::Back => "Back",
+            Interp::Bounce => "Bounce",
+            Interp::Elastic => "Elastic",
+        }
+    }
+
+    pub fn from_name(n: &str) -> Option<Interp> {
+        let n = n.to_ascii_lowercase().replace(['_', '-', ' '], "");
+        Interp::ALL.into_iter().find(|i| i.label().to_ascii_lowercase().replace(' ', "") == n).or(match n.as_str() {
+            "smooth" | "ease" | "easeinout" => Some(Interp::Bezier),
+            "step" | "hold" => Some(Interp::Constant),
+            _ => None,
+        })
+    }
+
+    /// Maps 0..1 time to 0..1 progress.
+    pub fn apply(self, t: f32) -> f32 {
+        let t = t.clamp(0.0, 1.0);
+        match self {
+            Interp::Bezier => t * t * (3.0 - 2.0 * t),
+            Interp::Linear => t,
+            Interp::Constant => 0.0,
+            Interp::EaseIn => t * t * t,
+            Interp::EaseOut => 1.0 - (1.0 - t).powi(3),
+            Interp::Back => {
+                let c = 1.70158;
+                1.0 + (c + 1.0) * (t - 1.0).powi(3) + c * (t - 1.0).powi(2)
+            }
+            Interp::Bounce => {
+                let (n, d) = (7.5625, 2.75);
+                if t < 1.0 / d {
+                    n * t * t
+                } else if t < 2.0 / d {
+                    let t = t - 1.5 / d;
+                    n * t * t + 0.75
+                } else if t < 2.5 / d {
+                    let t = t - 2.25 / d;
+                    n * t * t + 0.9375
+                } else {
+                    let t = t - 2.625 / d;
+                    n * t * t + 0.984375
+                }
+            }
+            Interp::Elastic => {
+                if t <= 0.0 || t >= 1.0 {
+                    t
+                } else {
+                    2f32.powf(-10.0 * t) * ((t * 10.0 - 0.75) * std::f32::consts::TAU / 3.0).sin() + 1.0
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Key {
+    pub frame: i32,
+    pub pos: Vec3,
+    pub rot: Vec3,
+    pub scale: Vec3,
+    /// Interpolation towards the next keyframe.
+    #[serde(default)]
+    pub interp: Interp,
+    /// Armatures: the pose of every bone at this key.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pose: Vec<crate::rig::BonePose>,
+}
+
+impl Key {
+    /// Channel 0-8: location XYZ, rotation XYZ, scale XYZ.
+    pub fn channel(&self, c: usize) -> f32 {
+        match c / 3 {
+            0 => self.pos[c % 3],
+            1 => self.rot[c % 3],
+            _ => self.scale[c % 3],
+        }
+    }
+    pub fn set_channel(&mut self, c: usize, v: f32) {
+        match c / 3 {
+            0 => self.pos[c % 3] = v,
+            1 => self.rot[c % 3] = v,
+            _ => self.scale[c % 3] = v,
+        }
+    }
+}
+
+/// An image painted onto a mesh (Texture Paint). UVs come from an automatic per-face atlas.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PaintTexture {
+    pub size: u32,
+    /// One UV per face corner, faces in order (0..1, origin top-left).
+    pub uv: Vec<[f32; 2]>,
+    /// Topology the UVs were made for (see `crate::paint::topo_sig`).
+    pub sig: u64,
+    /// RGBA8 pixels, shared between undo steps until painted on.
+    #[serde(with = "png_serde")]
+    pub pixels: std::sync::Arc<Vec<u8>>,
+}
+
+mod png_serde {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::sync::Arc;
+    // Stored as base64 PNG of a square RGBA image; the size is inferred on load.
+    pub fn serialize<S: Serializer>(px: &Arc<Vec<u8>>, s: S) -> Result<S::Ok, S::Error> {
+        let n = ((px.len() / 4) as f64).sqrt() as u32;
+        let img = image::RgbaImage::from_raw(n, n, px.as_ref().clone()).ok_or_else(|| serde::ser::Error::custom("bad texture"))?;
+        let mut out = Vec::new();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageOutputFormat::Png)
+            .map_err(serde::ser::Error::custom)?;
+        crate::mcp::base64(&out).serialize(s)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<Vec<u8>>, D::Error> {
+        let b64 = String::deserialize(d)?;
+        let bytes = crate::mcp::unbase64(&b64).ok_or_else(|| serde::de::Error::custom("bad base64"))?;
+        let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).map_err(serde::de::Error::custom)?;
+        Ok(Arc::new(img.to_rgba8().into_raw()))
+    }
+}
+
+pub mod color_serde {
+    use macroquad::prelude::Color;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    pub fn serialize<S: Serializer>(c: &Color, s: S) -> Result<S::Ok, S::Error> {
+        [c.r, c.g, c.b, c.a].serialize(s)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Color, D::Error> {
+        let a = <[f32; 4]>::deserialize(d)?;
+        Ok(Color::new(a[0], a[1], a[2], a[3]))
+    }
+}
+
+fn new_uid() -> u64 {
+    next_id()
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Object {
+    pub name: String,
+    pub kind: Kind,
+    pub pos: Vec3,
+    /// Euler XYZ in degrees (Blender convention).
+    pub rot: Vec3,
+    pub scale: Vec3,
+    #[serde(with = "color_serde")]
+    pub color: Color,
+    pub metallic: f32,
+    pub roughness: f32,
+    /// Emission strength (glows in the path tracer).
+    #[serde(default)]
+    pub emission: f32,
+    /// Light power in watts.
+    pub energy: f32,
+    /// Light radius (soft shadows in the path tracer).
+    #[serde(default = "default_radius")]
+    pub radius: f32,
+    /// Camera focal length in mm.
+    pub lens: f32,
+    pub visible: bool,
+    #[serde(skip)]
+    pub selected: bool,
+    pub keys: Vec<Key>,
+    /// Editable mesh (mesh objects only).
+    #[serde(default)]
+    pub mesh: Option<MeshData>,
+    #[serde(default)]
+    pub modifiers: Vec<ModSlot>,
+    #[serde(default)]
+    pub smooth: bool,
+    /// Painted texture (Texture Paint mode).
+    #[serde(default)]
+    pub texture: Option<PaintTexture>,
+    /// Changes whenever `texture` pixels change (GPU texture cache).
+    #[serde(skip, default = "new_uid")]
+    pub tex_rev: u64,
+    /// Bones (armature objects only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub armature: Option<crate::rig::Armature>,
+    /// Mesh deformed by an armature (parented with automatic weights).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skin: Option<crate::rig::Skin>,
+    /// Physics settings (Properties → Physics); `None` = a plain solid object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub physics: Option<crate::physics::Physics>,
+    /// Transform set by a running physics playtest (overrides pos/rot/scale).
+    #[serde(skip)]
+    pub sim: Option<Mat4>,
+    /// Unique id (stable across undo; renewed on duplicate/load).
+    #[serde(skip, default = "new_uid")]
+    pub uid: u64,
+    /// Changes whenever mesh or modifiers change (for the evaluated-mesh cache).
+    #[serde(skip, default = "new_uid")]
+    pub rev: u64,
+}
+
+fn default_radius() -> f32 {
+    0.1
+}
+
+impl Object {
+    pub fn new(name: String, kind: Kind) -> Self {
+        Object {
+            name,
+            kind,
+            pos: Vec3::ZERO,
+            rot: Vec3::ZERO,
+            scale: Vec3::ONE,
+            color: Color::from_rgba(204, 204, 204, 255),
+            metallic: 0.0,
+            roughness: 0.5,
+            emission: 0.0,
+            energy: 1000.0,
+            radius: 0.1,
+            lens: 50.0,
+            visible: true,
+            selected: false,
+            keys: Vec::new(),
+            mesh: kind.primitive(),
+            modifiers: Vec::new(),
+            smooth: matches!(kind, Kind::UvSphere | Kind::IcoSphere | Kind::Torus | Kind::Capsule),
+            texture: None,
+            armature: (kind == Kind::Armature).then(crate::rig::Armature::single),
+            skin: None,
+            physics: None,
+            sim: None,
+            tex_rev: next_id(),
+            uid: next_id(),
+            rev: next_id(),
+        }
+    }
+
+    /// Call after changing `mesh`, `modifiers` or `smooth`.
+    pub fn touch(&mut self) {
+        self.rev = next_id();
+    }
+
+    pub fn rotation(&self) -> Quat {
+        let r = self.rot * (PI / 180.0);
+        // Extrinsic XYZ == R = Rz * Ry * Rx
+        Quat::from_euler(EulerRot::ZYX, r.z, r.y, r.x)
+    }
+
+    pub fn matrix(&self) -> Mat4 {
+        if let Some(m) = self.sim {
+            return m;
+        }
+        Mat4::from_scale_rotation_translation(self.scale, self.rotation(), self.pos)
+    }
+
+    pub fn insert_key(&mut self, frame: i32) {
+        let pose = self.armature.as_ref().map(|a| a.pose.clone()).unwrap_or_default();
+        let mut k = Key { frame, pos: self.pos, rot: self.rot, scale: self.scale, interp: Interp::Bezier, pose };
+        match self.keys.binary_search_by_key(&frame, |k| k.frame) {
+            Ok(i) => {
+                k.interp = self.keys[i].interp;
+                self.keys[i] = k
+            }
+            Err(i) => self.keys.insert(i, k),
+        }
+    }
+
+    pub fn has_key_at(&self, frame: i32) -> bool {
+        self.keys.iter().any(|k| k.frame == frame)
+    }
+
+    /// Applies the animation at `frame` (smooth "bezier-like" easing between keys).
+    /// Animated (location, rotation, scale) at `frame`, if the object has keyframes.
+    pub fn sample(&self, frame: f32) -> Option<(Vec3, Vec3, Vec3)> {
+        let first = self.keys.first()?;
+        let last = self.keys.last().unwrap();
+        Some(if frame <= first.frame as f32 {
+            (first.pos, first.rot, first.scale)
+        } else if frame >= last.frame as f32 {
+            (last.pos, last.rot, last.scale)
+        } else {
+            let i = self.keys.iter().position(|k| k.frame as f32 > frame).unwrap();
+            let (a, b) = (&self.keys[i - 1], &self.keys[i]);
+            let t = a.interp.apply((frame - a.frame as f32) / (b.frame - a.frame) as f32);
+            (a.pos.lerp(b.pos, t), a.rot.lerp(b.rot, t), a.scale.lerp(b.scale, t))
+        })
+    }
+
+    pub fn evaluate(&mut self, frame: f32) {
+        if let Some((p, r, s)) = self.sample(frame) {
+            self.pos = p;
+            self.rot = r;
+            self.scale = s;
+        }
+        if let Some(pose) = self.sample_pose(frame) {
+            let a = self.armature.as_mut().unwrap();
+            if a.pose != pose {
+                a.pose = pose;
+                self.rev = next_id();
+            }
+        }
+    }
+
+    /// Armatures: the bone pose at `frame`, if keys hold poses.
+    pub fn sample_pose(&self, frame: f32) -> Option<Vec<crate::rig::BonePose>> {
+        let n = self.armature.as_ref()?.bones.len();
+        let keys: Vec<&Key> = self.keys.iter().filter(|k| k.pose.len() == n).collect();
+        let first = *keys.first()?;
+        let last = *keys.last().unwrap();
+        if frame <= first.frame as f32 {
+            return Some(first.pose.clone());
+        }
+        if frame >= last.frame as f32 {
+            return Some(last.pose.clone());
+        }
+        let i = keys.iter().position(|k| k.frame as f32 > frame)?;
+        let (a, b) = (keys[i - 1], keys[i]);
+        let t = a.interp.apply((frame - a.frame as f32) / (b.frame - a.frame) as f32);
+        Some(a.pose.iter().zip(&b.pose).map(|(x, y)| x.lerp(y, t)).collect())
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Scene {
+    pub objects: Vec<Object>,
+    pub active: Option<usize>,
+}
+
+impl Scene {
+    /// Blender-style startup scene: camera, cube, light.
+    pub fn default_scene() -> Self {
+        let mut cam = Object::new("Camera".into(), Kind::Camera);
+        cam.pos = vec3(7.36, -6.93, 4.96);
+        cam.rot = vec3(63.6, 0.0, 46.7);
+        let mut cube = Object::new("Cube".into(), Kind::Cube);
+        cube.selected = true;
+        let mut light = Object::new("Light".into(), Kind::Light);
+        light.pos = vec3(4.08, 1.0, 5.9);
+        light.color = Color::from_rgba(255, 244, 214, 255);
+        Scene { objects: vec![cam, cube, light], active: Some(1) }
+    }
+
+    pub fn unique_name(&self, base: &str) -> String {
+        if !self.objects.iter().any(|o| o.name == base) {
+            return base.to_string();
+        }
+        for i in 1.. {
+            let n = format!("{}.{:03}", base, i);
+            if !self.objects.iter().any(|o| o.name == n) {
+                return n;
+            }
+        }
+        unreachable!()
+    }
+
+    pub fn find(&self, name: &str) -> Option<usize> {
+        self.objects.iter().position(|o| o.name == name)
+    }
+
+    pub fn deselect_all(&mut self) {
+        for o in &mut self.objects {
+            o.selected = false;
+        }
+    }
+
+    pub fn active_obj(&self) -> Option<&Object> {
+        self.active.and_then(|i| self.objects.get(i))
+    }
+
+    pub fn selected_count(&self) -> usize {
+        self.objects.iter().filter(|o| o.selected).count()
+    }
+}

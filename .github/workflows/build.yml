@@ -1,0 +1,64 @@
+name: Build APK & IPA
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Regenerate icons from assets/logo.png
+        run: pip install pillow && python3 scripts/gen_icons.py
+      - name: Build APK
+        run: ./scripts/build_android.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NexusWorks-android
+          path: dist/NexusWorks.apk
+
+  ios:
+    name: iOS IPA
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Regenerate icons from assets/logo.png
+        run: python3 -m pip install --break-system-packages pillow && python3 scripts/gen_icons.py
+      - name: Build IPA
+        run: ./scripts/build_ios.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NexusWorks-ios
+          path: dist/NexusWorks.ipa
+
+  release:
+    name: Publish downloads
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Update the "latest" release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-${{ github.ref_name }}
+          name: NexusWorks (latest ${{ github.ref_name }} build)
+          prerelease: true
+          make_latest: false
+          body: |
+            Automatic build of `${{ github.ref_name }}` at ${{ github.sha }}.
+
+            * **NexusWorks.apk** – Android 5.0+ (arm64, armv7, x86_64). Allow "install unknown apps" and open it.
+            * **NexusWorks.ipa** – iOS/iPadOS 13+, **unsigned**: sign/sideload it with your Apple ID (e.g. Sideloadly or AltStore).
+          files: |
+            dist/NexusWorks.apk
+            dist/NexusWorks.ipa
