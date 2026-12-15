@@ -255,6 +255,7 @@ const ACTIONS: &[&str] = &[
     "create", "set", "transform", "material", "delete", "duplicate", "select", "mesh", "get_mesh", "modifier", "edit", "keyframe", "keyframe_edit", "timeline", "world", "view", "render",
     "render_status", "save", "open", "list_files", "export_obj", "new_scene", "clear_scene", "demo", "undo", "redo", "rename", "look_at", "shade", "visibility",
     "mode", "sculpt", "sculpt_detail", "paint", "texture", "anim_editor", "theme",
+    "behavior", "script", "game", "add_game_part", "new_game", "team", "discord",
 ];
 
 const COMMAND_HELP: &str = "Run one command in NexusWorks (a Blender-like 3D editor; Z is up, units are metres, rotations are Euler XYZ degrees, colours are [r,g,b] 0-1 or \"#rrggbb\"). Objects are addressed by \"name\" (default: the active object). Actions:\n\
@@ -283,6 +284,14 @@ const COMMAND_HELP: &str = "Run one command in NexusWorks (a Blender-like 3D edi
 - simulate: op play|stop|pause|resume|step|status, seconds (step: run the playtest that long instantly, then pause so a screenshot shows the result), keep_playing. Returns every moving body (location, velocity, resting), recent impacts, removed (exploded/fallen) objects. stop puts everything back where it started. The user can also press F5 / the green Play button and drag parts to throw them.\n\
 - play_sound: sound (boing|thud|clink|pop|splat|squish|boom), volume.\n\
 - theme: theme (Blender Dark|Blender Light|Midnight|Nexus|Forest|High Contrast, or index 0-5). Without theme it lists them.\n\
+GAME MAKER:\n\
+- behavior: name, op (add|set|remove|list), type (spawn|checkpoint|coin|kill|goal|jump_pad|speed_pad|teleport|spin|bob|mover|enemy|emitter|touch_sound|ghost|label|script) plus its fields (points, power, boost, seconds, target, speed [x,y,z] deg/s, height, period, offset [x,y,z], range, effect, size, rate, sound, text, code), index.\n\
+- script: name, code (Rhai: fn start(), fn update(dt), fn touched(player), fn collected(player); this.pos/rot/scale/color/visible, find(name), spawn_part(what,pos), message(text), sound, vfx, explode, end_game) or template; check_only. No code = returns the scripts.\n\
+- add_game_part: part (spawn point|coin|kill brick|jump pad|speed pad|checkpoint|goal|moving platform|spinner|enemy|teleporter|campfire|torch|fountain|portal|sign), name, location, rotation, scale.\n\
+- game: op (play|stop|restart|step|status), seconds, move [right,forward] (-1..1), jump (bool), settings {title, camera (third|first|top|scene), walk_speed, jump_height, player_gravity, respawn_height, time_limit, score_to_win, start_message, win_message, show_names, max_players}. step plays the game headless and returns player positions, scores and the log.\n\
+- new_game: loads the 'Lava Obby' starter game.\n\
+- team: op (host|join|leave|chat|status), relay (host:port for internet play), code (invite), text, player_name. Team Create: everyone edits the same scene live.\n\
+- discord: text (default: the session invite), webhook (a channel webhook URL).\n\
 - timeline: frame, start, end, fps, play (bool).\n\
 - world: color, strength.\n\
 - view: preset (front|back|right|left|top|bottom|camera|perspective|orthographic|frame_all|frame_selected|align_camera), shading (wire|solid|material), workspace (layout|modeling|shading|animation), editor (timeline|dope_sheet|graph), theme, edit_mode (bool), name (for edit_mode).\n\
@@ -653,6 +662,9 @@ impl App {
         if let Some(sk) = &o.skin {
             m.insert("parent_armature".into(), json!(sk.armature));
         }
+        if !o.behaviors.is_empty() {
+            m.insert("behaviors".into(), json!(o.behaviors));
+        }
         if let Some(p) = &o.physics {
             m.insert("physics".into(), crate::mcp_physics::physics_json(p));
         }
@@ -811,7 +823,7 @@ impl App {
     pub fn mcp_cmd(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
         let action = str_arg(c, "action").ok_or("missing \"action\"")?.to_ascii_lowercase();
         // Commands that restructure objects leave Edit Mode.
-        if !matches!(action.as_str(), "view" | "render_status" | "list_files" | "get_mesh" | "timeline" | "world" | "select" | "mode" | "undo" | "redo" | "theme" | "anim_editor" | "render" | "save" | "export_obj" | "keyframe" | "insert_keyframe" | "keyframe_edit" | "sculpt" | "paint" | "texture" | "sculpt_detail" | "set" | "transform" | "material" | "rename" | "shade" | "visibility" | "light" | "camera" | "look_at" | "bone" | "bones" | "pose" | "parent" | "unparent" | "physics" | "simulate" | "play_sound") {
+        if !matches!(action.as_str(), "view" | "render_status" | "list_files" | "get_mesh" | "timeline" | "world" | "select" | "mode" | "undo" | "redo" | "theme" | "anim_editor" | "render" | "save" | "export_obj" | "keyframe" | "insert_keyframe" | "keyframe_edit" | "sculpt" | "paint" | "texture" | "sculpt_detail" | "set" | "transform" | "material" | "rename" | "shade" | "visibility" | "light" | "camera" | "look_at" | "bone" | "bones" | "pose" | "parent" | "unparent" | "physics" | "simulate" | "play_sound" | "behavior" | "script" | "game" | "team" | "discord") {
             if action != "edit" {
                 self.edit = None;
             }
@@ -825,6 +837,13 @@ impl App {
         }
         match action.as_str() {
             "physics" => return self.mcp_physics(c, undo),
+            "behavior" | "behaviour" => return self.mcp_behavior(c, undo),
+            "script" => return self.mcp_script(c, undo),
+            "game" | "play_game" => return self.mcp_game(c),
+            "add_game_part" | "game_part" => return self.mcp_add_game_part(c, undo),
+            "new_game" => return self.mcp_new_game(undo),
+            "team" | "multiplayer" => return self.mcp_team(c),
+            "discord" => return self.mcp_discord(c),
             "add_part" | "part" => return self.mcp_add_part(c, undo),
             "simulate" | "playtest" => return self.mcp_simulate(c),
             "play_sound" | "sound" => return self.mcp_play_sound(c),
@@ -1317,6 +1336,8 @@ impl App {
                 Ok(json!({"exported": p.display().to_string()}))
             }
             "new_scene" | "reset" => {
+                self.game_stop(true);
+                self.game_settings = crate::game::GameSettings::default();
                 self.phys_stop();
                 self.undo_point(undo);
                 self.scene = Scene::default_scene();

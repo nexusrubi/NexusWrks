@@ -7,7 +7,7 @@ use macroquad::prelude::*;
 
 impl App {
     /// A wrapping row of choice chips; returns the index tapped.
-    fn chips(&mut self, x: f32, y: &mut f32, w: f32, labels: &[&str], cur: usize) -> Option<usize> {
+    pub(crate) fn chips(&mut self, x: f32, y: &mut f32, w: f32, labels: &[&str], cur: usize) -> Option<usize> {
         let s = self.s();
         let rh = self.row_h();
         let cols = if w > 330.0 * s { 4 } else { 3 };
@@ -24,11 +24,11 @@ impl App {
         out
     }
 
-    fn caption(&mut self, x: f32, y: &mut f32, text: &str) {
+    pub(crate) fn caption(&mut self, x: f32, y: &mut f32, text: &str) {
         self.caption_icon(x, y, text, None);
     }
 
-    fn caption_icon(&mut self, x: f32, y: &mut f32, text: &str, ic: Option<(Icon, Color)>) {
+    pub(crate) fn caption_icon(&mut self, x: f32, y: &mut f32, text: &str, ic: Option<(Icon, Color)>) {
         let s = self.s();
         let mut tx = x + 2.0 * s;
         if let Some((ic, col)) = ic {
@@ -41,7 +41,7 @@ impl App {
 
     /// A labelled number field; returns the new value when changed.
     #[allow(clippy::too_many_arguments)]
-    fn num_row(&mut self, x: f32, y: &mut f32, w: f32, id: &str, label: &str, v: f32, step: f32, min: f32, max: f32, suffix: &str) -> Option<f32> {
+    pub(crate) fn num_row(&mut self, x: f32, y: &mut f32, w: f32, id: &str, label: &str, v: f32, step: f32, min: f32, max: f32, suffix: &str) -> Option<f32> {
         let s = self.s();
         let rh = self.row_h();
         let lw = self.label_w(w);
@@ -52,7 +52,7 @@ impl App {
         res
     }
 
-    fn vec_rows(&mut self, x: f32, y: &mut f32, w: f32, id: &str, label: &str, v: Vec3, step: f32, suffix: &str) -> Option<Vec3> {
+    pub(crate) fn vec_rows(&mut self, x: f32, y: &mut f32, w: f32, id: &str, label: &str, v: Vec3, step: f32, suffix: &str) -> Option<Vec3> {
         let s = self.s();
         let rh = self.row_h();
         let lw = self.label_w(w);

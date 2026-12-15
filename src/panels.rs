@@ -235,11 +235,13 @@ impl App {
                     Item("New", "Ctrl N", Action::New),
                     Item("Open...", "Ctrl O", Action::Open),
                     Item("Open Demo Scene", "", Action::Demo),
+                    Item("New Game (Lava Obby template)", "", Action::NewGame),
                     Sep,
                     Item("Save", "Ctrl S", Action::Save),
                     Item("Save As...", "Shift Ctrl S", Action::SaveAs),
                     Item("Export OBJ", "Ctrl E", Action::ExportObj),
                     Sep,
+                    Item("Team Create & Multiplayer...", "", Action::Team),
                     Item("Preferences (AI / MCP)", "", Action::Prefs),
                 ];
                 if !IS_MOBILE {
@@ -338,7 +340,11 @@ impl App {
                 Item("Fireball", "", Action::AddPart(Part::Fireball)),
                 Item("Platform (anchored)", "", Action::AddPart(Part::Platform)),
                 Item("Ramp (anchored)", "", Action::AddPart(Part::Ramp)),
-            ],
+                Header("Game"),
+            ]
+            .into_iter()
+            .chain(crate::game::GamePart::ALL.iter().map(|g| Item(g.label(), "", Action::AddGamePart(*g))))
+            .collect(),
             MenuId::Armature => vec![
                 Item("Extrude Bone", "E", Action::BoneExtrude),
                 Item("Add Bone", "Shift A", Action::BoneAdd),
@@ -445,7 +451,8 @@ impl App {
                 Item("Parent to Armature (Auto Weights)", "Ctrl P", Action::ParentArmature),
                 Item("Clear Parent", "Alt P", Action::ClearParent),
                 Sep,
-                Item("Play Physics Test", "F5", Action::PhysPlay),
+                Item("Play Game", "F5", Action::GamePlay),
+                Item("Play Physics Test", "F8", Action::PhysPlay),
                 Item("Enable Physics", "", Action::PhysEnable),
                 Item("Remove Physics", "", Action::PhysRemove),
                 Sep,
@@ -596,14 +603,28 @@ impl App {
         // Physics playtest (like a game engine's Play button).
         rx -= play_w + 8.0 * s;
         let pr = Rect::new(rx, r.y + 4.0 * s, play_w, bs - 2.0 * s);
-        let playing = self.phys.is_some();
+        let playing = self.phys.is_some() || self.game.is_some();
         round_rect(pr, pr.h / 2.0, if playing { hex(0xc0392b) } else { hex(0x2f9e55) });
         if self.hover(pr) {
             round_rect_outline(pr, pr.h / 2.0, 1.5, WHITE);
         }
         icon(if playing { Icon::Stop } else { Icon::Play }, pr.center(), pr.h * 0.55, WHITE);
         if self.click(pr) {
-            self.act(Action::PhysPlay);
+            if self.phys.is_some() {
+                self.act(Action::PhysPlay);
+            } else {
+                self.act(Action::GamePlay);
+            }
+        }
+        // Team Create / multiplayer.
+        rx -= bs + 6.0 * s;
+        let tr = Rect::new(rx, r.y + 3.0 * s, bs, bs);
+        let online = self.net.is_some();
+        if self.icon_button(tr, Icon::Collection, online, true) {
+            self.act(Action::Team);
+        }
+        if let Some(n) = &self.net {
+            draw_circle(tr.x + tr.w - 4.0 * s, tr.y + 5.0 * s, 4.0 * s, if n.ready { hex(0x6cc070) } else { hex(0xe0b050) });
         }
         // Workspace tabs (when there's room)
         x += 12.0 * s;
@@ -682,7 +703,7 @@ impl App {
             self.draw_edit_2d(&rv);
         }
         self.draw_rig_2d(&rv);
-        self.fx.draw(&rv);
+        self.draw_presence(&rv);
         // Origins of selected objects
         for (i, o) in self.scene.objects.iter().enumerate() {
             if o.selected && o.visible && !self.in_edit() && !self.in_rig() {
@@ -1219,6 +1240,7 @@ impl App {
         let content_h = (n as f32 + 2.0) * row + 8.0 * s;
         let sc = self.scroll_area(PanelId::Outliner, content, content_h);
         clip(Some(content));
+        self.clip_r = Some(content);
         let fs = self.fs();
         let mut y = content.y + 4.0 * s - sc;
         let x = content.x + 4.0 * s;
@@ -1264,6 +1286,7 @@ impl App {
             y += row;
         }
         clip(None);
+        self.clip_r = None;
         if let Some(i) = toggle_vis {
             let o = &mut self.scene.objects[i];
             o.visible = !o.visible;
@@ -1311,6 +1334,7 @@ impl App {
             self.prop_tab = PropTab::Object;
         }
         tabs.push((PropTab::Physics, Icon::Physics, hex(0x4fc3a1)));
+        tabs.push((PropTab::Game, Icon::Play, hex(0x6bcf63)));
         if self.in_brush_mode() {
             tabs.insert(0, (PropTab::Tool, if self.sculpt_obj.is_some() { Icon::Sculpt } else { Icon::Paint }, hex(0xd9a35f)));
         } else if self.prop_tab == PropTab::Tool {
@@ -1335,6 +1359,7 @@ impl App {
         let prev_total = *self.scroll.get(&(key + 100)).unwrap_or(&content.h);
         let sc = self.scroll_area(PanelId::Props, content, prev_total);
         clip(Some(content));
+        self.clip_r = Some(content);
         let x = content.x + 6.0 * s;
         let w = content.w - 14.0 * s;
         let mut y = content.y + 6.0 * s - sc;
@@ -1346,10 +1371,12 @@ impl App {
             PropTab::Tool => self.props_tool(x, &mut y, w),
             PropTab::Bone => self.props_bone(x, &mut y, w),
             PropTab::Physics => self.props_physics(x, &mut y, w),
+            PropTab::Game => self.props_game(x, &mut y, w),
             PropTab::World => self.props_world(x, &mut y, w),
             PropTab::Render => self.props_render(x, &mut y, w),
         }
         clip(None);
+        self.clip_r = None;
         self.scroll.insert(key + 100, y - y0 + 20.0 * s);
     }
 
@@ -2163,6 +2190,8 @@ impl App {
             Modal::TextInput => self.draw_text_input(),
             Modal::Open => self.draw_open(),
             Modal::Prefs => self.draw_prefs(),
+            Modal::Team => self.draw_team(),
+            Modal::Script => self.draw_script_editor(),
         }
     }
 

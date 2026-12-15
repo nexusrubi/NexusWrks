@@ -322,6 +322,9 @@ pub struct Object {
     /// Physics settings (Properties → Physics); `None` = a plain solid object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub physics: Option<crate::physics::Physics>,
+    /// Play-mode behaviours (Properties → Game): coins, spawn points, scripts...
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub behaviors: Vec<crate::game::Behavior>,
     /// Transform set by a running physics playtest (overrides pos/rot/scale).
     #[serde(skip)]
     pub sim: Option<Mat4>,
@@ -362,6 +365,7 @@ impl Object {
             armature: (kind == Kind::Armature).then(crate::rig::Armature::single),
             skin: None,
             physics: None,
+            behaviors: Vec::new(),
             sim: None,
             tex_rev: next_id(),
             uid: next_id(),

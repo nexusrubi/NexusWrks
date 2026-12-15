@@ -122,7 +122,7 @@ pub fn physics_json(p: &Physics) -> Value {
 }
 
 impl App {
-    fn mcp_targets(&self, c: &Value) -> Result<Vec<usize>, String> {
+    pub(crate) fn mcp_targets(&self, c: &Value) -> Result<Vec<usize>, String> {
         if let Some(a) = c.get("names").and_then(|n| n.as_array()) {
             return a
                 .iter()

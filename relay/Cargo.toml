@@ -1,0 +1,16 @@
+[package]
+name = "nexus-relay"
+version = "0.6.0"
+edition = "2021"
+description = "Room relay for NexusWorks Team Create and multiplayer over the internet"
+license = "MIT"
+
+[[bin]]
+name = "nexus-relay"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+
+# Built on its own, not as part of the app.
+[workspace]

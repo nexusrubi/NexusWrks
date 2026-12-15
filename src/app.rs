@@ -34,6 +34,7 @@ pub enum Shading {
 pub enum PropTab {
     Tool,
     Bone,
+    Game,
     Physics,
     Render,
     World,
@@ -103,6 +104,10 @@ pub enum Modal {
     TextInput,
     Open,
     Prefs,
+    /// Team Create / multiplayer / Discord.
+    Team,
+    /// Script editor (game scripts).
+    Script,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -172,6 +177,11 @@ pub enum Action {
     AddPart(crate::physics::Part),
     /// Start / stop the physics playtest (F5).
     PhysPlay,
+    /// Play the game (F5): player character, behaviours, scripts, physics.
+    GamePlay,
+    AddGamePart(crate::game::GamePart),
+    NewGame,
+    Team,
     PhysEnable,
     PhysRemove,
     BoneExtrude,
@@ -488,6 +498,24 @@ pub struct App {
     pub fx: crate::fx::Fx,
     pub sounds: Option<crate::sfx::SoundBank>,
     pub sounds_this_frame: u32,
+    // Game maker
+    pub game: Option<crate::game::GameRun>,
+    pub game_settings: crate::game::GameSettings,
+    pub pending_touch: Vec<(u64, u32)>,
+    pub script_edit: Option<crate::game_ui::ScriptEditor>,
+    /// Behaviour whose text the text box edits: (object uid, behaviour index).
+    pub beh_edit: Option<(u64, usize)>,
+    // Multiplayer / Discord
+    pub net: Option<crate::net::Net>,
+    pub player_name: String,
+    /// While a scrolled panel draws: only this part of it takes clicks.
+    pub clip_r: Option<Rect>,
+    pub relay_addr: String,
+    pub join_code: String,
+    pub discord_webhook: String,
+    pub discord_announce: bool,
+    pub discord_tx: std::sync::mpsc::Sender<String>,
+    pub discord_rx: std::sync::mpsc::Receiver<String>,
     pub fonts: Fonts,
     pub logo: Texture2D,
     pub logo_small: Texture2D,
@@ -539,6 +567,7 @@ impl App {
         logo.set_filter(FilterMode::Linear);
         let logo_small = Texture2D::from_file_with_format(include_bytes!("../assets/logo_128.png"), Some(ImageFormat::Png));
         logo_small.set_filter(FilterMode::Linear);
+        let (dtx, drx) = std::sync::mpsc::channel();
         let mut app = App {
             scene: Scene::default_scene(),
             view: OrbitView::default_view(),
@@ -604,6 +633,20 @@ impl App {
             fx: Default::default(),
             sounds: None,
             sounds_this_frame: 0,
+            game: None,
+            game_settings: Default::default(),
+            pending_touch: Vec::new(),
+            script_edit: None,
+            beh_edit: None,
+            net: None,
+            player_name: String::new(),
+            clip_r: None,
+            relay_addr: String::new(),
+            join_code: String::new(),
+            discord_webhook: String::new(),
+            discord_announce: false,
+            discord_tx: dtx,
+            discord_rx: drx,
             paint_obj: None,
             stroke: None,
             brushes: Brushes::default(),
@@ -629,6 +672,11 @@ impl App {
 
     pub fn frame(&mut self) {
         self.mcp_poll();
+        self.net_poll();
+        self.discord_poll();
+        if self.game.is_some() {
+            return self.frame_game();
+        }
         if let Some(j) = &mut self.pt_job {
             j.poll();
         }
@@ -642,7 +690,11 @@ impl App {
         self.sounds_this_frame = 0;
         if self.phys.is_some() {
             self.phys_frame(get_frame_time());
+        } else {
+            self.fx_update(get_frame_time());
         }
+        // Emitters (campfires, fountains...) also run in the editor and playtests.
+        self.game_emitters();
 
         clear_background(Theme::gap());
         self.next_overlay_rects.clear();
@@ -666,6 +718,43 @@ impl App {
 
         if self.ptr.released || !self.ptr.down {
             self.finish_drag();
+            self.field_press = None;
+        }
+    }
+
+    /// Play mode: the game fills the screen.
+    fn frame_game(&mut self) {
+        self.read_input();
+        self.lay = self.compute_layout();
+        self.sounds_this_frame = 0;
+        if self.modal == Modal::None {
+            self.game_hud_input();
+            if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::F5) {
+                let client = self.game.as_ref().map_or(false, |g| g.client);
+                self.game_stop(!client);
+            }
+            if is_key_pressed(KeyCode::Enter) && self.net.is_some() {
+                self.begin_text(crate::files::TextPurpose::Chat, String::new());
+            }
+        } else if self.modal != Modal::TextInput && is_key_pressed(KeyCode::Escape) {
+            self.close_modal();
+        }
+        if self.game.is_some() {
+            self.game_frame(get_frame_time());
+        }
+        clear_background(BLACK);
+        self.next_overlay_rects.clear();
+        self.layer = 0;
+        if self.game.is_some() {
+            self.draw_game();
+        }
+        self.layer = 2;
+        self.draw_modal();
+        self.prev_modal = self.modal;
+        self.overlay_rects = std::mem::take(&mut self.next_overlay_rects);
+        self.mcp_capture();
+        if self.ptr.released || !self.ptr.down {
+            self.drag = Drag::None;
             self.field_press = None;
         }
     }
@@ -779,8 +868,13 @@ impl App {
         0
     }
 
+    fn in_clip(&self, p: Vec2) -> bool {
+        self.clip_r.map_or(true, |c| hit(c, p))
+    }
+
     pub fn hover(&self, r: Rect) -> bool {
-        !self.ptr.touch && hit(r, self.ptr.pos) && self.input_layer(self.ptr.pos) == self.layer && matches!(self.drag, Drag::None | Drag::Pending { .. })
+        self.in_clip(self.ptr.pos)
+            && !self.ptr.touch && hit(r, self.ptr.pos) && self.input_layer(self.ptr.pos) == self.layer && matches!(self.drag, Drag::None | Drag::Pending { .. })
     }
 
     pub fn click(&self, r: Rect) -> bool {
@@ -789,11 +883,12 @@ impl App {
             && !self.ptr.moved
             && hit(r, self.ptr.press_pos)
             && hit(r, self.ptr.pos)
+            && self.in_clip(self.ptr.press_pos)
             && self.input_layer(self.ptr.press_pos) == self.layer
     }
 
     pub fn press_in(&self, r: Rect) -> bool {
-        self.ptr.pressed && !self.ptr.cancel && hit(r, self.ptr.pos) && self.input_layer(self.ptr.pos) == self.layer
+        self.ptr.pressed && !self.ptr.cancel && hit(r, self.ptr.pos) && self.in_clip(self.ptr.pos) && self.input_layer(self.ptr.pos) == self.layer
     }
 
     pub fn overlay(&mut self, r: Rect) {
@@ -1006,6 +1101,10 @@ impl App {
             }
             Action::Prefs => self.modal = Modal::Prefs,
             Action::New => {
+                if self.game.is_some() {
+                    self.game_stop(true);
+                }
+                self.game_settings = crate::game::GameSettings::default();
                 self.push_undo();
                 self.scene = Scene::default_scene();
                 self.view = OrbitView::default_view();
@@ -1014,6 +1113,9 @@ impl App {
                 self.toast("New file");
             }
             Action::Demo => {
+                if self.game.is_some() {
+                    self.game_stop(true);
+                }
                 self.push_undo();
                 self.load_demo();
                 self.toast("Demo scene loaded - press Play");
@@ -1200,6 +1302,27 @@ impl App {
                 self.toast(format!("Added {} - press F5 (or the green Play button) to playtest", part.label()));
             }
             Action::PhysPlay => self.phys_toggle(),
+            Action::GamePlay => self.game_toggle(),
+            Action::Team => self.modal = Modal::Team,
+            Action::NewGame => {
+                self.push_undo();
+                self.load_game_template();
+                self.toast("Obby game template - press Play (F5)");
+            }
+            Action::AddGamePart(part) => {
+                self.push_undo();
+                let name = self.scene.unique_name(part.label());
+                let t = self.view.target;
+                let n = self.scene.objects.iter().filter(|o| !o.behaviors.is_empty()).count() as f32;
+                let at = vec3(t.x + (n * 1.3).sin() * 1.5, t.y + (n * 1.9).cos() * 1.5, 0.6);
+                let mut o = part.make(name, at);
+                self.scene.deselect_all();
+                o.selected = true;
+                self.scene.objects.push(o);
+                self.scene.active = Some(self.scene.objects.len() - 1);
+                self.prop_tab = PropTab::Game;
+                self.toast(format!("Added {} - press Play (F5) to try it", part.label()));
+            }
             Action::PhysEnable => {
                 let sel: Vec<usize> = (0..self.scene.objects.len()).filter(|&i| self.scene.objects[i].selected && self.scene.objects[i].kind.is_mesh()).collect();
                 if sel.is_empty() {
@@ -1488,8 +1611,12 @@ impl App {
                 return rv;
             }
         }
+        if let Some(rv) = self.game_render_view(vp) {
+            return rv;
+        }
         let v = &self.view;
-        let eye = v.eye();
+        let shake = self.fx.shake_offset();
+        let eye = v.eye() + shake;
         let up = if v.pitch.abs() > 89.0 {
             let y = v.yaw.to_radians();
             vec3(-y.cos(), -y.sin(), 0.0) * v.pitch.signum()
@@ -1498,9 +1625,9 @@ impl App {
         };
         if v.ortho {
             let h = v.dist * 2.0 * (FOVY / 2.0).tan();
-            RenderView::new(vp, eye, v.target, up, h, true)
+            RenderView::new(vp, eye, v.target + shake, up, h, true)
         } else {
-            RenderView::new(vp, eye, v.target, up, FOVY, false)
+            RenderView::new(vp, eye, v.target + shake, up, FOVY, false)
         }
     }
 
@@ -1542,7 +1669,7 @@ impl App {
     fn keyboard(&mut self) {
         if self.modal != Modal::None {
             // The name prompt handles its own keys.
-            if self.modal != Modal::TextInput && (is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::Enter)) {
+            if !matches!(self.modal, Modal::TextInput | Modal::Script) && (is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::Enter)) {
                 self.close_modal();
             }
             return;
@@ -1555,6 +1682,9 @@ impl App {
             }
         }
         if is_key_pressed(KeyCode::F5) {
+            self.act(Action::GamePlay);
+        }
+        if is_key_pressed(KeyCode::F8) {
             self.act(Action::PhysPlay);
         }
         let ctrl = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl) || is_key_down(KeyCode::LeftSuper);
@@ -2432,7 +2562,11 @@ impl App {
     }
 
     fn shade_obj(&self, o: &Object, base: Color, n: Vec3, p: Vec3, rv: &RenderView, mode: Shading) -> Color {
-        let c = self.shade_color(base, n, p, rv, mode, o.metallic, o.roughness);
+        let mut c = self.shade_color(base, n, p, rv, mode, o.metallic, o.roughness);
+        if !self.fx.lights.is_empty() && mode != Shading::Wire {
+            let l = self.fx.light_at(p, n);
+            c = Color::new((c.r + base.r * l.x).min(1.0), (c.g + base.g * l.y).min(1.0), (c.b + base.b * l.z).min(1.0), c.a);
+        }
         if o.emission > 0.0 && mode == Shading::Material {
             let e = (o.emission * 0.6).min(1.0);
             Color::new((c.r + base.r * e).min(1.0), (c.g + base.g * e).min(1.0), (c.b + base.b * e).min(1.0), 1.0)
@@ -2606,6 +2740,10 @@ impl App {
             }
         }
         batch.flush();
+        if self.game.is_some() {
+            self.draw_players(&mut batch, rv);
+        }
+        self.fx.draw3d(rv);
         if !front_rigs.is_empty() {
             // "In Front": bones show through meshes (each draws its own front faces only).
             let gl = unsafe { get_internal_gl() };

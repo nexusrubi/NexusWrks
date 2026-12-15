@@ -33,6 +33,8 @@ pub struct SaveFile {
     pub res_pct: f32,
     #[serde(default)]
     pub physics: crate::physics::PhysWorld,
+    #[serde(default)]
+    pub game: crate::game::GameSettings,
 }
 
 fn d_samples() -> u32 {
@@ -51,6 +53,13 @@ pub enum TextPurpose {
     Rename,
     RenameBone,
     ExportObj,
+    PlayerName,
+    JoinCode,
+    Relay,
+    Webhook,
+    Chat,
+    GameTitle,
+    BehaviorText,
 }
 
 fn writable(d: &Path) -> bool {
@@ -179,6 +188,16 @@ struct Prefs {
     theme: usize,
     #[serde(default)]
     ui_zoom: Option<f32>,
+    #[serde(default)]
+    player_name: String,
+    #[serde(default)]
+    relay: String,
+    #[serde(default)]
+    discord_webhook: String,
+    #[serde(default)]
+    discord_announce: bool,
+    #[serde(default)]
+    last_join: String,
 }
 
 impl App {
@@ -189,10 +208,23 @@ impl App {
         if let Some(z) = p.ui_zoom {
             self.ui_zoom = z.clamp(0.6, 2.0);
         }
+        self.player_name = p.player_name;
+        self.relay_addr = p.relay;
+        self.discord_webhook = p.discord_webhook;
+        self.discord_announce = p.discord_announce;
+        self.join_code = p.last_join;
     }
 
     pub fn save_prefs(&self) {
-        let p = Prefs { theme: crate::gfx::theme_index(), ui_zoom: Some(self.ui_zoom) };
+        let p = Prefs {
+            theme: crate::gfx::theme_index(),
+            ui_zoom: Some(self.ui_zoom),
+            player_name: self.player_name.clone(),
+            relay: self.relay_addr.clone(),
+            discord_webhook: self.discord_webhook.clone(),
+            discord_announce: self.discord_announce,
+            last_join: self.join_code.clone(),
+        };
         if let Ok(t) = serde_json::to_string(&p) {
             let _ = std::fs::write(docs_dir().join(".prefs.json"), t);
         }
@@ -215,6 +247,7 @@ impl App {
             pt_bounces: self.pt_bounces,
             res_pct: self.res_pct,
             physics: self.phys_world,
+            game: self.game_settings.clone(),
         }
     }
 
@@ -232,11 +265,15 @@ impl App {
         let path = docs_dir().join(format!("{name}.{EXT}"));
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let f: SaveFile = serde_json::from_str(&text).map_err(|e| format!("Not a NexusWorks file: {e}"))?;
+        if self.game.is_some() {
+            self.game_stop(true);
+        }
         self.phys_stop();
         self.push_undo();
         self.exit_modes();
         self.scene = f.scene;
         self.phys_world = f.physics;
+        self.game_settings = f.game;
         for o in &mut self.scene.objects {
             o.uid = next_id();
             o.tex_rev = next_id();
@@ -352,19 +389,77 @@ impl App {
                 Ok(p) => self.toast(format!("Exported {}", p.file_name().and_then(|s| s.to_str()).unwrap_or(""))),
                 Err(e) => self.toast(format!("Export failed: {e}")),
             },
+            TextPurpose::PlayerName => {
+                self.player_name = t.trim().chars().take(24).collect();
+                self.save_prefs();
+                self.modal = Modal::Team;
+            }
+            TextPurpose::JoinCode => {
+                self.join_code = t.trim().to_string();
+                self.save_prefs();
+                if !self.join_code.is_empty() {
+                    let c = self.join_code.clone();
+                    self.net_join(&c);
+                }
+                self.modal = Modal::Team;
+            }
+            TextPurpose::Relay => {
+                self.relay_addr = t.trim().to_string();
+                self.save_prefs();
+                self.modal = Modal::Team;
+            }
+            TextPurpose::Webhook => {
+                self.discord_webhook = t.trim().to_string();
+                self.save_prefs();
+                self.modal = Modal::Team;
+            }
+            TextPurpose::Chat => {
+                self.net_chat(&t);
+                if self.game.is_none() {
+                    self.modal = Modal::Team;
+                }
+            }
+            TextPurpose::GameTitle => {
+                if !t.trim().is_empty() {
+                    self.game_settings.title = t.trim().to_string();
+                }
+            }
+            TextPurpose::BehaviorText => self.set_behavior_text(&t),
         }
     }
 
     // ------------------------------------------------------------------ screens
 
+    fn paste_into_text(&mut self, max: usize) {
+        if let Some(t) = crate::clip::paste() {
+            let t: String = t.chars().filter(|c| !c.is_control()).collect();
+            for c in t.chars() {
+                if self.text_input.chars().count() >= max {
+                    break;
+                }
+                self.text_input.push(c);
+            }
+        }
+    }
+
     pub fn draw_text_input(&mut self) {
         let s = self.s();
         let fs = self.fs();
         // Typing
+        let max = match self.text_purpose {
+            TextPurpose::Webhook => 400,
+            TextPurpose::Chat | TextPurpose::BehaviorText => 300,
+            TextPurpose::JoinCode | TextPurpose::Relay => 120,
+            _ => 64,
+        };
+        let ctrl = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl) || is_key_down(KeyCode::LeftSuper);
         while let Some(c) = get_char_pressed() {
-            if !c.is_control() && self.text_input.chars().count() < 64 {
+            if !c.is_control() && !ctrl && self.text_input.chars().count() < max {
                 self.text_input.push(c);
             }
+        }
+        if ctrl && is_key_pressed(KeyCode::V) {
+            self.paste_into_text(max);
         }
         if is_key_pressed(KeyCode::Backspace) {
             self.text_input.pop();
@@ -377,6 +472,13 @@ impl App {
             TextPurpose::Rename => "Rename Object",
             TextPurpose::RenameBone => "Rename Bone",
             TextPurpose::ExportObj => "Export OBJ",
+            TextPurpose::PlayerName => "Your Name",
+            TextPurpose::JoinCode => "Join a Session - invite code",
+            TextPurpose::Relay => "Relay Server (for internet play)",
+            TextPurpose::Webhook => "Discord Webhook URL",
+            TextPurpose::Chat => "Chat",
+            TextPurpose::GameTitle => "Game Title",
+            TextPurpose::BehaviorText => "Text",
         };
         let w = (360.0 * s).min(screen_width() - 20.0 * s);
         // On phones the keyboard covers the bottom half: keep the box high.
@@ -393,9 +495,21 @@ impl App {
         if self.click(fr) && self.mobile {
             macroquad::miniquad::window::show_keyboard(true);
         }
-        if matches!(self.text_purpose, TextPurpose::SaveAs | TextPurpose::ExportObj) {
-            let hint = format!("in {}", docs_dir().display());
+        let hint = match self.text_purpose {
+            TextPurpose::SaveAs | TextPurpose::ExportObj => format!("in {}", docs_dir().display()),
+            TextPurpose::JoinCode => "e.g. 192.168.1.20 (same Wi-Fi) or ROOM@relay.example.com".into(),
+            TextPurpose::Relay => "host[:port] of a nexus-relay server; empty = same Wi-Fi only".into(),
+            TextPurpose::Webhook => "Discord: Server Settings > Integrations > Webhooks > Copy URL".into(),
+            _ => String::new(),
+        };
+        if !hint.is_empty() {
             self.fonts.draw_fit(&hint, r.x + 14.0 * s, r.y + 88.0 * s, fs * 0.85, r.w - 28.0 * s, Theme::text_dim());
+        }
+        if matches!(self.text_purpose, TextPurpose::JoinCode | TextPurpose::Relay | TextPurpose::Webhook | TextPurpose::Chat | TextPurpose::BehaviorText) {
+            let pr = Rect::new(r.x + r.w - 84.0 * s, r.y + 8.0 * s, 70.0 * s, 24.0 * s);
+            if self.button(pr, "Paste", false) {
+                self.paste_into_text(max);
+            }
         }
         let bw = (r.w - 28.0 * s - 8.0 * s) / 2.0;
         let by = r.y + r.h - 44.0 * s;
@@ -404,6 +518,9 @@ impl App {
             TextPurpose::SaveAs => "Save",
             TextPurpose::Rename | TextPurpose::RenameBone => "Rename",
             TextPurpose::ExportObj => "Export",
+            TextPurpose::JoinCode => "Join",
+            TextPurpose::Chat => "Send",
+            _ => "OK",
         };
         let ok = self.button(Rect::new(r.x + 22.0 * s + bw, by, bw, 32.0 * s), ok_label, true);
         if ok || ok_key {

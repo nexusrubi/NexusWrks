@@ -33,12 +33,24 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
   * **Pose Mode** (`Ctrl Tab`, or `Tab` back from Edit Mode): rotate, move and scale bones with the gizmo. Children follow their parents. Clear the pose (`Alt R`, `Alt G`, `Alt S`). The Bone tab has the pose fields, Clear Pose and Insert Keyframe.
   * **Skinning:** select meshes, then the armature, and use **Parent to Armature** (`Ctrl P`). Automatic weights bind each vertex to the nearest bones (up to 4), and the meshes deform live as you pose, in the viewport and in renders. **Clear Parent** (`Alt P`) unbinds.
   * **Pose animation:** keyframes on an armature store the whole pose and interpolate between keys with the usual interpolation types.
-* **Physics playtest** (`F5`, or the green ▶ button in the top bar):
+* **Game maker** (like Unity or Roblox Studio). Press **Play** (`F5` or the green ▶ button) to play your scene as a game:
+  * A blocky player character that you control with WASD/arrows, Space to jump and Shift to run, plus mouse drag to look. On phones there's a touch joystick, a jump button and drag-to-look. Cameras: third person, first person, top down or the scene camera.
+  * **Behaviours** (Properties → Game, the green ▶ tab): Spawn Point, Checkpoint, Coin, Kill Brick, Goal, Jump Pad, Speed Pad, Teleporter, Spin, Float, Moving Platform, Enemy (chases players), Particle Emitter, Touch Sound, No Collision, Label and **Script**.
+  * **Add → Game**: ready-made parts (coin, kill brick, jump pad, moving platform, spinner, enemy, teleporter, campfire, torch, fountain, magic portal, sign...).
+  * **Scripts** in [Rhai](https://rhai.rs), a small Rust-like language, with a code editor (templates, API help, syntax colours, error checking). Events are `start()`, `update(dt)`, `touched(player)` and `collected(player)`. Scripts can move, rotate, hide, recolour and destroy objects, `spawn_part(...)`, show messages, play sounds and effects, and end the game.
+  * **Game Settings**: title, camera, walk speed, jump height, gravity, respawn height, time limit, score to win and max players. HUD with score, timer, leaderboard, banners and a win screen.
+  * **File → New Game (Lava Obby template)**: a ready-to-play obstacle course to start from.
+* **Team Create and multiplayer** (Team button in the top bar, or File → Team Create):
+  * **Host** a session and others **Join** with the invite code. Everyone edits the same scene live, sees each other's selections in their own colour, and can chat.
+  * Press Play and everyone plays the game together. The host runs the game and the others join as players.
+  * **Same Wi-Fi:** the invite code is the host's local address. **Over the internet:** run the small relay server (`relay/`, see [below](#internet-play-relay-server)); the invite code looks like `ROOM@your-relay.example.com`.
+  * **Discord:** paste a channel webhook URL (Discord: Server Settings → Integrations → Webhooks). Then **Post invite to Discord** posts the join code to the channel, and winners and new sessions can be announced automatically. **Copy invite for Discord** copies a message you can paste into any chat.
+* **Physics playtest** (`F8`, Object → Play Physics Test or the Physics tab):
   * **Add → Physics:** Part, Bouncy Ball, Jelly Cube, Squishy Ball, Metal Crate, Bomb, Fireball, and anchored Platform and Ramp pieces. Any mesh can get physics in **Properties → Physics** (the green ball tab).
   * **Anchored or unanchored:** unanchored parts fall, tumble, roll and stack. Anchored parts, and meshes without physics, stay put and act as solid ground. There's also a floor at Z = 0.
   * **Rigid or squishy:** squishy bodies squash when they land, jiggle and spring back up. Squishiness, bounciness, friction, mass and gravity can be set per part. Start velocity and spin let you launch things.
   * **Drag parts while playing to grab and throw them** (mouse or finger).
-  * **VFX:** impact bursts (Dust, Sparks, Confetti, Stars, Splash, Explosion) and trails (Fire, Smoke, Sparkles, Bubbles, Rainbow).
+  * **VFX:** GPU billboard particles with soft textured sprites, colour ramps, additive glow, flickering flames, rising smoke, sparks that bounce, shockwave rings, camera shake, scorch marks and dynamic lights that light up nearby objects. Impact bursts: Dust, Sparks, Confetti, Stars, Splash, Explosion, Magic, Electric, Hearts and Smoke Poof. Trails: Fire, Smoke, Sparkles, Bubbles, Rainbow, Magic, Electric and Snow. Emitters for games and scenes: Campfire, Torch, Smoke, Steam, Fountain, Sparkles, Magic Portal, Fireflies, Snow and Rain.
   * **SFX:** impact sounds (Boing, Thud, Clink, Pop, Splat, Squish, Boom), synthesised in the app; louder hits play louder. Tap a sound in the panel to hear it.
   * **Explode on impact:** blows the part up and knocks nearby parts away.
   * Stop (`F5`, `Esc` or the red button) puts everything back where it started. World settings: gravity, floor, speed, effects on/off and volume.
@@ -51,7 +63,7 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
   * Drag the gizmo handles, or drag a selected object, to move it.
   * In portrait mode, the Outliner and Properties move to a tabbed bottom panel.
   * Window → Larger/Smaller Interface changes the size of the interface.
-* **Desktop shortcuts** (Blender-style): `Tab`, `Ctrl Tab`, `Ctrl P`/`Alt P`, `F5`, `G R S W`, `E`, `Shift A`, `Shift D`, `X`, `A`/`Alt A`, `H`/`Alt H`, `I`, `T`, `F2`, `Space`, numpad views, `Home`, `F12`, `Ctrl Z`, `Ctrl S`, `Ctrl O`, `[` `]`. Help → Shortcuts & Gestures lists them all.
+* **Desktop shortcuts** (Blender-style): `Tab`, `Ctrl Tab`, `Ctrl P`/`Alt P`, `F5` (play game), `F8` (physics test), `G R S W`, `E`, `Shift A`, `Shift D`, `X`, `A`/`Alt A`, `H`/`Alt H`, `I`, `T`, `F2`, `Space`, numpad views, `Home`, `F12`, `Ctrl Z`, `Ctrl S`, `Ctrl O`, `[` `]`. Help → Shortcuts & Gestures lists them all.
 
 ## AI control (MCP)
 
@@ -76,7 +88,7 @@ cargo build --release --manifest-path tools/nexusworks-mcp/Cargo.toml
 | Tool | What it does |
 | --- | --- |
 | `scene_inspect` | Lists every object (transform, material, armature bones and pose, skin bindings, light/camera settings, mesh size, modifiers, keyframes and their interpolation, texture), plus the mode, theme, brushes, animation editor, timeline, world, render settings and current file. Can also return a mesh's vertices and faces. |
-| `scene_command` | One action: `create`, `set`, `look_at`, `delete`, `duplicate`, `select`, `mesh` (build any mesh from vertices and faces), `get_mesh`, `modifier`, `edit` (extrude, subdivide, merge, fill, flip, delete, plus move/rotate/scale of the selection), `mode` (object/edit/sculpt/paint/pose), `bone` (list, add, extrude, set, remove bones), `pose` (rotate, move or scale bones, reset, and keyframe the pose), `parent` (bind meshes to an armature with automatic weights, or clear it), `add_part` (ready-made physics parts), `physics` (anchored, rigid/squishy, bounciness, friction, VFX, SFX, explode, world gravity), `simulate` (play, stop, or run the physics for N seconds and report where everything landed), `play_sound`, `sculpt` (any brush along a stroke of 3D points), `sculpt_detail`, `paint` (brush strokes or fill in any colour), `texture` (create, clear, remove, save PNG), `keyframe` (with interpolation), `keyframe_edit` (list, delete, move, set values, change interpolation), `anim_editor` (timeline/dope sheet/graph), `theme`, `timeline`, `world`, `view`, `render`, `render_status`, `save`, `open`, `list_files`, `export_obj`, `new_scene`, `clear_scene`, `demo`, `undo`, `redo`. |
+| `scene_command` | One action: `create`, `set`, `look_at`, `delete`, `duplicate`, `select`, `mesh` (build any mesh from vertices and faces), `get_mesh`, `modifier`, `edit` (extrude, subdivide, merge, fill, flip, delete, plus move/rotate/scale of the selection), `mode` (object/edit/sculpt/paint/pose), `bone` (list, add, extrude, set, remove bones), `pose` (rotate, move or scale bones, reset, and keyframe the pose), `parent` (bind meshes to an armature with automatic weights, or clear it), `add_part` (ready-made physics parts), `physics` (anchored, rigid/squishy, bounciness, friction, VFX, SFX, explode, world gravity), `simulate` (play, stop, or run the physics for N seconds and report where everything landed), `play_sound`, `behavior` (add, set, remove or list game behaviours), `script` (write, check or read Rhai scripts, or use a template), `add_game_part`, `game` (game settings; play, stop, or play the game for N seconds with a move/jump input and report positions, scores and the log), `new_game`, `team` (host, join, leave, chat, status), `discord` (post to a webhook), `sculpt` (any brush along a stroke of 3D points), `sculpt_detail`, `paint` (brush strokes or fill in any colour), `texture` (create, clear, remove, save PNG), `keyframe` (with interpolation), `keyframe_edit` (list, delete, move, set values, change interpolation), `anim_editor` (timeline/dope sheet/graph), `theme`, `timeline`, `world`, `view`, `render`, `render_status`, `save`, `open`, `list_files`, `export_obj`, `new_scene`, `clear_scene`, `demo`, `undo`, `redo`. |
 | `scene_batch` | Several commands as **one undo step**. If any command fails, the whole batch is rolled back. |
 | `scene_screenshot` | PNG of the app window. With `render_image: true` it returns the latest path-traced render. |
 
@@ -134,9 +146,31 @@ Physics testing from an AI: build a scene, run it for a few seconds, read back t
 
 `simulate` returns each body's location, velocity and whether it is resting, plus recent impacts and anything that exploded. `{"action": "simulate", "op": "stop"}` resets the scene.
 
+An agent can also make and test a whole game:
+
+```json
+{"action": "new_game"}
+{"action": "add_game_part", "part": "coin", "location": [4, 0, 2]}
+{"action": "behavior", "name": "Cube", "type": "mover", "offset": [0, 4, 0], "period": 3}
+{"action": "script", "name": "Cube", "template": "Spinner"}
+{"action": "game", "op": "step", "seconds": 2, "move": [0, 1], "jump": true}
+{"action": "team", "op": "host"}
+```
+
 **Controlling a phone from your computer:** in Preferences, turn on *Allow other devices on Wi-Fi*. The server then listens on the phone's Wi-Fi address and requires the token shown on screen, either as `?token=…` in the URL or as an `Authorization: Bearer …` header. The Preferences screen shows the full endpoint to copy. Without that option the server only accepts connections from the device itself. Requests from web pages (any `Origin` other than localhost) are always refused.
 
 Environment variables: `NEXUS_MCP_PORT` changes the port, `NEXUS_MCP=0` turns the server off at startup, `NEXUS_MCP=lan` starts it in Wi-Fi mode, and `NEXUS_DOCS` changes the documents folder.
+
+## Internet play (relay server)
+
+On the same Wi-Fi nothing extra is needed. To play over the internet, run the relay on any server with a public address (a small VPS is fine) and open TCP port 9881:
+
+```sh
+cd relay
+cargo run --release            # or: docker build -t nexus-relay . && docker run -p 9881:9881 nexus-relay
+```
+
+Then in NexusWorks: **Team → Relay** = `your-server:9881`, **Host via Relay (Internet)**, and send the invite code (`ROOM@your-server:9881`) to your friends, for example with **Post invite to Discord**. The relay only forwards data between the players of a room; the scene lives on the host's device. Port-forwarding TCP 9880 on the host's router also works without a relay.
 
 ## Downloads (APK & IPA)
 
@@ -190,6 +224,11 @@ On Linux, sound needs the ALSA headers (`sudo apt install libasound2-dev`). The 
 | `src/physics.rs` | Physics playtest: shape-matching rigid and squishy bodies, collisions, grab and throw, explosions |
 | `src/physics_ui.rs` | Properties → Physics tab |
 | `src/fx.rs`, `src/sfx.rs` | Particle VFX, and sound effects synthesised at startup |
+| `src/game.rs`, `src/game_ui.rs` | Game maker: Play mode, player controller, behaviours, HUD, Game tab, script editor, obby template |
+| `src/script.rs` | Rhai scripting API and templates |
+| `src/net.rs`, `src/team_ui.rs` | Team Create and multiplayer (LAN and relay), chat, Discord webhooks, Team window |
+| `src/mcp_game.rs` | MCP `behavior`, `script`, `game`, `add_game_part`, `new_game`, `team` and `discord` actions |
+| `relay/` | `nexus-relay`, the room relay server for internet play (with a Dockerfile) |
 | `src/mcp_physics.rs` | MCP `physics`, `add_part`, `simulate` and `play_sound` actions |
 | `src/clip.rs` | System clipboard (including iOS) |
 | `src/pathtrace.rs` | Nexus Path Tracer (BVH, progressive multi-threaded rendering) |

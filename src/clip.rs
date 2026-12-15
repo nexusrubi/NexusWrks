@@ -8,6 +8,14 @@ pub fn copy(text: &str) {
     macroquad::miniquad::window::clipboard_set(text);
 }
 
+/// The clipboard's text, if any.
+pub fn paste() -> Option<String> {
+    #[cfg(target_os = "ios")]
+    return ios::paste();
+    #[cfg(not(target_os = "ios"))]
+    return macroquad::miniquad::window::clipboard_get().filter(|s| !s.is_empty());
+}
+
 #[cfg(target_os = "ios")]
 mod ios {
     use std::ffi::{c_char, c_void, CString};
@@ -41,6 +49,30 @@ mod ios {
             if !s.is_null() && !pb.is_null() {
                 send_id(pb, sel_registerName(c"setString:".as_ptr()), s);
             }
+        }
+    }
+
+    pub fn paste() -> Option<String> {
+        unsafe {
+            let send0: extern "C" fn(Id, Sel) -> Id = std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+            let send_cstr: extern "C" fn(Id, Sel) -> *const c_char = std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+            let pb_class = objc_getClass(c"UIPasteboard".as_ptr());
+            if pb_class.is_null() {
+                return None;
+            }
+            let pb = send0(pb_class, sel_registerName(c"generalPasteboard".as_ptr()));
+            if pb.is_null() {
+                return None;
+            }
+            let s = send0(pb, sel_registerName(c"string".as_ptr()));
+            if s.is_null() {
+                return None;
+            }
+            let p = send_cstr(s, sel_registerName(c"UTF8String".as_ptr()));
+            if p.is_null() {
+                return None;
+            }
+            Some(std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned())
         }
     }
 }

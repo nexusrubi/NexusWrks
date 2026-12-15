@@ -37,10 +37,12 @@ macro_rules! named_enum {
     };
 }
 
+pub(crate) use named_enum;
+
 named_enum!(BodyType { Rigid => "Rigid", Squishy => "Squishy" });
 named_enum!(Collision { Auto => "Auto", Block => "Box", Ball => "Sphere" });
-named_enum!(ImpactFx { None => "None", Dust => "Dust", Sparks => "Sparks", Confetti => "Confetti", Stars => "Stars", Splash => "Splash", Explosion => "Explosion" });
-named_enum!(TrailFx { None => "None", Fire => "Fire", Smoke => "Smoke", Sparkles => "Sparkles", Bubbles => "Bubbles", Rainbow => "Rainbow" });
+named_enum!(ImpactFx { None => "None", Dust => "Dust", Sparks => "Sparks", Confetti => "Confetti", Stars => "Stars", Splash => "Splash", Explosion => "Explosion", Magic => "Magic", Electric => "Electric", Hearts => "Hearts", Poof => "Smoke Poof" });
+named_enum!(TrailFx { None => "None", Fire => "Fire", Smoke => "Smoke", Sparkles => "Sparkles", Bubbles => "Bubbles", Rainbow => "Rainbow", Magic => "Magic", Electric => "Electric", Snow => "Snow" });
 named_enum!(Part { Part => "Part", Ball => "Ball", JellyCube => "Jelly Cube", SquishyBall => "Squishy Ball", MetalCrate => "Metal Crate", Bomb => "Bomb", Fireball => "Fireball", Platform => "Platform", Ramp => "Ramp" });
 named_enum!(Sound { None => "None", Boing => "Boing", Thud => "Thud", Clink => "Clink", Pop => "Pop", Splat => "Splat", Squish => "Squish", Boom => "Boom" });
 
@@ -134,7 +136,7 @@ impl Default for PhysWorld {
 // ------------------------------------------------------------------ shapes
 
 #[derive(Clone, Copy, Debug)]
-enum Shape {
+pub(crate) enum Shape {
     Sphere(f32),
     Box(Vec3),
 }
@@ -182,10 +184,10 @@ impl Shape {
 
 /// A shape placed in the world.
 #[derive(Clone, Copy, Debug)]
-struct Collider {
-    center: Vec3,
-    axes: Mat3,
-    shape: Shape,
+pub(crate) struct Collider {
+    pub(crate) center: Vec3,
+    pub(crate) axes: Mat3,
+    pub(crate) shape: Shape,
 }
 
 impl Collider {
@@ -214,13 +216,87 @@ impl Collider {
         }
     }
 
-    fn bound(&self) -> f32 {
+    pub(crate) fn bound(&self) -> f32 {
         self.shape.bound()
+    }
+
+    /// If a sphere at `c` with radius `r` overlaps, the outward normal and depth to push it out.
+    pub(crate) fn sphere_push(&self, c: Vec3, r: f32) -> Option<(Vec3, f32)> {
+        let d = c - self.center;
+        if d.length() > self.bound() + r {
+            return None;
+        }
+        match self.shape {
+            Shape::Sphere(rad) => {
+                let l = d.length();
+                if l >= rad + r {
+                    return None;
+                }
+                let n = if l > 1e-6 { d / l } else { Vec3::Z };
+                Some((n, rad + r - l))
+            }
+            Shape::Box(h) => {
+                let loc = self.axes.transpose() * d;
+                let q = loc.clamp(-h, h);
+                let diff = loc - q;
+                let dl = diff.length();
+                if dl > 1e-6 {
+                    if dl >= r {
+                        return None;
+                    }
+                    return Some((self.axes * (diff / dl), r - dl));
+                }
+                // Centre inside the box: leave through the nearest face.
+                let pen = h - loc.abs();
+                let i = if pen.x <= pen.y && pen.x <= pen.z { 0 } else if pen.y <= pen.z { 1 } else { 2 };
+                let sign = if loc[i] >= 0.0 { 1.0 } else { -1.0 };
+                Some((self.axes.col(i) * sign, pen[i] + r))
+            }
+        }
+    }
+
+    /// Distance along a ray to the shape's surface (for camera and spawn placement).
+    pub(crate) fn ray(&self, ro: Vec3, rd: Vec3, max: f32) -> Option<f32> {
+        match self.shape {
+            Shape::Sphere(r) => {
+                let oc = ro - self.center;
+                let b = oc.dot(rd);
+                let c = oc.length_squared() - r * r;
+                let disc = b * b - c;
+                if disc < 0.0 {
+                    return None;
+                }
+                let t = -b - disc.sqrt();
+                (t >= 0.0 && t <= max).then_some(t)
+            }
+            Shape::Box(h) => {
+                let inv = self.axes.transpose();
+                let o = inv * (ro - self.center);
+                let d = inv * rd;
+                let (mut t0, mut t1) = (0.0f32, max);
+                for i in 0..3 {
+                    if d[i].abs() < 1e-8 {
+                        if o[i].abs() > h[i] {
+                            return None;
+                        }
+                        continue;
+                    }
+                    let (a, b) = ((-h[i] - o[i]) / d[i], (h[i] - o[i]) / d[i]);
+                    let (a, b) = if a < b { (a, b) } else { (b, a) };
+                    t0 = t0.max(a);
+                    t1 = t1.min(b);
+                    if t0 > t1 {
+                        return None;
+                    }
+                }
+                Some(t0)
+            }
+        }
     }
 }
 
 /// The collision shape of an object as it stands now: (world centre, rotation, shape).
-fn object_shape(o: &Object, collision: Collision) -> Option<Collider> {
+pub(crate) fn object_shape(o: &Object, collision: Collision) -> Option<Collider> {
     let m = o.mesh.as_ref()?;
     if m.verts.is_empty() {
         return None;
@@ -277,7 +353,7 @@ pub struct Body {
     pub uid: u64,
     x: Vec<Vec3>,
     xp: Vec<Vec3>,
-    v: Vec<Vec3>,
+    pub(crate) v: Vec<Vec3>,
     v_pre: Vec<Vec3>,
     q: Vec<Vec3>,
     contact: Vec<Option<Contact>>,
@@ -326,7 +402,7 @@ impl Body {
         })
     }
 
-    fn mass(&self) -> f32 {
+    pub(crate) fn mass(&self) -> f32 {
         self.p.mass.max(0.01)
     }
 
@@ -338,7 +414,7 @@ impl Body {
         self.v.iter().copied().sum::<Vec3>() / self.v.len() as f32
     }
 
-    fn collider(&self) -> Collider {
+    pub(crate) fn collider(&self) -> Collider {
         let r = Mat3::from_quat(self.rot);
         Collider { center: self.centroid(), axes: r * self.axes0, shape: self.shape }
     }
@@ -677,7 +753,8 @@ impl App {
         }
     }
 
-    pub fn phys_start(&mut self) {
+    /// Starts the simulation without a message (used by Play mode too).
+    pub fn phys_start_quiet(&mut self) {
         if self.phys.is_some() {
             return;
         }
@@ -688,6 +765,13 @@ impl App {
         let snapshot = self.scene.objects.iter().map(|o| (o.uid, o.pos, o.rot, o.scale, o.visible)).collect();
         self.phys = Some(PhysSim { bodies: Vec::new(), snapshot, acc: 0.0, time: 0.0, paused: false, grab: None, pending: Vec::new(), log: Vec::new(), removed: Vec::new() });
         self.fx.clear();
+    }
+
+    pub fn phys_start(&mut self) {
+        if self.phys.is_some() {
+            return;
+        }
+        self.phys_start_quiet();
         let dynamic = self.scene.objects.iter().filter(|o| o.physics.as_ref().map_or(false, |p| !p.anchored)).count();
         let msg = match (dynamic, self.mobile) {
             (0, true) => "Nothing unanchored - Add > Physics".to_string(),
@@ -700,6 +784,15 @@ impl App {
 
     /// Stops the playtest and puts every object back where it started.
     pub fn phys_stop(&mut self) {
+        if self.phys.is_none() {
+            return;
+        }
+        self.phys_stop_quiet();
+        self.toast(if self.mobile { "Stopped - everything is back" } else { "Playtest stopped - everything is back where it started" });
+    }
+
+    /// Stops the simulation and restores every object, without a message.
+    pub fn phys_stop_quiet(&mut self) {
         let Some(sim) = self.phys.take() else { return };
         for o in &mut self.scene.objects {
             o.sim = None;
@@ -711,7 +804,6 @@ impl App {
             }
         }
         self.fx.clear();
-        self.toast(if self.mobile { "Stopped - everything is back" } else { "Playtest stopped - everything is back where it started" });
     }
 
     /// The scene as it was before the playtest (for saving while playing).
@@ -768,6 +860,7 @@ impl App {
             .filter(|o| o.visible && o.kind.is_mesh() && o.mesh.is_some())
             .filter(|o| !sim.map_or(false, |s| s.bodies.iter().any(|b| b.uid == o.uid)))
             .filter(|o| o.physics.as_ref().map_or(true, |p| p.anchored))
+            .filter(|o| !crate::game::passable(o))
             .filter_map(|o| {
                 let collision = o.physics.as_ref().map_or(Collision::Auto, |p| p.collision);
                 let col = object_shape(o, collision)?;

@@ -1,0 +1,221 @@
+//! The Team Create / Multiplayer / Discord window.
+
+use crate::app::{App, Modal};
+use crate::files::TextPurpose;
+use crate::gfx::*;
+use crate::net::Role;
+use macroquad::prelude::*;
+
+impl App {
+    pub fn draw_team(&mut self) {
+        let s = self.s();
+        let fs = self.fs();
+        let w = (500.0 * s).min(screen_width() - 12.0 * s);
+        let h = (640.0 * s).min(screen_height() - 12.0 * s);
+        let r = self.modal_box(w, h);
+        round_rect(r, 8.0 * s, Theme::menu());
+        round_rect_outline(r, 8.0 * s, 1.0, Theme::outline());
+        icon(Icon::Collection, vec2(r.x + 22.0 * s, r.y + 22.0 * s), 18.0 * s, hex(0x4fc3a1));
+        self.fonts.draw("Team Create & Multiplayer", r.x + 40.0 * s, r.y + 22.0 * s, fs * 1.05, Theme::text());
+        let close = Rect::new(r.x + r.w - 40.0 * s, r.y + 6.0 * s, 32.0 * s, 32.0 * s);
+        if self.button(close, "X", false) {
+            self.modal = Modal::None;
+            return;
+        }
+        let x = r.x + 14.0 * s;
+        let tw = r.w - 28.0 * s;
+        let rh = if self.mobile || self.ptr.touch { 32.0 } else { 28.0 } * s;
+        let gap = 6.0 * s;
+        let mut y = r.y + 46.0 * s;
+        clip(Some(Rect::new(r.x, r.y + 40.0 * s, r.w, r.h - 42.0 * s)));
+
+        // Name.
+        let lw = 92.0 * s;
+        self.fonts.draw("Your name", x, y + rh / 2.0, fs, Theme::text_dim());
+        let name = self.player_name_or_default();
+        if self.button(Rect::new(x + lw, y, tw - lw, rh), &name, false) {
+            self.begin_text(TextPurpose::PlayerName, self.player_name.clone());
+            return;
+        }
+        y += rh + gap * 2.0;
+
+        let connected = self.net.is_some();
+        if !connected {
+            self.caption_line(x, &mut y, "Host - others join your scene");
+            let half = (tw - gap) / 2.0;
+            if self.button(Rect::new(x, y, half, rh), "Host on Wi-Fi (LAN)", true) {
+                match self.net_host(None) {
+                    Ok(code) => self.toast(format!("Hosting - invite code {code}")),
+                    Err(e) => self.toast(e),
+                }
+            }
+            let relay = self.relay_addr.trim().to_string();
+            if self.button(Rect::new(x + half + gap, y, half, rh), "Host via Relay (Internet)", false) {
+                if relay.is_empty() {
+                    self.toast("Set a relay server address first (below)");
+                } else {
+                    match self.net_host(Some(relay.clone())) {
+                        Ok(code) => self.toast(format!("Hosting - invite code {code}")),
+                        Err(e) => self.toast(e),
+                    }
+                }
+            }
+            y += rh + gap;
+            self.fonts.draw("Relay", x, y + rh / 2.0, fs, Theme::text_dim());
+            let shown = if relay.is_empty() { "(none - tap to set host:port)".to_string() } else { relay };
+            if self.button(Rect::new(x + lw, y, tw - lw, rh), &shown, false) {
+                self.begin_text(TextPurpose::Relay, self.relay_addr.clone());
+                return;
+            }
+            y += rh + gap * 2.0;
+            self.caption_line(x, &mut y, "Join - enter the invite code you were sent");
+            let jc = self.join_code.clone();
+            let shown = if jc.is_empty() { "Enter code...".to_string() } else { jc.clone() };
+            let jw = 90.0 * s;
+            if self.button(Rect::new(x, y, tw - jw - gap, rh), &shown, false) {
+                self.begin_text(TextPurpose::JoinCode, jc.clone());
+                return;
+            }
+            if self.button(Rect::new(x + tw - jw, y, jw, rh), "Join", true) {
+                if jc.is_empty() {
+                    self.begin_text(TextPurpose::JoinCode, String::new());
+                    return;
+                }
+                self.net_join(&jc);
+            }
+            y += rh + gap;
+            self.fonts.draw_fit("Same Wi-Fi: use the host's code. Internet: both use the same relay.", x, y + 8.0 * s, fs * 0.85, tw, Theme::text_dim());
+            y += 22.0 * s;
+        } else {
+            let (role, status, invite, my_col, ready, host_game, n_peers) = {
+                let n = self.net.as_ref().unwrap();
+                (n.role, n.status.clone(), n.invite.clone(), n.my_color(), n.ready, n.host_game, n.peers.len())
+            };
+            draw_circle(x + 6.0 * s, y + rh / 2.0, 5.0 * s, if ready { hex(0x6cc070) } else { hex(0xe0b050) });
+            self.fonts.draw_fit(&status, x + 18.0 * s, y + rh / 2.0, fs, tw - 110.0 * s, Theme::text());
+            if self.button(Rect::new(x + tw - 90.0 * s, y, 90.0 * s, rh), "Leave", false) {
+                self.net_leave();
+                return;
+            }
+            y += rh + gap;
+            if !invite.is_empty() {
+                self.fonts.draw("Invite code", x, y + rh / 2.0, fs, Theme::text_dim());
+                let cw = 70.0 * s;
+                let ir = Rect::new(x + lw, y, tw - lw - cw - gap, rh);
+                round_rect(ir, 4.0 * s, Theme::field());
+                self.fonts.draw_fit(&invite, ir.x + 8.0 * s, ir.center().y, fs * 1.05, ir.w - 16.0 * s, WHITE);
+                if self.button(Rect::new(x + tw - cw, y, cw, rh), "Copy", false) {
+                    crate::clip::copy(&invite);
+                    self.toast("Invite code copied");
+                }
+                y += rh + gap;
+            }
+            // People.
+            self.caption_line(x, &mut y, &format!("In this session ({})", n_peers + 1));
+            let me = self.player_name_or_default();
+            let mut people: Vec<(String, Color, bool)> = vec![(format!("{me} (you)"), my_col, role == Role::Host)];
+            if let Some(n) = &self.net {
+                for p in &n.peers {
+                    people.push((p.name.clone(), crate::net::peer_color(p.id), p.id == 0 || (role == Role::Client && p.id == 1)));
+                }
+            }
+            for (name, col, host) in people {
+                draw_circle(x + 8.0 * s, y + 10.0 * s, 6.0 * s, col);
+                self.fonts.draw(&format!("{name}{}", if host { "  ★ host" } else { "" }), x + 22.0 * s, y + 10.0 * s, fs, Theme::text());
+                y += 22.0 * s;
+            }
+            y += gap;
+            // Game.
+            if self.game.is_none() {
+                let label = if role == Role::Host {
+                    "Play Game with everyone"
+                } else if host_game {
+                    "Join the running game"
+                } else {
+                    "Play (host starts the game)"
+                };
+                let enabled = role == Role::Host || host_game;
+                if self.button(Rect::new(x, y, tw, rh), label, enabled) && enabled {
+                    self.modal = Modal::None;
+                    if role == Role::Host {
+                        self.game_start(false);
+                    } else {
+                        self.game_start(true);
+                    }
+                    return;
+                }
+                y += rh + gap;
+            }
+            // Chat.
+            self.caption_line(x, &mut y, "Chat");
+            let chat: Vec<(String, String, Color)> = self.net.as_ref().map(|n| n.chat.iter().rev().take(6).rev().map(|c| (c.from.clone(), c.text.clone(), c.color)).collect()).unwrap_or_default();
+            let cr = Rect::new(x, y, tw, 6.0 * 20.0 * s + 8.0 * s);
+            round_rect(cr, 4.0 * s, Theme::field());
+            let mut cy = y + 14.0 * s;
+            for (from, text, col) in chat {
+                let fw = if from.is_empty() { 0.0 } else { self.fonts.width(&format!("{from}: "), fs * 0.9) };
+                if !from.is_empty() {
+                    self.fonts.draw(&format!("{from}: "), x + 8.0 * s, cy, fs * 0.9, col);
+                }
+                self.fonts.draw_fit(&text, x + 8.0 * s + fw, cy, fs * 0.9, tw - 16.0 * s - fw, if from.is_empty() { Theme::text_dim() } else { Theme::text() });
+                cy += 20.0 * s;
+            }
+            y += cr.h + gap;
+            if self.button(Rect::new(x, y, tw, rh), "Say something...", false) {
+                self.begin_text(TextPurpose::Chat, String::new());
+                return;
+            }
+            y += rh + gap * 2.0;
+        }
+
+        // Discord.
+        self.caption_line(x, &mut y, "Discord");
+        self.fonts.draw("Webhook", x, y + rh / 2.0, fs, Theme::text_dim());
+        let hook = self.discord_webhook.clone();
+        let shown = if hook.is_empty() {
+            "(tap to paste a channel webhook URL)".to_string()
+        } else {
+            let tail: String = hook.chars().rev().take(6).collect::<Vec<_>>().into_iter().rev().collect();
+            format!("discord.com/api/webhooks/…{tail}")
+        };
+        if self.button(Rect::new(x + lw, y, tw - lw, rh), &shown, false) {
+            self.begin_text(TextPurpose::Webhook, hook.clone());
+            return;
+        }
+        y += rh + gap;
+        let half = (tw - gap) / 2.0;
+        let have_invite = self.net.as_ref().map_or(false, |n| !n.invite.is_empty());
+        if self.button(Rect::new(x, y, half, rh), "Post invite to Discord", have_invite) {
+            if have_invite {
+                let t = self.discord_invite_text();
+                self.discord_post(t);
+            } else {
+                self.toast("Host a session first, then post the invite");
+            }
+        }
+        if self.button(Rect::new(x + half + gap, y, half, rh), "Copy invite for Discord", false) {
+            if have_invite {
+                let t = self.discord_invite_text();
+                crate::clip::copy(&t);
+                self.toast("Copied - paste it in any Discord chat");
+            } else {
+                self.toast("Host a session first");
+            }
+        }
+        y += rh + gap;
+        let ann = self.discord_announce;
+        if self.checkbox(Rect::new(x, y, tw, rh), "Announce winners and new sessions on Discord", ann) {
+            self.discord_announce = !ann;
+            self.save_prefs();
+        }
+        y += rh + gap;
+        self.fonts.draw_fit("Discord: Server Settings → Integrations → Webhooks → New Webhook → Copy URL", x, y + 8.0 * s, fs * 0.82, tw, Theme::text_dim());
+        clip(None);
+    }
+
+    fn caption_line(&mut self, x: f32, y: &mut f32, text: &str) {
+        let s = self.s();
+        self.fonts.draw(text, x, *y + 9.0 * s, self.fs() * 0.9, Theme::active());
+        *y += 22.0 * s;
+    }
+}
