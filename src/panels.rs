@@ -242,7 +242,7 @@ impl App {
                     Item("Export OBJ", "Ctrl E", Action::ExportObj),
                     Sep,
                     Item("Team Create & Multiplayer...", "", Action::Team),
-                    Item("Preferences (AI / MCP)", "", Action::Prefs),
+                    Item("Preferences...", "", Action::Prefs),
                 ];
                 if !IS_MOBILE {
                     v.push(Sep);
@@ -475,12 +475,13 @@ impl App {
     pub fn draw_menu(&mut self) {
         let Some((id, anchor)) = self.menu else {
             self.menu_rect = None;
+            self.scroll.remove(&(PanelId::Menu as u8));
             return;
         };
         let s = self.s();
         let fs = self.fs();
         let items = self.menu_items(id);
-        let row = if self.ptr.touch { 32.0 } else { 24.0 } * s;
+        let row = if self.ptr.touch || self.mobile { 36.0 } else { 24.0 } * s;
         let mut w: f32 = 170.0 * s;
         let mut h = 8.0 * s;
         for it in &items {
@@ -505,7 +506,9 @@ impl App {
         round_rect(Rect::new(r.x + 2.0 * s, r.y + 3.0 * s, r.w, r.h), 6.0 * s, Color::new(0.0, 0.0, 0.0, 0.35));
         round_rect(r, 6.0 * s, Theme::menu());
         round_rect_outline(r, 6.0 * s, 1.0, Theme::panel());
-        let mut cy = r.y + 4.0 * s;
+        let offset = self.scroll_area(PanelId::Menu, r, h);
+        clip(Some(r));
+        let mut cy = r.y + 4.0 * s - offset;
         let mut action = None;
         for it in &items {
             match it {
@@ -536,6 +539,7 @@ impl App {
                 }
             }
         }
+        clip(None);
         if let Some(a) = action {
             self.act(a);
             self.menu_rect = None;
@@ -543,6 +547,7 @@ impl App {
     }
 
     fn open_menu(&mut self, id: MenuId, anchor: Vec2) {
+        self.scroll.remove(&(PanelId::Menu as u8));
         self.menu = Some((id, anchor));
     }
 
@@ -933,7 +938,7 @@ impl App {
             return;
         }
         let s = self.s();
-        let b = if self.ptr.touch || self.mobile { 36.0 } else { 32.0 } * s;
+        let b = if self.ptr.touch || self.mobile { 40.0 } else { 32.0 } * s;
         let x = vp.x + 6.0 * s;
         let mut y = vp.y + 30.0 * s + 8.0 * s;
         let tools = [(Icon::Select, Tool::Select), (Icon::Move, Tool::Move), (Icon::Rotate, Tool::Rotate), (Icon::Scale, Tool::Scale)];
@@ -986,7 +991,7 @@ impl App {
     /// Left toolbar in Sculpt / Texture Paint: brushes, then stroke options.
     fn draw_brush_toolbar(&mut self, vp: Rect) {
         let s = self.s();
-        let b = if self.ptr.touch || self.mobile { 36.0 } else { 32.0 } * s;
+        let b = if self.ptr.touch || self.mobile { 40.0 } else { 32.0 } * s;
         let gap = 2.0 * s;
         let x = vp.x + 6.0 * s;
         let y0 = vp.y + 38.0 * s;
@@ -1206,7 +1211,7 @@ impl App {
                 sc -= self.ptr.delta.y;
             }
         }
-        if self.ptr.wheel != 0.0 && hit(area, self.ptr.pos) && self.input_layer(self.ptr.pos) == 0 {
+        if self.ptr.wheel != 0.0 && hit(area, self.ptr.pos) && self.input_layer(self.ptr.pos) == self.layer {
             sc -= self.ptr.wheel * 40.0 * self.s();
         }
         sc = sc.clamp(0.0, max);
@@ -2246,7 +2251,7 @@ impl App {
         let s = self.s();
         let (sw, sh) = (screen_width(), screen_height());
         let w = (520.0 * s).min(sw - 24.0 * s);
-        let banner_h = w * 0.56;
+        let banner_h = (w * 0.56).min((sh - 230.0 * s).max(0.0));
         let rh = if self.ptr.touch || self.mobile { 34.0 } else { 28.0 } * s;
         let h = (banner_h + 4.0 * rh + 70.0 * s).min(sh - 24.0 * s);
         let r = self.modal_box(w, h);
@@ -2350,8 +2355,10 @@ impl App {
         if self.button(close, "X", false) {
             self.modal = Modal::None;
         }
-        clip(Some(Rect::new(r.x, r.y + 40.0 * s, r.w, r.h - 44.0 * s)));
-        let mut y = r.y + 50.0 * s;
+        let area = Rect::new(r.x, r.y + 40.0 * s, r.w, r.h - 44.0 * s);
+        let offset = self.scroll_area(PanelId::Shortcuts, area, lines.len() as f32 * row + 10.0 * s);
+        clip(Some(area));
+        let mut y = r.y + 50.0 * s - offset;
         let kx = r.x + 14.0 * s;
         let dx = r.x + r.w * 0.46;
         for (k, d) in lines {

@@ -93,6 +93,8 @@ pub enum PanelId {
     Props,
     Viewport,
     Other,
+    Menu,
+    Shortcuts,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -453,7 +455,11 @@ pub struct Layout {
     pub bottom: Rect,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum PrefTab { Display, Local, Hosted }
+
 pub struct App {
+    pub pref_tab: PrefTab,
     pub scene: Scene,
     pub view: OrbitView,
     pub tool: Tool,
@@ -633,6 +639,7 @@ impl App {
             pt_job: None,
             mcp: None,
             mcp_lan: false,
+            pref_tab: PrefTab::Display,
             pending_shots: Vec::new(),
             prev_modal: Modal::Splash,
             sculpt_obj: None,
@@ -802,7 +809,7 @@ impl App {
         if p.pressed {
             p.last = p.pos;
         }
-        let thresh = if p.touch { 10.0 } else { 4.0 };
+        let thresh = if p.touch { 10.0 * self.lay.s.max(1.0) } else { 4.0 };
         if p.down && (p.pos - p.press_pos).length() > thresh {
             p.moved = true;
         }
@@ -856,9 +863,12 @@ impl App {
             _ if compact && !narrow => if editor { (h * 0.4).min(170.0 * s) } else { 0.0 },
             _ => if editor { (h * 0.28).clamp(80.0 * s, 220.0 * s) } else { 80.0 * s },
         };
+        let tl_h = if self.mobile && !narrow {
+            tl_h.min(h * 0.30)
+        } else { tl_h };
         let y0 = top.h + g;
         if narrow {
-            let bottom_h = if self.side_visible { (h * 0.36).max(180.0 * s).min(h - 260.0 * s).max(120.0 * s) } else { 0.0 };
+            let bottom_h = if self.side_visible { (h * if self.mobile { 0.30 } else { 0.36 }).max(180.0 * s).min(h - 260.0 * s).max(120.0 * s) } else { 0.0 };
             let status_h = 0.0;
             let bottom = Rect::new(0.0, h - bottom_h - status_h, w, bottom_h);
             let tl_h = tl_h.min(if editor { (h * 0.26).max(110.0 * s) } else { 110.0 * s });
