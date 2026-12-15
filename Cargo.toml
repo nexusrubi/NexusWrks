@@ -1,0 +1,38 @@
+[package]
+name = "nexusworks"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.79"
+description = "NexusWorks - a Blender-style 3D creation app for phones, tablets and desktops"
+license = "MIT"
+
+[dependencies]
+macroquad = "0.4"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# Dependencies are optimised even in debug builds so the viewport stays smooth.
+[profile.dev.package."*"]
+opt-level = 2
+
+# ---------------------------------------------------------------- Android (cargo quad-apk)
+[package.metadata.android]
+package_name = "com.nexusworks.app"
+label = "NexusWorks"
+version_code = 1
+version_name = "0.1.0"
+res = "android/res"
+icon = "@mipmap/ic_launcher"
+min_sdk_version = 21
+target_sdk_version = 31
+android_version = 31
+build_targets = ["armv7-linux-androideabi", "aarch64-linux-android", "x86_64-linux-android"]
+fullscreen = false
+
+[package.metadata.android.activity_attributes]
+"android:screenOrientation" = "unspecified"
+"android:exported" = "true"
