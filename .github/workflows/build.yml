@@ -1,4 +1,4 @@
-name: Build APK & IPA
+name: Build Android, iOS and Windows
 
 on:
   push:
@@ -38,9 +38,30 @@ jobs:
           name: NexusWorks-ios
           path: dist/NexusWorks.ipa
 
+  windows:
+    name: Windows x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test and build
+        run: |
+          cargo test --locked --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked --release
+      - name: Package portable executable
+        run: |
+          New-Item -ItemType Directory -Path dist
+          Copy-Item target/release/nexusworks.exe dist/NexusWorks-Windows-x64.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NexusWorks-windows
+          path: dist/NexusWorks-Windows-x64.exe
+          if-no-files-found: error
+
   release:
     name: Publish downloads
-    needs: [android, ios]
+    needs: [android, ios, windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -57,8 +78,10 @@ jobs:
           body: |
             Automatic build of `${{ github.ref_name }}` at ${{ github.sha }}.
 
+            * **NexusWorks-Windows-x64.exe** – Portable Windows x64 app. Download and run directly.
             * **NexusWorks.apk** – Android 5.0+ (arm64, armv7, x86_64). Allow "install unknown apps" and open it.
             * **NexusWorks.ipa** – iOS/iPadOS 13+, **unsigned**: sign/sideload it with your Apple ID (e.g. Sideloadly or AltStore).
           files: |
             dist/NexusWorks.apk
             dist/NexusWorks.ipa
+            dist/NexusWorks-Windows-x64.exe
