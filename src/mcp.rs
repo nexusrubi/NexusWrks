@@ -187,7 +187,17 @@ fn handle_conn(stream: TcpStream, tx: Sender<Request>, token: Option<String>) ->
             return respond(&mut out, 400, "Bad Request", "application/json", b.as_bytes(), "");
         }
     };
-    let msgs: Vec<Value> = match &msg {
+    match dispatch(&msg, &tx) {
+        Err(()) => respond(&mut out, 503, "Service Unavailable", "text/plain", b"app closing", ""),
+        Ok(None) => respond(&mut out, 202, "Accepted", "text/plain", b"", ""),
+        Ok(Some(body)) => respond(&mut out, 200, "OK", "application/json", body.as_bytes(), ""),
+    }
+}
+
+/// Hands one JSON-RPC message (or batch) to the app and waits for the answers.
+/// `Ok(None)`: only notifications, nothing to send back (HTTP 202).
+fn dispatch(msg: &Value, tx: &Sender<Request>) -> Result<Option<String>, ()> {
+    let msgs: Vec<Value> = match msg {
         Value::Array(a) => a.clone(),
         _ => vec![msg.clone()],
     };
@@ -196,7 +206,7 @@ fn handle_conn(stream: TcpStream, tx: Sender<Request>, token: Option<String>) ->
         let has_id = m.get("id").map_or(false, |i| !i.is_null()) && m.get("method").is_some();
         let (rtx, rrx) = channel();
         if tx.send(Request { msg: m.clone(), reply: rtx }).is_err() {
-            return respond(&mut out, 503, "Service Unavailable", "text/plain", b"app closing", "");
+            return Err(());
         }
         if has_id {
             match rrx.recv_timeout(Duration::from_secs(120)) {
@@ -206,10 +216,9 @@ fn handle_conn(stream: TcpStream, tx: Sender<Request>, token: Option<String>) ->
         }
     }
     if replies.is_empty() {
-        return respond(&mut out, 202, "Accepted", "text/plain", b"", "");
+        return Ok(None);
     }
-    let body = if matches!(msg, Value::Array(_)) { Value::Array(replies).to_string() } else { replies.remove(0).to_string() };
-    respond(&mut out, 200, "OK", "application/json", body.as_bytes(), "")
+    Ok(Some(if matches!(msg, Value::Array(_)) { Value::Array(replies).to_string() } else { replies.remove(0).to_string() }))
 }
 
 // ---------------------------------------------------------------- tool definitions
@@ -455,7 +464,7 @@ impl App {
     /// Handles queued MCP requests (called once per frame, before drawing).
     pub fn mcp_poll(&mut self) {
         let mut reqs = Vec::new();
-        if let Some(rx) = self.mcp.as_ref().and_then(|m| m.rx.as_ref()) {
+        for rx in [self.mcp.as_ref().and_then(|m| m.rx.as_ref())].into_iter().flatten() {
             while let Ok(r) = rx.try_recv() {
                 reqs.push(r);
                 if reqs.len() > 64 {
