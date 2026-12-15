@@ -251,6 +251,7 @@ fn tools_list() -> Value {
 }
 
 const ACTIONS: &[&str] = &[
+    "bone", "pose", "parent", "unparent",
     "create", "set", "transform", "material", "delete", "duplicate", "select", "mesh", "get_mesh", "modifier", "edit", "keyframe", "keyframe_edit", "timeline", "world", "view", "render",
     "render_status", "save", "open", "list_files", "export_obj", "new_scene", "clear_scene", "demo", "undo", "redo", "rename", "look_at", "shade", "visibility",
     "mode", "sculpt", "sculpt_detail", "paint", "texture", "anim_editor", "theme",
@@ -265,14 +266,18 @@ const COMMAND_HELP: &str = "Run one command in NexusWorks (a Blender-like 3D edi
 - mesh: name, vertices [[x,y,z]...], faces [[i,j,k,...]...], edges [[i,j]...], location/rotation/scale, smooth. Creates a mesh object or replaces an existing object's mesh. get_mesh: name, evaluated.\n\
 - modifier: name, op (add|set|remove|apply|clear|move_up), type (subsurf|mirror|array|solidify|smooth|twist) for add, index for set/remove/apply/move_up (default last), enabled, and parameters: levels; x,y,z (bool); count, offset [x,y,z]; thickness; factor, repeat; angle.\n\
 - edit: name, op (extrude|subdivide|delete|delete_faces|merge|fill|flip|transform), select (\"all\" | [vertex indices] | {\"faces\":[...]} | {\"normal\":[x,y,z],\"threshold\":0.9} | {\"verts\":[...]}), then optional move [x,y,z] / scale (number or [x,y,z]) / rotate [x,y,z] degrees applied to the resulting selection (object space). Extrude + move pulls faces out.\n\
-- keyframe: name or names[], frame (default current), location/rotation/scale (keyed at that frame), interpolation (bezier|linear|constant|ease_in|ease_out|back|bounce|elastic: how it moves on to the next key), clear (bool). Repeat at other frames to animate.\n\
+- keyframe: name or names[] (armatures also key their whole pose), frame (default current), location/rotation/scale (keyed at that frame), interpolation (bezier|linear|constant|ease_in|ease_out|back|bounce|elastic: how it moves on to the next key), clear (bool). Repeat at other frames to animate.\n\
 - keyframe_edit: name or names[], frames [..] (default all keys), op list|delete|interpolation (with interpolation)|move (with offset frames)|set (channel \"location.z\" etc. + value). Returns every key with its values.\n\
 - anim_editor: editor timeline|dope_sheet|graph - switches the bottom editor (and to the Animation workspace if it is small).\n\
-- mode: mode object|edit|sculpt|paint, name - switch the UI's interaction mode for an object.\n\
+- mode: mode object|edit|sculpt|paint|pose (pose and edit bones for armatures), name - switch the UI's interaction mode for an object.\n\
 - sculpt: name, brush draw|inflate|smooth|grab|flatten|pinch, points [[x,y,z],...] world space (a stroke; points are snapped onto the surface toward the mesh centre and resampled), radius (world, default 12% of object size), strength 0-1, invert (bool: dig/deflate/sharpen), symmetry (bool, mirror across local X), repeat (n passes), move [x,y,z] (grab only). Sculpting needs many vertices: run sculpt_detail first.\n\
 - sculpt_detail: name, levels (1-3) - Catmull-Clark subdivide the mesh itself for more sculpt detail.\n\
 - paint: name, points [[x,y,z],...] world space, color, radius (world), strength 0-1, brush draw|soften|erase|fill (fill paints the whole texture). Creates an image texture on first use; it shows in Solid/Material views, renders and saved files.\n\
 - texture: name, op create|clear (blank in the object colour; optional color, size 128-4096)|remove|save (PNG in Documents/textures).\n\
+- create type armature: preset (human = 1.8 m biped with hips/spine/chest/neck/head, shoulder/upper_arm/forearm/hand/thigh/shin/foot .L/.R) or bones [{name, head [x,y,z], tail [x,y,z], parent (name), connected (bool), roll}] in armature space (parents listed before children). Bones point from head to tail; their local Y axis runs along the bone.\n\
+- bone: name (armature), op list|add|set|remove, bone (bone name), new_name, head, tail, roll, parent (name or null), connected, deform. add: bone name + head/tail (or extrude_from: parent bone name and tail).\n\
+- pose: name (armature), bones {\"bone name\": {rotation [x,y,z] degrees (bone-local, X bends a Z-up bone forward/back), location, scale}} (or bone + rotation/location/scale), delta (bool, add to current), reset (true = rest pose; or list of bones), keyframe (frame number: also insert a keyframe there). Returns posed bone tips in world space.\n\
+- parent: name or names[] (meshes), armature - binds meshes to the armature with automatic weights (do it in the rest pose); clear=true or action unparent removes the binding. Bound meshes then follow the pose; move the armature object to move the whole character.\n\
 - theme: theme (Blender Dark|Blender Light|Midnight|Nexus|Forest|High Contrast, or index 0-5). Without theme it lists them.\n\
 - timeline: frame, start, end, fps, play (bool).\n\
 - world: color, strength.\n\
@@ -357,6 +362,7 @@ fn kind_name(k: Kind) -> &'static str {
         Kind::Empty => "empty",
         Kind::Light => "light",
         Kind::Camera => "camera",
+        Kind::Armature => "armature",
     }
 }
 
@@ -622,6 +628,27 @@ impl App {
                 m.insert("interpolation".into(), json!(o.keys.iter().map(|k| interp_name(k.interp)).collect::<Vec<_>>()));
             }
         }
+        if let Some(a) = &o.armature {
+            let joints = a.posed_joints();
+            let bones: Vec<Value> = a.bones.iter().enumerate().map(|(k, b)| {
+                let mut v = json!({"name": b.name, "head": v3j(b.head), "tail": v3j(b.tail), "parent": b.parent.map(|p| a.bones[p].name.clone()), "connected": b.connected});
+                if b.roll != 0.0 {
+                    v["roll"] = json!(b.roll);
+                }
+                if !b.deform {
+                    v["deform"] = json!(false);
+                }
+                if let Some(p) = a.pose.get(k).filter(|p| !p.is_rest()) {
+                    v["pose"] = json!({"location": v3j(p.loc), "rotation": v3j(p.rot), "scale": v3j(p.scale)});
+                    v["posed_tail"] = v3j(joints[k].1);
+                }
+                v
+            }).collect();
+            m.insert("bones".into(), Value::Array(bones));
+        }
+        if let Some(sk) = &o.skin {
+            m.insert("parent_armature".into(), json!(sk.armature));
+        }
         if let Some(t) = &o.texture {
             let fits = o.mesh.as_ref().map_or(false, |me| mesh::topo_sig(me) == t.sig);
             m.insert("texture".into(), json!({"size": t.size, "matches_mesh": fits}));
@@ -643,7 +670,7 @@ impl App {
             "objects": objects,
             "active": self.scene.active_obj().map(|o| o.name.clone()),
             "mode": mode_name(self.mode()),
-            "mode_object": self.brush_obj().or(self.edit.as_ref().map(|e| e.obj)).and_then(|i| self.scene.objects.get(i)).map(|o| o.name.clone()),
+            "mode_object": self.brush_obj().or(self.edit.as_ref().map(|e| e.obj)).or(self.rig.as_ref().map(|r| r.obj)).and_then(|i| self.scene.objects.get(i)).map(|o| o.name.clone()),
             "theme": crate::gfx::THEMES[crate::gfx::theme_index()].name,
             "anim_editor": anim_view_name(self.anim_view),
             "brushes": {"sculpt": self.brushes.sculpt.label(), "sculpt_radius_px": self.brushes.sculpt_radius, "sculpt_strength": self.brushes.sculpt_strength, "symmetry_x": self.brushes.symmetry_x, "paint": self.brushes.paint.label(), "paint_color": hex_of(self.brushes.color), "paint_radius_px": self.brushes.paint_radius},
@@ -776,10 +803,11 @@ impl App {
     pub fn mcp_cmd(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
         let action = str_arg(c, "action").ok_or("missing \"action\"")?.to_ascii_lowercase();
         // Commands that restructure objects leave Edit Mode.
-        if !matches!(action.as_str(), "view" | "render_status" | "list_files" | "get_mesh" | "timeline" | "world" | "select" | "mode" | "undo" | "redo" | "theme" | "anim_editor" | "render" | "save" | "export_obj" | "keyframe" | "insert_keyframe" | "keyframe_edit" | "sculpt" | "paint" | "texture" | "sculpt_detail" | "set" | "transform" | "material" | "rename" | "shade" | "visibility" | "light" | "camera" | "look_at") {
+        if !matches!(action.as_str(), "view" | "render_status" | "list_files" | "get_mesh" | "timeline" | "world" | "select" | "mode" | "undo" | "redo" | "theme" | "anim_editor" | "render" | "save" | "export_obj" | "keyframe" | "insert_keyframe" | "keyframe_edit" | "sculpt" | "paint" | "texture" | "sculpt_detail" | "set" | "transform" | "material" | "rename" | "shade" | "visibility" | "light" | "camera" | "look_at" | "bone" | "bones" | "pose" | "parent" | "unparent") {
             if action != "edit" {
                 self.edit = None;
             }
+            self.rig = None;
             // Object indices may shift: leave Sculpt / Texture Paint too.
             self.sculpt_obj = None;
             self.paint_obj = None;
@@ -803,6 +831,18 @@ impl App {
                 }
                 if let Some(sz) = c.get("size").and_then(num) {
                     o.scale = Vec3::splat(sz / 2.0);
+                }
+                if kind == Kind::Armature {
+                    if let Some(p) = str_arg(c, "preset") {
+                        match p.to_ascii_lowercase().as_str() {
+                            "human" | "humanoid" | "biped" | "person" => o.armature = Some(crate::rig::Armature::human()),
+                            "single" | "bone" => {}
+                            _ => return Err(format!("unknown preset \"{p}\" (human|single)")),
+                        }
+                    }
+                    if let Some(bs) = c.get("bones") {
+                        o.armature = Some(armature_from_json(bs)?);
+                    }
                 }
                 self.scene.objects.push(o);
                 let i = self.scene.objects.len() - 1;
@@ -1291,6 +1331,50 @@ impl App {
                 Ok(json!({"mode": mode_name(self.mode()), "object": self.scene.active_obj().map(|o| o.name.clone())}))
             }
             "sculpt" => self.mcp_sculpt(c, undo),
+            "bone" | "bones" => self.mcp_bone(c, undo),
+            "pose" => self.mcp_pose(c, undo),
+            "parent" | "unparent" => {
+                let mut idx = Vec::new();
+                if let Some(a) = c.get("names").and_then(|n| n.as_array()) {
+                    for n in a.iter().filter_map(|v| v.as_str()) {
+                        idx.push(self.scene.find(n).ok_or_else(|| format!("no object named \"{n}\""))?);
+                    }
+                } else {
+                    idx.push(self.target(c)?);
+                }
+                if action == "unparent" || c.get("clear").and_then(|v| v.as_bool()).unwrap_or(false) {
+                    self.undo_point(undo);
+                    for &i in &idx {
+                        self.scene.objects[i].skin = None;
+                        self.scene.objects[i].touch();
+                    }
+                    return Ok(json!({"unparented": idx.iter().map(|&i| self.scene.objects[i].name.clone()).collect::<Vec<_>>()}));
+                }
+                let an = str_arg(c, "armature").or_else(|| str_arg(c, "parent")).ok_or("parent needs armature (name of the armature object)")?;
+                let ai = self.scene.find(an).ok_or_else(|| format!("no object named \"{an}\""))?;
+                if self.scene.objects[ai].armature.is_none() {
+                    return Err(format!("\"{an}\" is not an armature"));
+                }
+                if let Some(&bad) = idx.iter().find(|&&i| self.scene.objects[i].mesh.is_none()) {
+                    return Err(format!("\"{}\" is not a mesh", self.scene.objects[bad].name));
+                }
+                self.undo_point(undo);
+                let n = self.parent_to_armature(&idx, ai)?;
+                let a = self.scene.objects[ai].armature.as_ref().unwrap();
+                // How many vertices each bone mostly drives, to help check the binding.
+                let mut counts = vec![0usize; a.bones.len()];
+                for &i in &idx {
+                    if let Some(sk) = &self.scene.objects[i].skin {
+                        for ws in &sk.weights {
+                            if let Some(w) = ws.first() {
+                                counts[w.0 as usize] += 1;
+                            }
+                        }
+                    }
+                }
+                let per_bone: Map<String, Value> = a.bones.iter().zip(&counts).filter(|(_, c)| **c > 0).map(|(b, c)| (b.name.clone(), json!(c))).collect();
+                Ok(json!({"parented": n, "armature": an, "weights": "automatic", "vertices_per_bone": per_bone}))
+            }
             "sculpt_detail" | "add_detail" => {
                 let i = self.target(c)?;
                 let levels = c.get("levels").and_then(|v| v.as_u64()).unwrap_or(1).clamp(1, 3);
@@ -1498,6 +1582,7 @@ fn mode_name(m: Mode) -> &'static str {
         Mode::Edit => "edit",
         Mode::Sculpt => "sculpt",
         Mode::Paint => "paint",
+        Mode::Pose => "pose",
     }
 }
 
@@ -1787,6 +1872,253 @@ impl App {
             json!({"name": o.name, "keyframes": o.keys.iter().map(key_json).collect::<Vec<_>>()})
         }).collect();
         Ok(json!({"op": op, "changed": changed, "objects": objs}))
+    }
+}
+
+fn armature_from_json(v: &Value) -> Result<crate::rig::Armature, String> {
+    use crate::rig::{Armature, Bone};
+    let arr = v.as_array().ok_or("bones must be an array of {name, head, tail, parent}")?;
+    if arr.is_empty() {
+        return Err("bones is empty".into());
+    }
+    let mut a = Armature { bones: Vec::new(), pose: Vec::new(), in_front: true };
+    for (k, b) in arr.iter().enumerate() {
+        let name = str_arg(b, "name").map(|s| s.to_string()).unwrap_or_else(|| format!("Bone.{k:03}"));
+        if a.find(&name).is_some() {
+            return Err(format!("duplicate bone name \"{name}\""));
+        }
+        let parent = match str_arg(b, "parent") {
+            Some(p) => Some(a.find(p).ok_or_else(|| format!("bone \"{name}\": parent \"{p}\" must be listed before it"))?),
+            None => None,
+        };
+        let connected = b.get("connected").and_then(|v| v.as_bool()).unwrap_or(false) && parent.is_some();
+        let head = match (b.get("head"), parent) {
+            (Some(h), _) => vec3_of(h)?,
+            (None, Some(p)) => a.bones[p].tail,
+            (None, None) => return Err(format!("bone \"{name}\" needs head")),
+        };
+        let head = if connected { a.bones[parent.unwrap()].tail } else { head };
+        let tail = vec3_of(b.get("tail").ok_or_else(|| format!("bone \"{name}\" needs tail"))?)?;
+        if (tail - head).length() < 1e-4 {
+            return Err(format!("bone \"{name}\" has zero length"));
+        }
+        let mut bone = Bone::new(&name, head, tail, parent, connected);
+        bone.roll = b.get("roll").and_then(num).unwrap_or(0.0);
+        bone.deform = b.get("deform").and_then(|v| v.as_bool()).unwrap_or(true);
+        a.bones.push(bone);
+    }
+    a.sync_pose();
+    Ok(a)
+}
+
+impl App {
+    fn arm_target(&self, c: &Value) -> Result<usize, String> {
+        let i = match str_arg(c, "name").or_else(|| str_arg(c, "armature")) {
+            Some(n) => self.scene.find(n).ok_or_else(|| format!("no object named \"{n}\""))?,
+            None => self
+                .rig
+                .as_ref()
+                .map(|r| r.obj)
+                .or(self.scene.active)
+                .filter(|&i| self.scene.objects.get(i).map_or(false, |o| o.armature.is_some()))
+                .or_else(|| self.scene.objects.iter().position(|o| o.armature.is_some()))
+                .ok_or("no armature in the scene (create type armature)")?,
+        };
+        if self.scene.objects[i].armature.is_none() {
+            return Err(format!("\"{}\" is not an armature", self.scene.objects[i].name));
+        }
+        Ok(i)
+    }
+
+    fn bones_json(&self, i: usize) -> Value {
+        let o = &self.scene.objects[i];
+        let a = o.armature.as_ref().unwrap();
+        let m = o.matrix();
+        let j = a.posed_joints();
+        json!(a.bones.iter().enumerate().map(|(k, b)| json!({
+            "name": b.name, "parent": b.parent.map(|p| a.bones[p].name.clone()), "connected": b.connected,
+            "head": v3j(b.head), "tail": v3j(b.tail),
+            "world_head": v3j(m.transform_point3(j[k].0)), "world_tail": v3j(m.transform_point3(j[k].1)),
+            "pose_rotation": v3j(a.pose.get(k).map_or(Vec3::ZERO, |p| p.rot)),
+        })).collect::<Vec<_>>())
+    }
+
+    fn mcp_bone(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
+        let i = self.arm_target(c)?;
+        let op = str_arg(c, "op").unwrap_or("list").to_ascii_lowercase();
+        let a = self.scene.objects[i].armature.clone().unwrap();
+        let bone_name = str_arg(c, "bone").or_else(|| str_arg(c, "bone_name"));
+        let find = |n: &str| a.find(n).ok_or_else(|| format!("no bone \"{n}\" (bones: {})", a.bones.iter().map(|b| b.name.as_str()).collect::<Vec<_>>().join(", ")));
+        let mut a2 = a.clone();
+        match op.as_str() {
+            "list" | "get" => return Ok(json!({"armature": self.scene.objects[i].name, "bones": self.bones_json(i)})),
+            "add" | "extrude" => {
+                let name = a2.unique_bone_name(bone_name.unwrap_or("Bone"));
+                let from = str_arg(c, "extrude_from").or_else(|| if op == "extrude" { str_arg(c, "from") } else { None });
+                let parent = match from.or_else(|| str_arg(c, "parent")) {
+                    Some(p) => Some(find(p)?),
+                    None => None,
+                };
+                let connected = from.is_some() || c.get("connected").and_then(|v| v.as_bool()).unwrap_or(false) && parent.is_some();
+                let head = match (connected, c.get("head")) {
+                    (true, _) => a2.bones[parent.unwrap()].tail,
+                    (false, Some(h)) => vec3_of(h)?,
+                    (false, None) => parent.map(|p| a2.bones[p].tail).ok_or("add needs head (or a parent / extrude_from)")?,
+                };
+                let tail = vec3_of(c.get("tail").ok_or("add needs tail")?)?;
+                if (tail - head).length() < 1e-4 {
+                    return Err("bone has zero length".into());
+                }
+                let mut b = crate::rig::Bone::new(&name, head, tail, parent, connected);
+                b.roll = c.get("roll").and_then(num).unwrap_or(0.0);
+                a2.bones.push(b);
+                a2.sync_pose();
+            }
+            "set" | "edit" => {
+                let k = find(bone_name.ok_or("set needs bone")?)?;
+                if let Some(n) = str_arg(c, "new_name") {
+                    if a2.find(n).map_or(false, |x| x != k) {
+                        return Err(format!("bone name \"{n}\" is taken"));
+                    }
+                    a2.bones[k].name = n.to_string();
+                }
+                if let Some(v) = c.get("head") {
+                    a2.bones[k].head = vec3_of(v)?;
+                    if a2.bones[k].connected {
+                        if let Some(p) = a2.bones[k].parent {
+                            a2.bones[p].tail = a2.bones[k].head;
+                        }
+                    }
+                }
+                if let Some(v) = c.get("tail") {
+                    a2.bones[k].tail = vec3_of(v)?;
+                }
+                if let Some(v) = c.get("roll").and_then(num) {
+                    a2.bones[k].roll = v;
+                }
+                if let Some(v) = c.get("deform").and_then(|v| v.as_bool()) {
+                    a2.bones[k].deform = v;
+                }
+                match c.get("parent") {
+                    Some(Value::Null) => {
+                        a2.bones[k].parent = None;
+                        a2.bones[k].connected = false;
+                    }
+                    Some(Value::String(p)) => {
+                        let pi = find(p)?;
+                        if pi >= k {
+                            return Err("a parent must come before its child in the bone list (re-create the armature to reorder)".into());
+                        }
+                        a2.bones[k].parent = Some(pi);
+                    }
+                    _ => {}
+                }
+                if let Some(v) = c.get("connected").and_then(|v| v.as_bool()) {
+                    a2.bones[k].connected = v && a2.bones[k].parent.is_some();
+                }
+                a2.fix_connected();
+                if a2.bones[k].length() < 1e-4 {
+                    return Err("bone would have zero length".into());
+                }
+            }
+            "remove" | "delete" => {
+                let k = find(bone_name.ok_or("remove needs bone")?)?;
+                if a2.bones.len() == 1 {
+                    return Err("an armature needs at least one bone".into());
+                }
+                let mut del = vec![false; a2.bones.len()];
+                del[k] = true;
+                self.undo_point(undo);
+                let prev = self.rig.take();
+                self.rig = Some(crate::rig::RigState { obj: i, edit: true, head: del.clone(), tail: del, active: None, from_pose: false });
+                self.rig_delete_quiet();
+                self.rig = prev;
+                self.validate_rig();
+                return Ok(json!({"removed": a.bones[k].name, "bones": self.bones_json(i)}));
+            }
+            _ => return Err(format!("unknown op \"{op}\" (list|add|set|remove)")),
+        }
+        self.undo_point(undo);
+        let o = &mut self.scene.objects[i];
+        o.armature = Some(a2);
+        o.touch();
+        self.validate_rig();
+        Ok(json!({"armature": self.scene.objects[i].name, "bones": self.bones_json(i)}))
+    }
+
+    fn mcp_pose(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
+        let i = self.arm_target(c)?;
+        let mut a = self.scene.objects[i].armature.clone().unwrap();
+        a.sync_pose();
+        let delta = c.get("delta").and_then(|v| v.as_bool()).unwrap_or(false);
+        let find = |a: &crate::rig::Armature, n: &str| a.find(n).ok_or_else(|| format!("no bone \"{n}\" (bones: {})", a.bones.iter().map(|b| b.name.as_str()).collect::<Vec<_>>().join(", ")));
+        match c.get("reset") {
+            Some(Value::Bool(true)) => a.pose.iter_mut().for_each(|p| *p = crate::rig::BonePose::default()),
+            Some(Value::Array(l)) => {
+                for n in l.iter().filter_map(|v| v.as_str()) {
+                    let k = find(&a, n)?;
+                    a.pose[k] = crate::rig::BonePose::default();
+                }
+            }
+            Some(Value::String(n)) => {
+                let k = find(&a, n)?;
+                a.pose[k] = crate::rig::BonePose::default();
+            }
+            _ => {}
+        }
+        let mut items: Vec<(String, Value)> = Vec::new();
+        if let Some(Value::Object(m)) = c.get("bones") {
+            items.extend(m.iter().map(|(k, v)| (k.clone(), v.clone())));
+        }
+        if let Some(b) = str_arg(c, "bone") {
+            items.push((b.to_string(), c.clone()));
+        }
+        let mut changed = Vec::new();
+        for (n, v) in &items {
+            let k = find(&a, n)?;
+            let p = &mut a.pose[k];
+            for (key, f) in [("rotation", 0), ("location", 1), ("scale", 2)] {
+                if let Some(x) = v.get(key) {
+                    let x = vec3_of(x).map_err(|e| format!("{n}.{key}: {e}"))?;
+                    let slot = match f {
+                        0 => &mut p.rot,
+                        1 => &mut p.loc,
+                        _ => &mut p.scale,
+                    };
+                    *slot = match (delta, f) {
+                        (true, 2) => *slot * x,
+                        (true, _) => *slot + x,
+                        _ => x,
+                    };
+                }
+            }
+            changed.push(n.clone());
+        }
+        self.undo_point(undo);
+        let frame = c.get("keyframe").and_then(|v| v.as_i64()).map(|f| f as i32);
+        let o = &mut self.scene.objects[i];
+        o.armature = Some(a);
+        o.touch();
+        if let Some(f) = frame {
+            o.insert_key(f);
+            if let Some(ip) = str_arg(c, "interpolation").and_then(Interp::from_name) {
+                if let Some(k) = o.keys.iter_mut().find(|k| k.frame == f) {
+                    k.interp = ip;
+                }
+            }
+            if self.frame_end < f {
+                self.frame_end = f;
+            }
+        } else if self.autokey {
+            let f = self.frame;
+            o.insert_key(f);
+        }
+        let o = &self.scene.objects[i];
+        let m = o.matrix();
+        let a = o.armature.as_ref().unwrap();
+        let j = a.posed_joints();
+        let tips: Map<String, Value> = a.bones.iter().zip(&j).filter(|(b, _)| changed.contains(&b.name) || changed.is_empty()).map(|(b, (_, t))| (b.name.clone(), v3j(m.transform_point3(*t)))).collect();
+        Ok(json!({"armature": o.name, "posed": changed, "keyframe": frame, "world_tails": tips}))
     }
 }
 

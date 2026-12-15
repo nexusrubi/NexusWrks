@@ -26,6 +26,13 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
   * **Graph Editor**: the animation curves of the active object per channel (location, rotation, scale X/Y/Z); drag key points to change values and timing.
   * **Interpolation** per keyframe (`T` or the Key menu): Bezier, Linear, Constant, Ease In, Ease Out, Back, Bounce and Elastic.
   * Keyed fields turn yellow or green, as in Blender.
+* **Rigging (armatures and bones):**
+  * Add → Armature → **Single Bone** or **Human Rig** (hips, spine, chest, neck, head, arms, hands, legs and feet).
+  * Bones are drawn as Blender-style octahedrons, in front of meshes by default, with dashed lines to unconnected parents.
+  * **Armature Edit Mode** (`Tab`): click joints or bones, **Extrude** (`E`) new bones from a tip, **Add Bone** (`Shift A`), delete (`X`) and move heads and tails with the gizmo. The Bone tab sets the name, parent, Connected, Deform, head, tail and roll.
+  * **Pose Mode** (`Ctrl Tab`, or `Tab` back from Edit Mode): rotate, move and scale bones with the gizmo. Children follow their parents. Clear the pose (`Alt R`, `Alt G`, `Alt S`). The Bone tab has the pose fields, Clear Pose and Insert Keyframe.
+  * **Skinning:** select meshes, then the armature, and use **Parent to Armature** (`Ctrl P`). Automatic weights bind each vertex to the nearest bones (up to 4), and the meshes deform live as you pose, in the viewport and in renders. **Clear Parent** (`Alt P`) unbinds.
+  * **Pose animation:** keyframes on an armature store the whole pose and interpolate between keys with the usual interpolation types.
 * **Rendering:** F12 renders through the scene camera with the **Nexus Path Tracer**: a progressive, multi-threaded CPU path tracer with a BVH, soft shadows, glossy metals, emission, world lighting and filmic tone mapping. Samples, bounces and resolution % are in Properties → Render. **Save PNG** writes the image to `renders/`. The fast **Raster** engine is still there.
 * **Files:** File → Save / Save As / Open (`Ctrl S`, `Ctrl Shift S`, `Ctrl O`) with `.nexus` files (JSON), and File → Export OBJ (`Ctrl E`). Files go to `Documents/NexusWorks` on desktop, the Files app on iPhone/iPad (*On My iPhone → NexusWorks*), and the app's own storage on Android.
 * **AI control (MCP):** a built-in [Model Context Protocol](https://modelcontextprotocol.io) server lets AI agents build, edit, animate and render scenes. See [below](#ai-control-mcp).
@@ -35,7 +42,7 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
   * Drag the gizmo handles, or drag a selected object, to move it.
   * In portrait mode, the Outliner and Properties move to a tabbed bottom panel.
   * Window → Larger/Smaller Interface changes the size of the interface.
-* **Desktop shortcuts** (Blender-style): `Tab`, `Ctrl Tab`, `G R S W`, `E`, `Shift A`, `Shift D`, `X`, `A`/`Alt A`, `H`/`Alt H`, `I`, `T`, `F2`, `Space`, numpad views, `Home`, `F12`, `Ctrl Z`, `Ctrl S`, `Ctrl O`, `[` `]`. Help → Shortcuts & Gestures lists them all.
+* **Desktop shortcuts** (Blender-style): `Tab`, `Ctrl Tab`, `Ctrl P`/`Alt P`, `G R S W`, `E`, `Shift A`, `Shift D`, `X`, `A`/`Alt A`, `H`/`Alt H`, `I`, `T`, `F2`, `Space`, numpad views, `Home`, `F12`, `Ctrl Z`, `Ctrl S`, `Ctrl O`, `[` `]`. Help → Shortcuts & Gestures lists them all.
 
 ## AI control (MCP)
 
@@ -57,8 +64,8 @@ cargo build --release --manifest-path tools/nexusworks-mcp/Cargo.toml
 
 | Tool | What it does |
 | --- | --- |
-| `scene_inspect` | Lists every object (transform, material, light/camera settings, mesh size, modifiers, keyframes and their interpolation, texture), plus the mode, theme, brushes, animation editor, timeline, world, render settings and current file. Can also return a mesh's vertices and faces. |
-| `scene_command` | One action: `create`, `set`, `look_at`, `delete`, `duplicate`, `select`, `mesh` (build any mesh from vertices and faces), `get_mesh`, `modifier`, `edit` (extrude, subdivide, merge, fill, flip, delete, plus move/rotate/scale of the selection), `mode` (object/edit/sculpt/paint), `sculpt` (any brush along a stroke of 3D points), `sculpt_detail`, `paint` (brush strokes or fill in any colour), `texture` (create, clear, remove, save PNG), `keyframe` (with interpolation), `keyframe_edit` (list, delete, move, set values, change interpolation), `anim_editor` (timeline/dope sheet/graph), `theme`, `timeline`, `world`, `view`, `render`, `render_status`, `save`, `open`, `list_files`, `export_obj`, `new_scene`, `clear_scene`, `demo`, `undo`, `redo`. |
+| `scene_inspect` | Lists every object (transform, material, armature bones and pose, skin bindings, light/camera settings, mesh size, modifiers, keyframes and their interpolation, texture), plus the mode, theme, brushes, animation editor, timeline, world, render settings and current file. Can also return a mesh's vertices and faces. |
+| `scene_command` | One action: `create`, `set`, `look_at`, `delete`, `duplicate`, `select`, `mesh` (build any mesh from vertices and faces), `get_mesh`, `modifier`, `edit` (extrude, subdivide, merge, fill, flip, delete, plus move/rotate/scale of the selection), `mode` (object/edit/sculpt/paint/pose), `bone` (list, add, extrude, set, remove bones), `pose` (rotate, move or scale bones, reset, and keyframe the pose), `parent` (bind meshes to an armature with automatic weights, or clear it), `sculpt` (any brush along a stroke of 3D points), `sculpt_detail`, `paint` (brush strokes or fill in any colour), `texture` (create, clear, remove, save PNG), `keyframe` (with interpolation), `keyframe_edit` (list, delete, move, set values, change interpolation), `anim_editor` (timeline/dope sheet/graph), `theme`, `timeline`, `world`, `view`, `render`, `render_status`, `save`, `open`, `list_files`, `export_obj`, `new_scene`, `clear_scene`, `demo`, `undo`, `redo`. |
 | `scene_batch` | Several commands as **one undo step**. If any command fails, the whole batch is rolled back. |
 | `scene_screenshot` | PNG of the app window. With `render_image: true` it returns the latest path-traced render. |
 
@@ -87,6 +94,19 @@ Sculpting and painting from an AI (points are world-space and snap onto the surf
   {"action": "keyframe", "name": "Head", "frame": 30, "location": [0, 0, 2], "interpolation": "bounce"},
   {"action": "anim_editor", "editor": "graph"},
   {"action": "theme", "theme": "Midnight"}
+]}
+```
+
+Rigging from an AI: `create` with `"type": "armature"` takes `"preset": "human"` or a `bones` list (`name`, `head`, `tail`, `parent`, `connected`, `roll`). Bone rotations are Euler XYZ degrees in each bone's own space (Y runs along the bone):
+
+```json
+{"commands": [
+  {"action": "create", "type": "armature", "name": "Rig", "preset": "human"},
+  {"action": "create", "type": "cylinder", "name": "Arm", "location": [0.5, 0, 1.45], "rotation": [0, 90, 0], "scale": [0.07, 0.07, 0.4]},
+  {"action": "sculpt_detail", "name": "Arm", "levels": 2},
+  {"action": "parent", "names": ["Arm"], "armature": "Rig"},
+  {"action": "pose", "name": "Rig", "reset": true, "keyframe": 1},
+  {"action": "pose", "name": "Rig", "bones": {"upper_arm.L": {"rotation": [60, 0, 0]}, "forearm.L": {"rotation": [0, 0, 70]}}, "keyframe": 24, "interpolation": "ease_in_out"}
 ]}
 ```
 
@@ -140,6 +160,7 @@ NEXUS_MOBILE=1 cargo run --release  # desktop window with phone-sized UI
 | `src/edit.rs` | Edit Mode: selection, picking, operators, overlay drawing |
 | `src/sculpt.rs` | Modes, Sculpt brushes, Texture Paint (image textures, UV atlas), Tool properties |
 | `src/anim.rs` | Dope Sheet and Graph Editor |
+| `src/rig.rs` | Armatures, bones, Edit/Pose Mode, automatic weights and skinning, Bone properties |
 | `src/pathtrace.rs` | Nexus Path Tracer (BVH, progressive multi-threaded rendering) |
 | `src/files.rs` | `.nexus` save/open, OBJ export, file browser, preferences screen |
 | `src/mcp.rs` | Built-in MCP server and its tools |

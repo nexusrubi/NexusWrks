@@ -250,10 +250,10 @@ impl App {
                     let Some(i) = self.scene.objects.iter().position(|o| o.uid == uid) else { continue };
                     let mut map: std::collections::BTreeMap<i32, Key> = std::collections::BTreeMap::new();
                     for k in keys.iter().filter(|k| !sel.contains(&(uid, k.frame))) {
-                        map.insert(k.frame, *k);
+                        map.insert(k.frame, k.clone());
                     }
                     for k in keys.iter().filter(|k| sel.contains(&(uid, k.frame))) {
-                        let mut k2 = *k;
+                        let mut k2 = k.clone();
                         k2.frame += df;
                         map.insert(k2.frame, k2);
                     }
@@ -360,7 +360,7 @@ impl App {
                     let mut f = fm.a;
                     while f <= fm.b {
                         if let Some((p, r, sc)) = o.sample(f) {
-                            let k = Key { frame: 0, pos: p, rot: r, scale: sc, interp: Interp::Linear };
+                            let k = Key { frame: 0, pos: p, rot: r, scale: sc, interp: Interp::Linear, pose: Vec::new() };
                             let v = k.channel(c);
                             lo = lo.min(v);
                             hi = hi.max(v);
@@ -398,7 +398,7 @@ impl App {
             let mut x = area.x;
             while x <= area.x + area.w {
                 if let Some((p, r, sc)) = o.sample(fm.f(x)) {
-                    let k = Key { frame: 0, pos: p, rot: r, scale: sc, interp: Interp::Linear };
+                    let k = Key { frame: 0, pos: p, rot: r, scale: sc, interp: Interp::Linear, pose: Vec::new() };
                     let pt = vec2(x, vy(k.channel(c)));
                     if let Some(pp) = prev {
                         draw_line(pp.x, pp.y, pt.x, pt.y, 1.6 * s, col);

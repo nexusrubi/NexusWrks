@@ -31,6 +31,8 @@ pub enum Kind {
     Empty,
     Light,
     Camera,
+    /// A skeleton of bones (see `rig.rs`).
+    Armature,
 }
 
 impl Kind {
@@ -63,6 +65,7 @@ impl Kind {
             Kind::Empty => "Empty",
             Kind::Light => "Light",
             Kind::Camera => "Camera",
+            Kind::Armature => "Armature",
         }
     }
 
@@ -83,12 +86,13 @@ impl Kind {
             "empty" => Kind::Empty,
             "light" | "point_light" => Kind::Light,
             "camera" => Kind::Camera,
+            "armature" | "skeleton" | "rig" | "bones" => Kind::Armature,
             _ => return None,
         })
     }
 
     pub fn is_mesh(self) -> bool {
-        !matches!(self, Kind::Empty | Kind::Light | Kind::Camera)
+        !matches!(self, Kind::Empty | Kind::Light | Kind::Camera | Kind::Armature)
     }
 
     pub fn primitive(self) -> Option<MeshData> {
@@ -188,7 +192,7 @@ impl Interp {
     }
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Key {
     pub frame: i32,
     pub pos: Vec3,
@@ -197,6 +201,9 @@ pub struct Key {
     /// Interpolation towards the next keyframe.
     #[serde(default)]
     pub interp: Interp,
+    /// Armatures: the pose of every bone at this key.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pose: Vec<crate::rig::BonePose>,
 }
 
 impl Key {
@@ -306,6 +313,12 @@ pub struct Object {
     /// Changes whenever `texture` pixels change (GPU texture cache).
     #[serde(skip, default = "new_uid")]
     pub tex_rev: u64,
+    /// Bones (armature objects only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub armature: Option<crate::rig::Armature>,
+    /// Mesh deformed by an armature (parented with automatic weights).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skin: Option<crate::rig::Skin>,
     /// Unique id (stable across undo; renewed on duplicate/load).
     #[serde(skip, default = "new_uid")]
     pub uid: u64,
@@ -340,6 +353,8 @@ impl Object {
             modifiers: Vec::new(),
             smooth: matches!(kind, Kind::UvSphere | Kind::IcoSphere | Kind::Torus | Kind::Capsule),
             texture: None,
+            armature: (kind == Kind::Armature).then(crate::rig::Armature::single),
+            skin: None,
             tex_rev: next_id(),
             uid: next_id(),
             rev: next_id(),
@@ -362,7 +377,8 @@ impl Object {
     }
 
     pub fn insert_key(&mut self, frame: i32) {
-        let mut k = Key { frame, pos: self.pos, rot: self.rot, scale: self.scale, interp: Interp::Bezier };
+        let pose = self.armature.as_ref().map(|a| a.pose.clone()).unwrap_or_default();
+        let mut k = Key { frame, pos: self.pos, rot: self.rot, scale: self.scale, interp: Interp::Bezier, pose };
         match self.keys.binary_search_by_key(&frame, |k| k.frame) {
             Ok(i) => {
                 k.interp = self.keys[i].interp;
@@ -379,15 +395,15 @@ impl Object {
     /// Applies the animation at `frame` (smooth "bezier-like" easing between keys).
     /// Animated (location, rotation, scale) at `frame`, if the object has keyframes.
     pub fn sample(&self, frame: f32) -> Option<(Vec3, Vec3, Vec3)> {
-        let first = *self.keys.first()?;
-        let last = *self.keys.last().unwrap();
+        let first = self.keys.first()?;
+        let last = self.keys.last().unwrap();
         Some(if frame <= first.frame as f32 {
             (first.pos, first.rot, first.scale)
         } else if frame >= last.frame as f32 {
             (last.pos, last.rot, last.scale)
         } else {
             let i = self.keys.iter().position(|k| k.frame as f32 > frame).unwrap();
-            let (a, b) = (self.keys[i - 1], self.keys[i]);
+            let (a, b) = (&self.keys[i - 1], &self.keys[i]);
             let t = a.interp.apply((frame - a.frame as f32) / (b.frame - a.frame) as f32);
             (a.pos.lerp(b.pos, t), a.rot.lerp(b.rot, t), a.scale.lerp(b.scale, t))
         })
@@ -399,6 +415,31 @@ impl Object {
             self.rot = r;
             self.scale = s;
         }
+        if let Some(pose) = self.sample_pose(frame) {
+            let a = self.armature.as_mut().unwrap();
+            if a.pose != pose {
+                a.pose = pose;
+                self.rev = next_id();
+            }
+        }
+    }
+
+    /// Armatures: the bone pose at `frame`, if keys hold poses.
+    pub fn sample_pose(&self, frame: f32) -> Option<Vec<crate::rig::BonePose>> {
+        let n = self.armature.as_ref()?.bones.len();
+        let keys: Vec<&Key> = self.keys.iter().filter(|k| k.pose.len() == n).collect();
+        let first = *keys.first()?;
+        let last = *keys.last().unwrap();
+        if frame <= first.frame as f32 {
+            return Some(first.pose.clone());
+        }
+        if frame >= last.frame as f32 {
+            return Some(last.pose.clone());
+        }
+        let i = keys.iter().position(|k| k.frame as f32 > frame)?;
+        let (a, b) = (keys[i - 1], keys[i]);
+        let t = a.interp.apply((frame - a.frame as f32) / (b.frame - a.frame) as f32);
+        Some(a.pose.iter().zip(&b.pose).map(|(x, y)| x.lerp(y, t)).collect())
     }
 }
 

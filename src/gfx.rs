@@ -310,6 +310,7 @@ pub enum Icon {
     Sculpt,
     Minus,
     Mirror,
+    Bone,
 }
 
 /// Draws a vector icon centred at `c`, roughly `s` pixels across.
@@ -564,6 +565,18 @@ pub fn icon(ic: Icon, c: Vec2, s: f32, color: Color) {
             if ic == Icon::Sculpt {
                 draw_circle_lines(c.x + h * 0.4, c.y + h * 0.45, h * 0.3, t, color);
             }
+        }
+        Icon::Bone => {
+            // Octahedral bone, diagonal.
+            let hd = p(-0.7, 0.7);
+            let tl = p(0.75, -0.75);
+            let a = p(-0.05, 0.45);
+            let b = p(-0.45, 0.05);
+            l(hd, a);
+            l(hd, b);
+            l(a, tl);
+            l(b, tl);
+            draw_circle(hd.x, hd.y, t * 1.4, color);
         }
         Icon::Minus => {
             draw_circle_lines(c.x, c.y, h * 0.8, t, color);

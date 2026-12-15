@@ -11,6 +11,7 @@ mod panels;
 mod pathtrace;
 mod scene;
 mod sculpt;
+mod rig;
 
 use macroquad::prelude::*;
 use miniquad::conf::Icon;

@@ -33,6 +33,7 @@ pub enum Shading {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PropTab {
     Tool,
+    Bone,
     Render,
     World,
     Object,
@@ -80,6 +81,8 @@ pub enum MenuId {
     AnimEditor,
     Keys,
     Theme,
+    Armature,
+    Pose,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -164,6 +167,12 @@ pub enum Action {
     DeleteKeys,
     SelectAllKeys,
     Theme(u8),
+    AddHumanRig,
+    BoneExtrude,
+    BoneAdd,
+    ParentArmature,
+    ClearParent,
+    ClearPose,
 }
 
 pub enum MenuItem {
@@ -365,6 +374,8 @@ pub struct TDrag {
     pub edit_starts: Vec<(usize, Vec3)>,
     pub edit_inv: Mat4,
     pub pivot: Vec3,
+    /// Pose Mode bones being transformed.
+    pub rig: Option<crate::rig::RigDrag>,
 }
 
 pub enum Drag {
@@ -461,6 +472,8 @@ pub struct App {
     pub collapsed: HashSet<&'static str>,
     pub eval_cache: RefCell<HashMap<u64, (u64, Rc<EvalMesh>)>>,
     pub edit: Option<EditState>,
+    /// Armature Edit / Pose Mode.
+    pub rig: Option<crate::rig::RigState>,
     pub fonts: Fonts,
     pub logo: Texture2D,
     pub logo_small: Texture2D,
@@ -571,6 +584,7 @@ impl App {
             pending_shots: Vec::new(),
             prev_modal: Modal::Splash,
             sculpt_obj: None,
+            rig: None,
             paint_obj: None,
             stroke: None,
             brushes: Brushes::default(),
@@ -797,12 +811,27 @@ impl App {
         self.menu = None;
         if self.in_brush_mode() {
             match a {
-                Action::Add(_) | Action::New | Action::Demo | Action::Open | Action::Hide | Action::ConvertToMesh | Action::Delete | Action::Duplicate => {
+                Action::Add(_) | Action::AddHumanRig | Action::New | Action::Demo | Action::Open | Action::Hide | Action::ConvertToMesh | Action::Delete | Action::Duplicate => {
                     self.sculpt_obj = None;
                     self.paint_obj = None;
                     self.stroke = None;
                 }
                 Action::SelAll | Action::SelNone | Action::SelInvert => return,
+                _ => {}
+            }
+        }
+        // Armature Edit / Pose Mode: selection and delete act on bones.
+        if self.in_rig() {
+            let pose = self.in_pose();
+            match a {
+                Action::SelAll | Action::SelNone | Action::SelInvert => return self.rig_select_all(a),
+                Action::Delete if !pose => return self.rig_delete(),
+                Action::Delete | Action::Duplicate => return self.toast(if pose { "Bones can't be deleted in Pose Mode" } else { "Use Extrude (E) to add bones" }),
+                Action::ClearLoc if pose => return self.rig_clear_pose(0),
+                Action::ClearRot if pose => return self.rig_clear_pose(1),
+                Action::ClearScale if pose => return self.rig_clear_pose(2),
+                Action::Edit(EditOp::Extrude) if !pose => return self.rig_extrude(),
+                Action::Add(_) | Action::AddHumanRig | Action::New | Action::Demo | Action::Open | Action::Hide | Action::ConvertToMesh | Action::ParentArmature => self.rig = None,
                 _ => {}
             }
         }
@@ -812,13 +841,18 @@ impl App {
                 Action::SelAll | Action::SelNone | Action::SelInvert => return self.edit_select(a),
                 Action::Delete => return self.edit_op(EditOp::Delete),
                 Action::Duplicate => return self.toast("Use Extrude (E) in Edit Mode"),
-                Action::Add(_) | Action::New | Action::Demo | Action::Open | Action::Hide | Action::ConvertToMesh => self.edit = None,
+                Action::Add(_) | Action::AddHumanRig | Action::New | Action::Demo | Action::Open | Action::Hide | Action::ConvertToMesh | Action::ParentArmature => self.edit = None,
                 _ => {}
             }
         }
         match a {
             Action::ToggleEdit => {
-                let m = if self.mode() == Mode::Object { Mode::Edit } else { Mode::Object };
+                // Armatures, like Blender: Tab goes Pose → Edit → back to Pose.
+                let m = match self.mode() {
+                    Mode::Object | Mode::Pose => Mode::Edit,
+                    Mode::Edit if self.rig.as_ref().map_or(false, |r| r.from_pose) => Mode::Pose,
+                    _ => Mode::Object,
+                };
                 self.act(Action::SetMode(m));
             }
             Action::SetMode(m) => {
@@ -1107,6 +1141,22 @@ impl App {
                     o.selected = !o.selected && o.visible;
                 }
             }
+            Action::AddHumanRig => {
+                self.push_undo();
+                let name = self.scene.unique_name("Armature");
+                let mut o = Object::new(name, Kind::Armature);
+                o.armature = Some(crate::rig::Armature::human());
+                self.scene.deselect_all();
+                o.selected = true;
+                self.scene.objects.push(o);
+                self.scene.active = Some(self.scene.objects.len() - 1);
+                self.toast("Added Human rig - Ctrl Tab for Pose Mode");
+            }
+            Action::BoneExtrude => self.rig_extrude(),
+            Action::BoneAdd => self.rig_add_bone(),
+            Action::ParentArmature => self.ui_parent(),
+            Action::ClearParent => self.clear_parent(),
+            Action::ClearPose => self.rig_clear_pose(3),
             Action::Add(k) => {
                 self.push_undo();
                 let name = self.scene.unique_name(k.label());
@@ -1500,8 +1550,20 @@ impl App {
                 }
             }
         }
-        if k(KeyCode::Tab) && ctrl {
+        let arm_active = self.scene.active_obj().map_or(false, |o| o.armature.is_some());
+        if k(KeyCode::Tab) && ctrl && arm_active {
+            // Blender: Ctrl Tab toggles Pose Mode on armatures.
+            acts.push(Action::SetMode(if self.in_pose() { Mode::Object } else { Mode::Pose }));
+        } else if k(KeyCode::Tab) && ctrl {
             self.menu = Some((MenuId::Mode, self.ptr.pos));
+        } else if self.in_rig_edit() && !ctrl && !alt && !shift && k(KeyCode::E) {
+            acts.push(Action::BoneExtrude);
+        } else if self.in_rig_edit() && shift && k(KeyCode::A) {
+            acts.push(Action::BoneAdd);
+        } else if ctrl && k(KeyCode::P) {
+            acts.push(Action::ParentArmature);
+        } else if alt && k(KeyCode::P) {
+            acts.push(Action::ClearParent);
         } else if k(KeyCode::Tab) {
             acts.push(Action::ToggleEdit);
         } else if ctrl && shift && k(KeyCode::S) {
@@ -1778,6 +1840,10 @@ impl App {
                     self.edit_pick(&rv, self.ptr.press_pos, shift);
                     return;
                 }
+                if self.in_rig() {
+                    self.rig_pick(&rv, self.ptr.press_pos, shift);
+                    return;
+                }
                 if self.in_brush_mode() {
                     return;
                 }
@@ -1804,7 +1870,15 @@ impl App {
                 }
             }
             Drag::Transform(_) => {
-                self.autokey_selected();
+                if !self.ptr.moved {
+                    // A tap on the gizmo: put back the snapshot (undoes any jitter) and drop the step.
+                    if let Some(snap) = self.undo.pop() {
+                        self.scene = snap;
+                        self.validate_modes();
+                    }
+                } else {
+                    self.autokey_selected();
+                }
             }
             Drag::Stroke => self.end_stroke(),
             _ => {}
@@ -1822,6 +1896,18 @@ impl App {
                 continue;
             }
             let m = o.matrix();
+            if o.armature.is_some() {
+                let tol = if self.ptr.touch { 16.0 } else { 8.0 } * s;
+                if let Some(b) = self.bone_hit(rv, o, p, false, tol) {
+                    let (h, _) = self.bone_joints_world(o, false)[b];
+                    // Bones are usually inside meshes: prefer them slightly.
+                    let t = (h - ro).dot(rd).max(0.0) * 0.5;
+                    if best.map_or(true, |(bt, _)| t < bt) {
+                        best = Some((t, i));
+                    }
+                }
+                continue;
+            }
             let em = self.eval(o);
             let mut t_hit: Option<f32> = None;
             let wire: Vec<(Vec3, Vec3)> = match &em {
@@ -1877,6 +1963,9 @@ impl App {
         }
         if self.in_edit() {
             return self.edit_sel_center();
+        }
+        if self.in_rig() {
+            return self.rig_gizmo();
         }
         let o = self.scene.active_obj()?;
         if !o.selected || !o.visible {
@@ -1954,7 +2043,22 @@ impl App {
             edit_inv = mat.inverse();
             edit_starts = (0..m.verts.len()).filter(|&i| e.sel[i]).map(|i| (i, mat.transform_point3(m.verts[i]))).collect();
         }
-        let starts: Vec<(usize, Vec3, Vec3, Vec3)> = if self.in_edit() { Vec::new() } else { self
+        let mut rig_drag = None;
+        if self.in_rig_edit() {
+            (edit_starts, edit_inv) = self.rig_edit_starts();
+            if edit_starts.is_empty() {
+                self.undo.pop();
+                return;
+            }
+        } else if self.in_pose() {
+            let rd = self.rig_pose_starts();
+            if rd.pose.is_empty() {
+                self.undo.pop();
+                return;
+            }
+            rig_drag = Some(rd);
+        }
+        let starts: Vec<(usize, Vec3, Vec3, Vec3)> = if self.in_edit() || self.in_rig() { Vec::new() } else { self
             .scene
             .objects
             .iter()
@@ -1998,6 +2102,7 @@ impl App {
             edit_starts,
             edit_inv,
             pivot: origin,
+            rig: rig_drag,
         }));
     }
 
@@ -2007,6 +2112,43 @@ impl App {
         let Drag::Transform(td) = &mut self.drag else { return };
         let total = mouse - td.start_mouse;
         let snapf = |v: f32, inc: f32| if snap { (v / inc).round() * inc } else { v };
+        if let Some(rd) = td.rig.clone() {
+            // Pose Mode: bone transforms in world space, converted to each bone's pose space.
+            use crate::rig::Delta;
+            let axes = [Vec3::X, Vec3::Y, Vec3::Z];
+            let d = match td.tool {
+                Tool::Move | Tool::Select => Delta::Move(match td.axis {
+                    Some(a) => axes[a] * snapf(total.dot(td.axis_s) / td.axis_len_s * td.len_world, 0.25),
+                    None => (td.right * total.x - td.up * total.y) * td.wpp,
+                }),
+                Tool::Rotate => {
+                    let a0 = (td.last_mouse - td.center_s).to_angle();
+                    let a1 = (mouse - td.center_s).to_angle();
+                    let mut da = a1 - a0;
+                    while da > std::f32::consts::PI {
+                        da -= std::f32::consts::TAU;
+                    }
+                    while da < -std::f32::consts::PI {
+                        da += std::f32::consts::TAU;
+                    }
+                    td.acc_angle += da;
+                    td.last_mouse = mouse;
+                    let sign = if td.toward_viewer { -1.0 } else { 1.0 };
+                    let ang = snapf((td.acc_angle * sign).to_degrees(), 15.0).to_radians();
+                    let axis = td.axis.map(|a| axes[a]).unwrap_or(td.view_axis);
+                    Delta::Rotate(Quat::from_axis_angle(axis, ang))
+                }
+                Tool::Scale => {
+                    let f = match td.axis {
+                        Some(_) => 1.0 + total.dot(td.axis_s) / td.axis_len_s,
+                        None => (mouse - td.center_s).length() / (td.start_mouse - td.center_s).length().max(4.0),
+                    };
+                    Delta::Scale(td.axis, snapf(f, 0.1))
+                }
+            };
+            self.rig_pose_apply(&rd, &d);
+            return;
+        }
         if !td.edit_starts.is_empty() {
             // Edit mode: transform the selected vertices in world space around the pivot.
             let axes = [Vec3::X, Vec3::Y, Vec3::Z];
@@ -2064,6 +2206,9 @@ impl App {
                     }
                 }
                 o.touch();
+            } else if self.rig.is_some() {
+                let pts: Vec<(usize, Vec3)> = td.edit_starts.iter().map(|&(i, w0)| (i, td.edit_inv.transform_point3(xf(w0)))).collect();
+                self.rig_edit_apply(&pts);
             }
             return;
         }
@@ -2212,18 +2357,43 @@ impl App {
     /// The object's mesh after modifiers (cached until the mesh/modifiers change).
     pub fn eval(&self, o: &Object) -> Option<Rc<EvalMesh>> {
         let m = o.mesh.as_ref()?;
+        // Meshes bound to an armature also depend on its pose and both transforms.
+        let skin = self.skin_source(o);
+        let key = match skin {
+            Some((_, ao)) => {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                o.rev.hash(&mut h);
+                ao.rev.hash(&mut h);
+                for v in o.matrix().to_cols_array().iter().chain(ao.matrix().to_cols_array().iter()) {
+                    v.to_bits().hash(&mut h);
+                }
+                h.finish()
+            }
+            None => o.rev,
+        };
         let mut map = self.eval_cache.borrow_mut();
         if let Some((rev, e)) = map.get(&o.uid) {
-            if *rev == o.rev {
+            if *rev == key {
                 return Some(e.clone());
             }
         }
-        let em = Rc::new(EvalMesh::build(&apply_modifiers(m, &o.modifiers)));
+        let deformed;
+        let base = match skin {
+            Some((sk, ao)) => {
+                let mut d = m.clone();
+                d.verts = crate::rig::skin_verts(&m.verts, sk, ao.armature.as_ref().unwrap(), ao.matrix(), o.matrix());
+                deformed = d;
+                &deformed
+            }
+            None => m,
+        };
+        let em = Rc::new(EvalMesh::build(&apply_modifiers(base, &o.modifiers)));
         if map.len() > self.scene.objects.len() * 2 + 32 {
             let live: HashSet<u64> = self.scene.objects.iter().map(|o| o.uid).collect();
             map.retain(|k, _| live.contains(k));
         }
-        map.insert(o.uid, (o.rev, em.clone()));
+        map.insert(o.uid, (key, em.clone()));
         Some(em)
     }
 
@@ -2239,8 +2409,21 @@ impl App {
             gl.quad_gl.depth_test(true);
         }
         let editing = self.edit.as_ref().map(|e| e.obj);
+        let mut front_rigs = Vec::new();
         for (idx, o) in self.scene.objects.iter().enumerate() {
             if !o.visible {
+                continue;
+            }
+            if let Some(a) = &o.armature {
+                if !overlays {
+                    continue;
+                }
+                if a.in_front {
+                    front_rigs.push(idx);
+                } else {
+                    self.draw_bones(&mut batch, rv, idx, o);
+                    batch.flush();
+                }
                 continue;
             }
             let m = o.matrix();
@@ -2325,6 +2508,7 @@ impl App {
                 }
             } else if overlays {
                 let col = if o.selected { sel_col } else { Color::new(0.0, 0.0, 0.0, 0.9) };
+                // (armatures are drawn separately)
                 let edges: Vec<(Vec3, Vec3)> = wire_shape(o.kind).iter().map(|(a, b)| (m.transform_point3(*a), m.transform_point3(*b))).collect();
                 self.ribbons(&mut batch, rv, &edges, if o.selected { 1.6 } else { 1.2 }, col);
                 batch.flush();
@@ -2335,6 +2519,17 @@ impl App {
             }
         }
         batch.flush();
+        if !front_rigs.is_empty() {
+            // "In Front": bones show through meshes (each draws its own front faces only).
+            let gl = unsafe { get_internal_gl() };
+            gl.quad_gl.depth_test(false);
+            for idx in front_rigs {
+                self.draw_bones(&mut batch, rv, idx, &self.scene.objects[idx]);
+                batch.flush();
+            }
+            let gl = unsafe { get_internal_gl() };
+            gl.quad_gl.depth_test(true);
+        }
         set_default_camera();
     }
 

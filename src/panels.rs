@@ -324,12 +324,37 @@ impl App {
                 Item("Empty", "", Action::Add(Kind::Empty)),
                 Item("Light", "", Action::Add(Kind::Light)),
                 Item("Camera", "", Action::Add(Kind::Camera)),
+                Header("Armature"),
+                Item("Single Bone", "", Action::Add(Kind::Armature)),
+                Item("Human Rig", "", Action::AddHumanRig),
+            ],
+            MenuId::Armature => vec![
+                Item("Extrude Bone", "E", Action::BoneExtrude),
+                Item("Add Bone", "Shift A", Action::BoneAdd),
+                Item("Delete Bones", "X", Action::Delete),
+                Sep,
+                Item("Select All", "A", Action::SelAll),
+                Item("Pose Mode", "Ctrl Tab", Action::SetMode(Mode::Pose)),
+                Item("Object Mode", "Tab", Action::SetMode(Mode::Object)),
+            ],
+            MenuId::Pose => vec![
+                Item("Insert Keyframe", "I", Action::InsertKey),
+                Sep,
+                Item("Clear Location", "Alt G", Action::ClearLoc),
+                Item("Clear Rotation", "Alt R", Action::ClearRot),
+                Item("Clear Scale", "Alt S", Action::ClearScale),
+                Item("Clear Pose (all)", "", Action::ClearPose),
+                Sep,
+                Item("Select All", "A", Action::SelAll),
+                Item("Edit Bones", "Tab", Action::SetMode(Mode::Edit)),
+                Item("Object Mode", "Ctrl Tab", Action::SetMode(Mode::Object)),
             ],
             MenuId::Mode => vec![
                 Item("Object Mode", "", Action::SetMode(Mode::Object)),
                 Item("Edit Mode", "Tab", Action::SetMode(Mode::Edit)),
                 Item("Sculpt Mode", "", Action::SetMode(Mode::Sculpt)),
                 Item("Texture Paint", "", Action::SetMode(Mode::Paint)),
+                Item("Pose Mode", "Ctrl Tab", Action::SetMode(Mode::Pose)),
             ],
             MenuId::Sculpt => vec![
                 Header("Brushes"),
@@ -405,6 +430,9 @@ impl App {
                 Item("Shade Smooth", "", Action::ShadeSmooth(true)),
                 Item("Shade Flat", "", Action::ShadeSmooth(false)),
                 Item("Apply Modifiers", "", Action::ConvertToMesh),
+                Sep,
+                Item("Parent to Armature (Auto Weights)", "Ctrl P", Action::ParentArmature),
+                Item("Clear Parent", "Alt P", Action::ClearParent),
                 Sep,
                 Item("Duplicate Objects", "Shift D", Action::Duplicate),
                 Item("Delete", "X", Action::Delete),
@@ -625,9 +653,10 @@ impl App {
         if self.in_edit() {
             self.draw_edit_2d(&rv);
         }
+        self.draw_rig_2d(&rv);
         // Origins of selected objects
         for (i, o) in self.scene.objects.iter().enumerate() {
-            if o.selected && o.visible && !self.in_edit() {
+            if o.selected && o.visible && !self.in_edit() && !self.in_rig() {
                 if let Some(p) = rv.project(o.pos) {
                     let col = if self.scene.active == Some(i) { Theme::active() } else { Theme::sel() };
                     draw_circle(p.x, p.y, 3.5 * s, BLACK);
@@ -784,9 +813,11 @@ impl App {
         let edit = self.in_edit();
         let mode = self.mode();
         let menus: Vec<(&str, MenuId)> = match mode {
+            Mode::Edit if self.in_rig() => vec![("View", MenuId::View), ("Select", MenuId::Select), ("Armature", MenuId::Armature)],
             Mode::Edit => vec![("View", MenuId::View), ("Select", MenuId::Select), ("Mesh", MenuId::Mesh)],
             Mode::Sculpt => vec![("View", MenuId::View), ("Sculpt", MenuId::Sculpt)],
             Mode::Paint => vec![("View", MenuId::View), ("Paint", MenuId::Paint)],
+            Mode::Pose => vec![("View", MenuId::View), ("Select", MenuId::Select), ("Pose", MenuId::Pose)],
             Mode::Object => vec![("View", MenuId::View), ("Select", MenuId::Select), ("Add", MenuId::Add), ("Object", MenuId::Object)],
         };
         // Mode selector (full label when there's room, icon-only otherwise).
@@ -795,6 +826,7 @@ impl App {
             Mode::Edit => Icon::Mesh,
             Mode::Sculpt => Icon::Sculpt,
             Mode::Paint => Icon::Paint,
+            Mode::Pose => Icon::Bone,
             Mode::Object => Icon::Object,
         };
         let full_w = self.fonts.width("Texture Paint", fs) + 34.0 * s;
@@ -815,7 +847,7 @@ impl App {
         }
         let menus_w: f32 = menus.iter().map(|(l, _)| self.fonts.width(l, fs) + if self.lay.narrow { 10.0 } else { 14.0 } * s).sum();
         // On narrow screens the menus matter more than the select-mode buttons (also in the Mesh menu).
-        if edit && x + bh * 3.0 + 6.0 * s + menus_w <= limit {
+        if edit && !self.in_rig() && x + bh * 3.0 + 6.0 * s + menus_w <= limit {
             let sel_mode = self.edit.as_ref().map(|e| e.mode);
             for (ic, m) in [(Icon::SelVert, SelMode::Vert), (Icon::SelEdge, SelMode::Edge), (Icon::SelFace, SelMode::Face)] {
                 if x + bh > limit {
@@ -838,7 +870,7 @@ impl App {
             if self.text_button(br, label, open) {
                 self.open_menu(id, vec2(br.x, r.y + h));
             }
-            if !self.ptr.touch && self.menu.is_some() && !open && hit(br, self.ptr.pos) && matches!(self.menu, Some((m, _)) if matches!(m, MenuId::View | MenuId::Select | MenuId::Add | MenuId::Object | MenuId::Mesh | MenuId::Sculpt | MenuId::Paint)) {
+            if !self.ptr.touch && self.menu.is_some() && !open && hit(br, self.ptr.pos) && matches!(self.menu, Some((m, _)) if matches!(m, MenuId::View | MenuId::Select | MenuId::Add | MenuId::Object | MenuId::Mesh | MenuId::Sculpt | MenuId::Paint | MenuId::Armature | MenuId::Pose)) {
                 self.open_menu(id, vec2(br.x, r.y + h));
             }
             x += w;
@@ -870,10 +902,14 @@ impl App {
             }
             y += b + gap;
         }
-        let acts = if self.in_edit() {
-            [(Icon::Extrude, Some(Action::Edit(EditOp::Extrude))), (Icon::Grid, Some(Action::Edit(EditOp::Subdivide))), (Icon::Trash, Some(Action::Delete)), (Icon::Object, Some(Action::ToggleEdit))]
+        let acts: Vec<(Icon, Option<Action>)> = if self.in_rig_edit() {
+            vec![(Icon::Extrude, Some(Action::BoneExtrude)), (Icon::Plus, Some(Action::BoneAdd)), (Icon::Trash, Some(Action::Delete)), (Icon::Object, Some(Action::SetMode(Mode::Object)))]
+        } else if self.in_pose() {
+            vec![(Icon::Key, Some(Action::InsertKey)), (Icon::Undo, Some(Action::ClearPose)), (Icon::Object, Some(Action::SetMode(Mode::Object)))]
+        } else if self.in_edit() {
+            vec![(Icon::Extrude, Some(Action::Edit(EditOp::Extrude))), (Icon::Grid, Some(Action::Edit(EditOp::Subdivide))), (Icon::Trash, Some(Action::Delete)), (Icon::Object, Some(Action::ToggleEdit))]
         } else {
-            [(Icon::Plus, None), (Icon::Duplicate, Some(Action::Duplicate)), (Icon::Trash, Some(Action::Delete)), (Icon::Key, Some(Action::InsertKey))]
+            vec![(Icon::Plus, None), (Icon::Duplicate, Some(Action::Duplicate)), (Icon::Trash, Some(Action::Delete)), (Icon::Key, Some(Action::InsertKey))]
         };
         let (ax, mut ay) = if one_column { (x, y + 10.0 * s) } else { (x + b + 12.0 * s, tools_y) };
         let bg = Rect::new(ax - 3.0 * s, ay - 3.0 * s, b + 6.0 * s, acts.len() as f32 * (b + gap) - gap + 6.0 * s);
@@ -1234,9 +1270,17 @@ impl App {
             Some(Kind::Light) => Icon::Light,
             Some(Kind::Camera) => Icon::Camera,
             Some(Kind::Empty) => Icon::Empty,
+            Some(Kind::Armature) => Icon::Bone,
             _ => Icon::Sphere,
         };
         let mut tabs = vec![(PropTab::Render, Icon::Render, hex(0xb0b0b0)), (PropTab::World, Icon::World, hex(0xd65a5a)), (PropTab::Object, Icon::Object, hex(0xf2994a)), (PropTab::Modifiers, Icon::Wrench, hex(0x5f9bd6)), (PropTab::Data, data_icon, hex(0xe06666))];
+        let arm = self.scene.active_obj().map_or(false, |o| o.armature.is_some());
+        if arm {
+            tabs.retain(|t| t.0 != PropTab::Modifiers);
+            tabs.push((PropTab::Bone, Icon::Bone, hex(0x7fb0e0)));
+        } else if self.prop_tab == PropTab::Bone {
+            self.prop_tab = PropTab::Object;
+        }
         if self.in_brush_mode() {
             tabs.insert(0, (PropTab::Tool, if self.sculpt_obj.is_some() { Icon::Sculpt } else { Icon::Paint }, hex(0xd9a35f)));
         } else if self.prop_tab == PropTab::Tool {
@@ -1270,6 +1314,7 @@ impl App {
             PropTab::Data => self.props_data(x, &mut y, w),
             PropTab::Modifiers => self.props_modifiers(x, &mut y, w),
             PropTab::Tool => self.props_tool(x, &mut y, w),
+            PropTab::Bone => self.props_bone(x, &mut y, w),
             PropTab::World => self.props_world(x, &mut y, w),
             PropTab::Render => self.props_render(x, &mut y, w),
         }
@@ -1426,6 +1471,7 @@ impl App {
         let fx = x + lw;
         let fw = w - lw;
         match kind {
+            Kind::Armature => self.props_armature(ai, x, y, w),
             Kind::Empty => {
                 self.fonts.draw("Empties have no data", x + 8.0 * s, *y + rh / 2.0, self.fs(), Theme::text_dim());
                 *y += rh;
@@ -2171,7 +2217,12 @@ impl App {
             ("Tab", "Object / Edit Mode"),
             ("1 2 3 (Edit Mode)", "Vertex / Edge / Face select"),
             ("E / M / F (Edit Mode)", "Extrude / Merge / Fill"),
-            ("Ctrl Tab", "Mode menu (Sculpt / Texture Paint)"),
+            ("Ctrl Tab", "Mode menu  /  Pose Mode on armatures"),
+            ("Tab (armature)", "Edit bones  /  back to Pose"),
+            ("E / Shift A (bones)", "Extrude bone / add bone"),
+            ("R / G / S (Pose Mode)", "Rotate / move / scale bones"),
+            ("Alt R / Alt G / Alt S", "Clear pose rotation / location / scale"),
+            ("Ctrl P / Alt P", "Parent mesh to armature / clear"),
             ("X I S G F P (Sculpt)", "Draw / Inflate / Smooth / Grab / Flatten / Pinch"),
             ("D S E F (Paint)", "Draw / Soften / Erase / Fill"),
             ("[ ]  /  Ctrl drag", "Brush radius  /  invert brush"),
@@ -2278,6 +2329,7 @@ pub fn kind_icon(k: Kind) -> (Icon, Color) {
         Kind::Camera => (Icon::Camera, hex(0x8fc66b)),
         Kind::Light => (Icon::Light, hex(0xf0d060)),
         Kind::Empty => (Icon::Empty, hex(0xd9a35f)),
+        Kind::Armature => (Icon::Bone, hex(0x9fc0e0)),
         _ => (Icon::Mesh, hex(0xf2994a)),
     }
 }

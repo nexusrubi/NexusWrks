@@ -47,6 +47,7 @@ fn d_pct() -> f32 {
 pub enum TextPurpose {
     SaveAs,
     Rename,
+    RenameBone,
     ExportObj,
 }
 
@@ -274,7 +275,7 @@ impl App {
         }
     }
 
-    fn begin_text(&mut self, purpose: TextPurpose, initial: String) {
+    pub fn begin_text(&mut self, purpose: TextPurpose, initial: String) {
         self.text_purpose = purpose;
         self.text_input = initial;
         self.modal = Modal::TextInput;
@@ -318,7 +319,8 @@ impl App {
         }
         let n = self.scene.unique_name(n);
         self.push_undo();
-        self.scene.objects[a].name = n.clone();
+        let old = std::mem::replace(&mut self.scene.objects[a].name, n.clone());
+        self.fix_skin_names(&old, &n);
         Ok(n)
     }
 
@@ -335,6 +337,10 @@ impl App {
             },
             TextPurpose::Rename => match self.rename_active(&t) {
                 Ok(n) => self.toast(format!("Renamed to \"{n}\"")),
+                Err(e) => self.toast(e),
+            },
+            TextPurpose::RenameBone => match self.rename_bone(&t) {
+                Ok(n) => self.toast(format!("Bone renamed to \"{n}\"")),
                 Err(e) => self.toast(e),
             },
             TextPurpose::ExportObj => match self.export_obj_named(&t) {
@@ -364,6 +370,7 @@ impl App {
         let title = match self.text_purpose {
             TextPurpose::SaveAs => "Save As",
             TextPurpose::Rename => "Rename Object",
+            TextPurpose::RenameBone => "Rename Bone",
             TextPurpose::ExportObj => "Export OBJ",
         };
         let w = (360.0 * s).min(screen_width() - 20.0 * s);
@@ -390,7 +397,7 @@ impl App {
         let cancel = self.button(Rect::new(r.x + 14.0 * s, by, bw, 32.0 * s), "Cancel", false);
         let ok_label = match self.text_purpose {
             TextPurpose::SaveAs => "Save",
-            TextPurpose::Rename => "Rename",
+            TextPurpose::Rename | TextPurpose::RenameBone => "Rename",
             TextPurpose::ExportObj => "Export",
         };
         let ok = self.button(Rect::new(r.x + 22.0 * s + bw, by, bw, 32.0 * s), ok_label, true);

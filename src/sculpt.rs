@@ -17,6 +17,7 @@ pub enum Mode {
     Edit,
     Sculpt,
     Paint,
+    Pose,
 }
 
 impl Mode {
@@ -26,6 +27,7 @@ impl Mode {
             Mode::Edit => "Edit Mode",
             Mode::Sculpt => "Sculpt Mode",
             Mode::Paint => "Texture Paint",
+            Mode::Pose => "Pose Mode",
         }
     }
     pub fn from_name(n: &str) -> Option<Mode> {
@@ -34,6 +36,7 @@ impl Mode {
             "edit" | "editmode" => Some(Mode::Edit),
             "sculpt" | "sculptmode" => Some(Mode::Sculpt),
             "paint" | "texturepaint" | "texture" | "texpaint" => Some(Mode::Paint),
+            "pose" | "posemode" => Some(Mode::Pose),
             _ => None,
         }
     }
@@ -254,7 +257,13 @@ impl App {
     // ------------------------------------------------------------------ modes
 
     pub fn mode(&self) -> Mode {
-        if self.edit.is_some() {
+        if let Some(r) = &self.rig {
+            if r.edit {
+                Mode::Edit
+            } else {
+                Mode::Pose
+            }
+        } else if self.edit.is_some() {
             Mode::Edit
         } else if self.sculpt_obj.is_some() {
             Mode::Sculpt
@@ -275,6 +284,7 @@ impl App {
 
     pub fn exit_modes(&mut self) {
         self.edit = None;
+        self.rig = None;
         self.sculpt_obj = None;
         self.paint_obj = None;
         self.stroke = None;
@@ -286,7 +296,10 @@ impl App {
             return Ok(());
         }
         let prev_tab = self.prop_tab;
+        // Keep the bone selection when hopping between armature Edit/Pose Mode.
+        let prev_rig = self.rig.take();
         self.exit_modes();
+        self.rig = prev_rig.filter(|_| m == Mode::Edit || m == Mode::Pose);
         if m == Mode::Object {
             if prev_tab == PropTab::Tool {
                 self.prop_tab = PropTab::Object;
@@ -295,6 +308,24 @@ impl App {
         }
         let ai = self.scene.active.filter(|&i| i < self.scene.objects.len()).ok_or("Select a mesh object first")?;
         let o = &self.scene.objects[ai];
+        if o.armature.is_some() {
+            return match m {
+                Mode::Edit => {
+                    self.enter_rig(ai, true)?;
+                    self.toast("Edit Mode - E extrude, Shift A add bone, X delete");
+                    Ok(())
+                }
+                Mode::Pose => {
+                    self.enter_rig(ai, false)?;
+                    self.toast("Pose Mode - click a bone, rotate with R");
+                    Ok(())
+                }
+                _ => Err("Armatures have Edit and Pose Mode".into()),
+            };
+        }
+        if m == Mode::Pose {
+            return Err("Pose Mode needs an armature (Add > Armature)".into());
+        }
         if o.mesh.is_none() || !o.visible {
             return Err("Only visible mesh objects can be edited, sculpted or painted".into());
         }
@@ -322,7 +353,7 @@ impl App {
                 self.paint_obj = Some(ai);
                 self.prop_tab = PropTab::Tool;
             }
-            Mode::Object => {}
+            Mode::Object | Mode::Pose => {}
         }
         Ok(())
     }
@@ -352,6 +383,7 @@ impl App {
 
     pub fn validate_modes(&mut self) {
         self.validate_edit();
+        self.validate_rig();
         let ok = |i: Option<usize>, sc: &Scene| i.map_or(true, |i| sc.objects.get(i).map_or(false, |o| o.mesh.is_some()));
         if !ok(self.sculpt_obj, &self.scene) {
             self.sculpt_obj = None;
