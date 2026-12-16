@@ -316,6 +316,12 @@ pub enum Icon {
     Sparkle,
     Sound,
     People,
+    List,
+    Sliders,
+    Tools,
+    Persp,
+    Frame,
+    Layers,
 }
 
 /// Draws a vector icon centred at `c`, roughly `s` pixels across.
@@ -474,6 +480,54 @@ pub fn icon(ic: Icon, c: Vec2, s: f32, color: Color) {
             draw_rectangle(c.x - h * 0.25, c.y - h * 0.25, h * 1.0, h * 1.0, color);
         }
         Icon::Key => diamond(c, h * 0.7, color),
+        Icon::List => {
+            for i in -1..=1 {
+                let y = i as f32 * 0.55;
+                draw_circle(c.x - h * 0.7, c.y + y * h, t * 0.9, color);
+                l(p(-0.35, y), p(0.8, y));
+            }
+        }
+        Icon::Sliders => {
+            for (i, k) in [(-0.6f32, 0.3f32), (0.0, -0.4), (0.6, 0.2)] {
+                l(p(i, -0.85), p(i, 0.85));
+                draw_rectangle(c.x + i * h - h * 0.22, c.y + k * h - h * 0.12, h * 0.44, h * 0.24, color);
+            }
+        }
+        Icon::Tools => {
+            // A pen-like diamond.
+            let q = [p(0.0, -0.85), p(0.7, -0.15), p(0.0, 0.85), p(-0.7, -0.15)];
+            for i in 0..4 {
+                l(q[i], q[(i + 1) % 4]);
+            }
+            l(p(-0.7, -0.15), p(0.7, -0.15));
+        }
+        Icon::Persp => {
+            let q = [p(-0.45, -0.6), p(0.45, -0.6), p(0.85, 0.6), p(-0.85, 0.6)];
+            for i in 0..4 {
+                l(q[i], q[(i + 1) % 4]);
+            }
+        }
+        Icon::Frame => {
+            let k = 0.35;
+            for (sx, sy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                l(p(sx * 0.8, sy * 0.8), p(sx * (0.8 - k), sy * 0.8));
+                l(p(sx * 0.8, sy * 0.8), p(sx * 0.8, sy * (0.8 - k)));
+            }
+            draw_circle_lines(c.x, c.y, h * 0.22, t, color);
+        }
+        Icon::Layers => {
+            for (i, y) in [-0.35f32, 0.0, 0.35].iter().enumerate() {
+                let q = [p(-0.8, *y), p(0.0, y - 0.35), p(0.8, *y), p(0.0, y + 0.35)];
+                if i == 0 {
+                    for j in 0..4 {
+                        l(q[j], q[(j + 1) % 4]);
+                    }
+                } else {
+                    l(q[0], q[3]);
+                    l(q[3], q[2]);
+                }
+            }
+        }
         Icon::Menu => {
             for i in -1..=1 {
                 let y = i as f32 * 0.5;

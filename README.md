@@ -9,6 +9,8 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
 ## Features
 
 * **Blender-style layout.** The top bar has the File, Edit, Render, Window and Help menus plus workspace tabs (Layout, Modeling, Shading, Animation). The 3D viewport has a header (View, Select, Add, Object), a tool shelf, a navigation gizmo, an Outliner, a Properties editor with Render, World, Object and Material/Data tabs, a Timeline and a status bar.
+* **Phone layout:** on phones held sideways and on tablets, one icon bar on top (☰ menu, undo, redo, mode, workspace, snap, shading, view options), a side rail (Outliner, Properties, Add, Tools, AI, Play), and the Outliner / Properties as a panel floating over the 3D view only when opened.
+* **Fast viewport:** lighting runs in a GPU shader and each object's triangles are kept between frames (`NEXUS_CPU_SHADE=1` uses the old CPU shading; `NEXUS_PERF=1` prints frame timings).
 * **Themes:** Blender Dark, Blender Light, Midnight, Nexus, Forest and High Contrast (Window menu or File → Preferences; the choice is remembered). Rounded panels, collapsible property panels, and number fields you drag to change.
 * **3D viewport:**
   * Z-up world with a floor grid, coloured axes and a 3D cursor.

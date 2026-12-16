@@ -75,6 +75,9 @@ pub enum MenuId {
     Add,
     Object,
     More,
+    /// Phone layout: the ☰ menu with everything.
+    Main,
+    Workspace,
     Mode,
     Mesh,
     AddModifier,
@@ -320,6 +323,33 @@ impl RenderView {
     }
 }
 
+/// NEXUS_PERF=1: prints average CPU milliseconds per frame for named sections.
+pub fn perf_log(name: &'static str, secs: f64) {
+    use std::cell::RefCell;
+    thread_local! {
+        static ON: bool = std::env::var("NEXUS_PERF").is_ok();
+        static ACC: RefCell<Vec<(&'static str, f64, u32)>> = RefCell::new(Vec::new());
+    }
+    if !ON.with(|o| *o) {
+        return;
+    }
+    ACC.with(|a| {
+        let mut a = a.borrow_mut();
+        match a.iter_mut().find(|e| e.0 == name) {
+            Some(e) => {
+                e.1 += secs;
+                e.2 += 1;
+            }
+            None => a.push((name, secs, 1)),
+        }
+        if name == "frame" && a.iter().find(|e| e.0 == "frame").is_some_and(|e| e.2 >= 120) {
+            let line: Vec<String> = a.iter().map(|e| format!("{} {:.2}ms", e.0, e.1 * 1000.0 / e.2 as f64)).collect();
+            eprintln!("perf: {}", line.join(", "));
+            a.clear();
+        }
+    });
+}
+
 /// Batches coloured triangles into meshes small enough for macroquad's buffers.
 pub struct Batch {
     verts: Vec<Vertex>,
@@ -459,6 +489,10 @@ pub struct Layout {
     pub props: Rect,
     /// Narrow layout: the tabbed panel area holding outliner/properties.
     pub bottom: Rect,
+    /// Phone on its side: one icon bar on top, a side rail on the right, and
+    /// the Outliner / Properties as a floating panel over the 3D view.
+    pub phone: bool,
+    pub rail: Rect,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -474,6 +508,8 @@ pub struct App {
     pub prop_tab: PropTab,
     pub narrow_tab: PanelId,
     pub side_visible: bool,
+    /// Phone layout: which floating panel is open (Outliner or Props).
+    pub phone_panel: Option<PanelId>,
     pub snap: bool,
     pub autokey: bool,
     pub frame: i32,
@@ -501,6 +537,10 @@ pub struct App {
     pub scroll: HashMap<u8, f32>,
     pub collapsed: HashSet<&'static str>,
     pub eval_cache: RefCell<HashMap<u64, (u64, Rc<EvalMesh>)>>,
+    /// Built triangles per object for the scene shader (see gpu.rs).
+    pub gpu_cache: RefCell<HashMap<u64, crate::gpu::GpuMesh>>,
+    pub scene_mat: Option<Material>,
+    pub frame_no: u64,
     pub edit: Option<EditState>,
     /// Armature Edit / Pose Mode.
     pub rig: Option<crate::rig::RigState>,
@@ -602,6 +642,7 @@ impl App {
             prop_tab: PropTab::Object,
             narrow_tab: PanelId::Props,
             side_visible: true,
+            phone_panel: None,
             snap: false,
             autokey: false,
             frame: 1,
@@ -629,6 +670,9 @@ impl App {
             scroll: HashMap::new(),
             collapsed: HashSet::new(),
             eval_cache: RefCell::new(HashMap::new()),
+            gpu_cache: RefCell::new(HashMap::new()),
+            scene_mat: if std::env::var("NEXUS_CPU_SHADE").is_ok() { None } else { crate::gpu::scene_material() },
+            frame_no: 0,
             edit: None,
             fonts: Fonts::load(),
             logo,
@@ -708,6 +752,13 @@ impl App {
     // ------------------------------------------------------------------ frame
 
     pub fn frame(&mut self) {
+        let t0 = std::time::Instant::now();
+        self.frame_inner();
+        perf_log("frame", t0.elapsed().as_secs_f64());
+    }
+
+    fn frame_inner(&mut self) {
+        self.frame_no += 1;
         self.mcp_poll();
         self.net_poll();
         self.discord_poll();
@@ -718,6 +769,7 @@ impl App {
         if let Some(j) = &mut self.pt_job {
             j.poll();
         }
+        let t = std::time::Instant::now();
         self.read_input();
         self.lay = self.compute_layout();
         self.keyboard();
@@ -735,17 +787,29 @@ impl App {
         }
         // Emitters (campfires, fountains...) also run in the editor and playtests.
         self.game_emitters();
+        perf_log("update", t.elapsed().as_secs_f64());
 
         clear_background(Theme::gap());
         self.next_overlay_rects.clear();
         self.layer = 0;
         // The render screen is fullscreen: skip the editor so its depth buffer stays clean.
         if self.modal != Modal::Render {
+            let t = std::time::Instant::now();
             self.draw_viewport();
+            perf_log("viewport", t.elapsed().as_secs_f64());
+            let t = std::time::Instant::now();
             self.draw_top_bar();
+            perf_log("top", t.elapsed().as_secs_f64());
+            let t = std::time::Instant::now();
             self.draw_panels();
+            perf_log("panels", t.elapsed().as_secs_f64());
+            let t = std::time::Instant::now();
             self.draw_timeline();
             self.draw_status();
+            if self.lay.phone {
+                self.draw_rail();
+            }
+            perf_log("timeline", t.elapsed().as_secs_f64());
         }
         self.layer = 1;
         self.draw_menu();
@@ -754,7 +818,9 @@ impl App {
         self.prev_modal = self.modal;
         self.draw_toast();
         self.overlay_rects = std::mem::take(&mut self.next_overlay_rects);
+        let t = std::time::Instant::now();
         self.mcp_capture();
+        perf_log("capture", t.elapsed().as_secs_f64());
 
         if self.ptr.released || !self.ptr.down {
             self.finish_drag();
@@ -889,7 +955,25 @@ impl App {
             tl_h.min(h * 0.30)
         } else { tl_h };
         let y0 = top.h + g;
-        if narrow {
+        if self.mobile && !narrow {
+            // Phone on its side (and tablets): Axion-style layout.
+            l.phone = true;
+            let rail_w = 64.0 * s;
+            l.rail = Rect::new(w - rail_w, 0.0, rail_w, h);
+            let card_w = w - rail_w - g;
+            l.top = Rect::new(0.0, 0.0, card_w, 36.0 * s);
+            let bar = 34.0 * s;
+            let tl_h = if self.ws == Workspace::Animation || editor { (h * 0.42).clamp(bar, 190.0 * s) } else { bar };
+            l.timeline = Rect::new(0.0, h - tl_h, card_w, tl_h);
+            l.viewport = Rect::new(0.0, l.top.h, card_w, (h - tl_h - l.top.h).max(50.0));
+            l.status = Rect::new(0.0, h, card_w, 0.0);
+            let vp = l.viewport;
+            let pw = (vp.w * 0.46).min(310.0 * s);
+            let panel = Rect::new(vp.x + vp.w - pw - 6.0 * s, vp.y + 6.0 * s, pw, vp.h - 12.0 * s);
+            l.outliner = panel;
+            l.props = panel;
+            l.bottom = Rect::new(0.0, h, 0.0, 0.0);
+        } else if narrow {
             let bottom_h = if self.side_visible { (h * if self.mobile { 0.30 } else { 0.36 }).max(180.0 * s).min(h - 260.0 * s).max(120.0 * s) } else { 0.0 };
             let status_h = 0.0;
             let bottom = Rect::new(0.0, h - bottom_h - status_h, w, bottom_h);
@@ -937,6 +1021,7 @@ impl App {
             l.outliner = mv(l.outliner);
             l.props = mv(l.props);
             l.bottom = mv(l.bottom);
+            l.rail = mv(l.rail);
         }
         l
     }
@@ -2753,6 +2838,12 @@ impl App {
     }
 
     pub fn draw_scene(&self, rv: &RenderView, mode: Shading, overlays: bool) {
+        let t0 = std::time::Instant::now();
+        self.draw_scene_inner(rv, mode, overlays);
+        perf_log("scene", t0.elapsed().as_secs_f64());
+    }
+
+    fn draw_scene_inner(&self, rv: &RenderView, mode: Shading, overlays: bool) {
         set_camera(&rv.cam);
         let mut batch = Batch::new();
         if overlays {
@@ -2764,6 +2855,9 @@ impl App {
             gl.quad_gl.depth_test(true);
         }
         let editing = self.edit.as_ref().map(|e| e.obj);
+        let gpu_on = self.gpu_begin(rv, mode);
+        self.gpu_gc();
+        let t_objs = std::time::Instant::now();
         let mut front_rigs = Vec::new();
         for (idx, o) in self.scene.objects.iter().enumerate() {
             if !o.visible {
@@ -2786,8 +2880,18 @@ impl App {
             let sel_col = if is_active { Theme::active() } else { Theme::sel() };
             let in_edit = overlays && editing == Some(idx);
             if let Some(em) = self.eval(o) {
-                let wp: Vec<Vec3> = em.pos.iter().map(|p| m.transform_point3(*p)).collect();
-                if mode != Shading::Wire && !em.tris.is_empty() {
+                let need_wp = !gpu_on || mode == Shading::Wire || em.tris.is_empty() || (overlays && o.selected);
+                let wp: Vec<Vec3> = if need_wp { em.pos.iter().map(|p| m.transform_point3(*p)).collect() } else { Vec::new() };
+                let gpu_done = mode != Shading::Wire && !em.tris.is_empty() && gpu_on && {
+                    let texd = self.object_texture(o, &em);
+                    batch.flush();
+                    self.gpu_draw(o, &em, m, mode, texd.as_ref(), self.skin_source(o).is_none())
+                };
+                if gpu_done {
+                    if overlays && o.selected && !in_edit && !self.in_brush_mode() {
+                        self.draw_outline(&mut batch, rv, &em, &wp, sel_col);
+                    }
+                } else if mode != Shading::Wire && !em.tris.is_empty() {
                     let nm = Mat3::from_mat4(m.inverse().transpose());
                     let wn: Vec<Vec3> = if o.smooth { em.vnormals.iter().map(|n| (nm * *n).normalize_or_zero()).collect() } else { Vec::new() };
                     let texd = self.object_texture(o, &em);
@@ -2819,31 +2923,7 @@ impl App {
                     batch.flush();
                     batch.texture = None;
                     if overlays && o.selected && !in_edit && !self.in_brush_mode() {
-                        // Silhouette outline like Blender's selection outline.
-                        let facing: Vec<bool> = em
-                            .tris
-                            .iter()
-                            .map(|t| {
-                                let (a, b, c) = (wp[t[0] as usize], wp[t[1] as usize], wp[t[2] as usize]);
-                                (b - a).cross(c - a).dot(-rv.view_dir_at(a)) > 0.0
-                            })
-                            .collect();
-                        let mut edges = Vec::new();
-                        for (a, b, t1, t2) in &em.adj {
-                            let sil = match t2 {
-                                None => true,
-                                Some(t2) => facing[*t1 as usize] != facing[*t2 as usize],
-                            };
-                            if sil {
-                                edges.push((wp[*a as usize], wp[*b as usize]));
-                            }
-                        }
-                        // Loose edges always show.
-                        if em.tris.is_empty() {
-                            edges.extend(em.edges.iter().map(|e| (wp[e[0] as usize], wp[e[1] as usize])));
-                        }
-                        self.ribbons(&mut batch, rv, &edges, 2.0, sel_col);
-                        batch.flush();
+                        self.draw_outline(&mut batch, rv, &em, &wp, sel_col);
                     }
                 }
                 if mode == Shading::Wire || em.tris.is_empty() {
@@ -2874,6 +2954,7 @@ impl App {
             }
         }
         batch.flush();
+        perf_log("objs", t_objs.elapsed().as_secs_f64());
         if self.game.is_some() {
             self.draw_players(&mut batch, rv);
         }
@@ -2890,6 +2971,35 @@ impl App {
             gl.quad_gl.depth_test(true);
         }
         set_default_camera();
+    }
+
+    /// Blender-style selection outline: silhouette edges of the mesh.
+    fn draw_outline(&self, batch: &mut Batch, rv: &RenderView, em: &EvalMesh, wp: &[Vec3], sel_col: Color) {
+        // Silhouette outline like Blender's selection outline.
+        let facing: Vec<bool> = em
+            .tris
+            .iter()
+            .map(|t| {
+                let (a, b, c) = (wp[t[0] as usize], wp[t[1] as usize], wp[t[2] as usize]);
+                (b - a).cross(c - a).dot(-rv.view_dir_at(a)) > 0.0
+            })
+            .collect();
+        let mut edges = Vec::new();
+        for (a, b, t1, t2) in &em.adj {
+            let sil = match t2 {
+                None => true,
+                Some(t2) => facing[*t1 as usize] != facing[*t2 as usize],
+            };
+            if sil {
+                edges.push((wp[*a as usize], wp[*b as usize]));
+            }
+        }
+        // Loose edges always show.
+        if em.tris.is_empty() {
+            edges.extend(em.edges.iter().map(|e| (wp[e[0] as usize], wp[e[1] as usize])));
+        }
+        self.ribbons(batch, rv, &edges, 2.0, sel_col);
+        batch.flush();
     }
 
     /// Thick, camera-facing lines (macroquad 3D lines are 1px).

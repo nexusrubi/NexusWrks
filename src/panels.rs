@@ -27,6 +27,15 @@ impl App {
         12.5 * self.s()
     }
 
+    /// Height of the 3D view's own header (none in the phone layout: it's in the top bar).
+    pub fn vp_head(&self) -> f32 {
+        if self.lay.phone {
+            0.0
+        } else {
+            30.0 * self.s()
+        }
+    }
+
     // ------------------------------------------------------------------ widgets
 
     pub fn button(&mut self, r: Rect, label: &str, active: bool) -> bool {
@@ -288,6 +297,22 @@ impl App {
                 Item("Splash Screen", "", Action::Splash),
                 Item("Shortcuts & Gestures", "", Action::Shortcuts),
             ],
+            MenuId::Main => {
+                let mut v = vec![Header("File")];
+                v.extend(self.menu_items(MenuId::File));
+                for (t, id) in [("Edit", MenuId::Edit), ("View", MenuId::View), ("Select", MenuId::Select), ("Render", MenuId::Render)] {
+                    v.push(Header(t));
+                    v.extend(self.menu_items(id));
+                }
+                v.push(Header("Online"));
+                v.push(Item("Multiplayer", "", Action::Team));
+                v.push(Header("Window"));
+                v.extend(self.menu_items(MenuId::Window).into_iter().skip(1));
+                v.push(Header("Help"));
+                v.extend(self.menu_items(MenuId::Help));
+                v
+            }
+            MenuId::Workspace => Workspace::ALL.iter().map(|w| Item(w.label(), "", Action::Ws(*w))).collect(),
             MenuId::More => {
                 let mut v = vec![Header("Render")];
                 v.extend(self.menu_items(MenuId::Render));
@@ -528,9 +553,12 @@ impl App {
         }
         let (sw, sh) = (screen_width(), screen_height());
         w = w.min(sw - 8.0 * s);
-        let x = anchor.x.min(sw - w - 4.0 * s).max(4.0 * s);
+        let beside_rail = self.lay.phone && anchor.x >= self.lay.rail.x - 1.0;
+        let x = if beside_rail { self.lay.rail.x - w - 6.0 * s } else { anchor.x.min(sw - w - 4.0 * s).max(4.0 * s) };
         let mut y = anchor.y;
-        if y + h > sh - 4.0 * s {
+        if beside_rail {
+            y = y.min(sh - h - 4.0 * s).max(4.0 * s);
+        } else if y + h > sh - 4.0 * s {
             y = (anchor.y - h).max(4.0 * s);
         }
         let r = Rect::new(x, y, w, h.min(sh - 8.0 * s));
@@ -578,7 +606,7 @@ impl App {
         }
     }
 
-    fn open_menu(&mut self, id: MenuId, anchor: Vec2) {
+    pub(crate) fn open_menu(&mut self, id: MenuId, anchor: Vec2) {
         self.scroll.remove(&(PanelId::Menu as u8));
         self.menu = Some((id, anchor));
     }
@@ -586,6 +614,9 @@ impl App {
     // ------------------------------------------------------------------ top bar
 
     pub fn draw_top_bar(&mut self) {
+        if self.lay.phone {
+            return self.draw_phone_bar();
+        }
         let s = self.s();
         let r = self.lay.top;
         draw_rectangle(r.x, r.y, r.w, r.h, Theme::header());
@@ -768,9 +799,16 @@ impl App {
         self.draw_brush_cursor(&rv);
         self.draw_view_info(vp);
         clip(None);
-        self.draw_viewport_header(vp);
+        if !self.lay.phone {
+            self.draw_viewport_header(vp);
+        }
         self.draw_toolbar(vp);
-        self.draw_nav(vp);
+        // The floating panel covers the right of the view: keep the navigation beside it.
+        let nav_vp = match self.phone_panel {
+            Some(_) if self.lay.phone => Rect::new(vp.x, vp.y, (self.lay.props.x - 4.0 * s - vp.x).max(80.0 * s), vp.h),
+            _ => vp,
+        };
+        self.draw_nav(nav_vp);
     }
 
     fn draw_gizmo(&self, rv: &RenderView) {
@@ -841,7 +879,7 @@ impl App {
         let s = self.s();
         let fs = self.fs() * 0.95;
         let x = self.toolbar_right + 10.0 * s;
-        let y = vp.y + 30.0 * s + 14.0 * s;
+        let y = vp.y + self.vp_head() + 14.0 * s;
         let title = if self.view.cam_view {
             "Camera Perspective".to_string()
         } else {
@@ -982,13 +1020,13 @@ impl App {
             return;
         }
         let s = self.s();
-        let b = if self.ptr.touch || self.mobile { 40.0 } else { 32.0 } * s;
+        let b = if self.lay.phone { 34.0 } else if self.ptr.touch || self.mobile { 40.0 } else { 32.0 } * s;
         let x = vp.x + 6.0 * s;
-        let mut y = vp.y + 30.0 * s + 8.0 * s;
+        let mut y = vp.y + self.vp_head() + 8.0 * s;
         let tools = [(Icon::Select, Tool::Select), (Icon::Move, Tool::Move), (Icon::Rotate, Tool::Rotate), (Icon::Scale, Tool::Scale)];
         let gap = 2.0 * s;
         let total = tools.len() as f32 * (b + gap) + 10.0 * s + 4.0 * (b + gap);
-        let avail = vp.h - 30.0 * s - 16.0 * s;
+        let avail = vp.h - self.vp_head() - 16.0 * s;
         let one_column = total <= avail;
         let h1 = tools.len() as f32 * (b + gap) - gap + 6.0 * s;
         let bg = Rect::new(x - 3.0 * s, y - 3.0 * s, b + 6.0 * s, h1);
@@ -1038,7 +1076,7 @@ impl App {
         let b = if self.ptr.touch || self.mobile { 40.0 } else { 32.0 } * s;
         let gap = 2.0 * s;
         let x = vp.x + 6.0 * s;
-        let y0 = vp.y + 38.0 * s;
+        let y0 = vp.y + self.vp_head() + 8.0 * s;
         let sculpt = self.sculpt_obj.is_some();
         let brushes: Vec<(Icon, Action, bool)> = if sculpt {
             SculptBrush::ALL.iter().map(|&br| (br.icon(), Action::Sculpt(br), self.brushes.sculpt == br)).collect()
@@ -1089,7 +1127,7 @@ impl App {
     fn draw_nav(&mut self, vp: Rect) {
         let s = self.s();
         let rad = if self.lay.narrow { 36.0 } else { 40.0 } * s;
-        let c = vec2(vp.x + vp.w - rad - 10.0 * s, vp.y + 30.0 * s + rad + 8.0 * s);
+        let c = vec2(vp.x + vp.w - rad - 10.0 * s, vp.y + self.vp_head() + rad + 8.0 * s);
         let area = Rect::new(c.x - rad, c.y - rad, rad * 2.0, rad * 2.0);
         self.overlay(area);
         let rv = self.main_render_view();
@@ -1145,8 +1183,12 @@ impl App {
         // Navigation buttons below the gizmo.
         let bs = if self.ptr.touch || self.mobile { 34.0 } else { 28.0 } * s;
         let mut y = c.y + rad + 8.0 * s;
-        let items = [(Icon::Zoom, 2u8), (Icon::Hand, 3u8), (Icon::CameraView, 4u8), (Icon::Grid, 5u8)];
-        for (ic, id) in items {
+        let items: &[(Icon, u8)] = if self.lay.phone {
+            &[(Icon::Zoom, 2u8), (Icon::Hand, 3u8), (Icon::CameraView, 4u8), (Icon::Persp, 5u8), (Icon::Frame, 6u8)]
+        } else {
+            &[(Icon::Zoom, 2u8), (Icon::Hand, 3u8), (Icon::CameraView, 4u8), (Icon::Grid, 5u8)]
+        };
+        for &(ic, id) in items {
             if y + bs > vp.y + vp.h - 4.0 * s {
                 break;
             }
@@ -1156,6 +1198,7 @@ impl App {
                 2 => matches!(self.drag, Drag::NavZoom),
                 3 => matches!(self.drag, Drag::NavPan),
                 4 => self.view.cam_view,
+                6 => false,
                 _ => self.view.ortho,
             };
             let hov = self.hover(r);
@@ -1170,6 +1213,7 @@ impl App {
                     2 => self.zoom_view(1.0),
                     3 => self.act(Action::FrameSel),
                     4 => self.act(Action::ViewCamera),
+                    6 => self.act(Action::FrameSel),
                     _ => self.act(Action::TogglePersp),
                 }
             }
@@ -1192,6 +1236,9 @@ impl App {
     // ------------------------------------------------------------------ side panels
 
     pub fn draw_panels(&mut self) {
+        if self.lay.phone {
+            return self.draw_phone_panel();
+        }
         if !self.side_visible {
             return;
         }
@@ -1276,7 +1323,7 @@ impl App {
         self.fonts.draw(title, r.x + 28.0 * s, r.center().y, self.fs(), Theme::text());
     }
 
-    fn draw_outliner(&mut self, area: Rect, header: bool) {
+    pub(crate) fn draw_outliner(&mut self, area: Rect, header: bool) {
         let s = self.s();
         let mut content = area;
         if header {
@@ -1304,6 +1351,11 @@ impl App {
         let mut select: Option<usize> = None;
         let mut toggle_vis: Option<usize> = None;
         for i in 0..n {
+            // Only rows on screen cost anything (builds have hundreds of parts).
+            if y + row < content.y || y > content.y + content.h {
+                y += row;
+                continue;
+            }
             let r = Rect::new(x, y, w, row);
             let o = &self.scene.objects[i];
             let active = self.scene.active == Some(i);
@@ -1354,7 +1406,7 @@ impl App {
         }
     }
 
-    fn draw_properties(&mut self, area: Rect, header: bool) {
+    pub(crate) fn draw_properties(&mut self, area: Rect, header: bool) {
         let s = self.s();
         let mut area = area;
         if header {
