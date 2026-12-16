@@ -2,6 +2,8 @@
 
 NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. It's written in Rust with [macroquad](https://github.com/not-fl3/macroquad).
 
+**Website and downloads: https://nexusrubi.github.io/NexusWrks/**
+
 ![logo](assets/logo.png)
 
 ## Features
@@ -70,7 +72,7 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
 
 ## AI control (MCP)
 
-For remote PC control, see the [Cloudflare Worker setup](examples/cloudflare/README.md). File → Preferences → Hosted MCP copies the gateway URL. Configure the bearer key separately in the client.
+To control NexusWorks from anywhere, open File → Preferences → Hosted MCP, turn it on and tap Copy link, then add that link to ChatGPT, Claude, Gemini, Grok or Claude Code as a custom MCP connector. It connects through the RuBlender AI relay on Cloudflare (`rublender-mcp.roblenderstudio.workers.dev`). Anyone with the link can edit your scene, so keep it private; New link replaces it.
 
 
 NexusWorks runs an MCP server inside the app, at **`http://127.0.0.1:9876/mcp`** (Streamable HTTP, JSON responses). On desktop it starts automatically. On a phone, turn it on in **File → Preferences → Local MCP**.

@@ -264,7 +264,7 @@ html { overflow-x: hidden; }
 <header class="hero" id="top">
   <div class="wrap">
     <img class="logo" src="img/logo.png" alt="NexusWorks logo" width="104" height="104">
-    <div class="pill"><b id="ver">v0.7.1</b> Discord login and multiplayer are here</div>
+    <div class="pill"><b id="ver">v0.8</b> Any AI can now build in NexusWorks, from anywhere</div>
     <h1>Make 3D. <span class="grad">Make games.</span> Anywhere.</h1>
     <p class="lead">NexusWorks is a free, Blender-style 3D studio with a built-in game maker. Model, sculpt, paint, rig and animate on your phone or PC, then press Play and build multiplayer games together with friends.</p>
     <div class="btns">
@@ -429,7 +429,7 @@ html { overflow-x: hidden; }
       <div class="fc"><div class="ic c-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg></div><h3>Sound effects</h3><p>Built-in sounds for impacts, pickups and game events.</p></div>
       <div class="fc"><div class="ic c-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M7 10v4M5 12h4"/><circle cx="16" cy="11" r="1" fill="currentColor"/><circle cx="18" cy="13" r="1" fill="currentColor"/></svg></div><h3>Game maker</h3><p>15 drag-in behaviours, scripting and instant Play.</p></div>
       <div class="fc"><div class="ic c-discord"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.4"/><path d="M3 20c0-3 3-5 6-5s6 2 6 5M15 15c3 0 6 1.5 6 4.5"/></svg></div><h3>Team Create</h3><p>Edit the same scene live with friends, with chat.</p></div>
-      <div class="fc"><div class="ic c-violet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 9h.01M15 9h.01M9 15c1 1 2 1.5 3 1.5s2-.5 3-1.5"/></svg></div><h3>AI control</h3><p>A built-in MCP server lets AI assistants build with you.</p></div>
+      <div class="fc"><div class="ic c-violet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 9h.01M15 9h.01M9 15c1 1 2 1.5 3 1.5s2-.5 3-1.5"/></svg></div><h3>AI control</h3><p>Let ChatGPT, Claude, Gemini or Grok build with you, on phone or PC.</p></div>
     </div>
   </div>
 </section>
@@ -524,11 +524,11 @@ html { overflow-x: hidden; }
     <div class="rv">
       <div class="kicker" style="color:#b39dff">AI ready</div>
       <h2>Let an AI <span class="muted">build with you.</span></h2>
-      <p class="lead">NexusWorks has a built-in MCP server. Connect Claude, Cursor or any MCP client, and it can make objects, sculpt, paint, rig, animate, render, build game levels and even play-test them, while you watch it happen.</p>
+      <p class="lead">Turn on one switch and paste your private link into ChatGPT, Claude, Gemini, Grok or Claude Code. The AI can then make objects, sculpt, paint, rig, animate, render, build game levels and even play-test them, while you watch it happen.</p>
       <ul class="ticks" style="margin-top:24px">
-        <li>Four tools: <code>scene_inspect</code>, <code>scene_command</code>, <code>scene_batch</code>, <code>scene_screenshot</code></li>
-        <li>Turn it on in <b>File → Preferences → Local MCP</b> and copy the setup with one tap</li>
-        <li>Only accepts connections from your own device, unless you turn on Wi-Fi access with a token</li>
+        <li><b>Anywhere:</b> <b>File → Preferences → Hosted MCP</b>, turn it on, tap <b>Copy link</b> and add it to your AI as a custom MCP connector. Works on phone and PC, no setup</li>
+        <li><b>On this computer:</b> <b>Preferences → Local MCP</b> runs a server on your own device for Claude Code, Cursor and other desktop tools</li>
+        <li>Your link is private: tap <b>New link</b> any time to switch the old one off</li>
       </ul>
     </div>
     <div class="rv">
@@ -625,6 +625,7 @@ html { overflow-x: hidden; }
       <details><summary>Can I play with friends over the internet?</summary><p>Yes. On the same Wi-Fi it just works. Over the internet, one person runs the small NexusWorks relay server (it's in the source code, and runs on any cheap server or with Docker), and everyone connects through it.</p></details>
       <details><summary>Can I open my files on another device?</summary><p>Yes. Scenes are saved as files, and you can export models as OBJ to use in Blender and other 3D apps.</p></details>
       <details><summary>Windows says the app is unrecognised. Is it safe?</summary><p>The warning appears because the .exe isn't code-signed yet, which costs money and isn't set up for test builds. Click <b>More info → Run anyway</b>. The file is built automatically by GitHub from the project's source code.</p></details>
+      <details><summary>How do I connect ChatGPT or another AI?</summary><p>In NexusWorks open File → Preferences → Hosted MCP, turn on "Let AI apps control NexusWorks" and tap Copy link. In your AI app add a custom MCP connector (sometimes called a connector or MCP server) and paste the link. Keep NexusWorks open while the AI works, and don't share the link: anyone who has it can edit your scene.</p></details>
       <details><summary>What is MCP?</summary><p>The Model Context Protocol is a standard way for AI assistants to use apps. With it turned on, an assistant like Claude can see and change your scene using the same tools you do.</p></details>
     </div>
   </div>
@@ -638,7 +639,8 @@ html { overflow-x: hidden; }
       <h2>Getting better, fast.</h2>
     </div>
     <div class="tl rv">
-      <div class="v"><h3>0.7.1 <small>Latest</small></h3><p>Right-sized UI on big iPhones (16, Plus, Pro Max), landscape that stays clear of the Dynamic Island, scrolling windows, and the downloads website.</p></div>
+      <div class="v"><h3>0.8 <small>Latest</small></h3><p>Hosted MCP: connect ChatGPT, Claude, Gemini, Grok or Claude Code from anywhere with one private link, through the NexusWorks AI relay on Cloudflare.</p></div>
+      <div class="v"><h3>0.7.1 <small>Fixes</small></h3><p>Right-sized UI on big iPhones (16, Plus, Pro Max), landscape that stays clear of the Dynamic Island, scrolling windows, and the downloads website.</p></div>
       <div class="v"><h3>0.7 <small>Accounts</small></h3><p>Log in with Discord, Discord names and avatars in multiplayer, and Discord-only rooms.</p></div>
       <div class="v"><h3>0.6 <small>Game maker</small></h3><p>Play mode, 15 game behaviours, scripting, Team Create, internet multiplayer through a relay, Discord invites, and much richer VFX.</p></div>
       <div class="v"><h3>0.5 <small>Physics</small></h3><p>Physics playtest with rigid and squishy parts, visual and sound effects, and one-tap MCP setup.</p></div>
