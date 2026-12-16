@@ -142,8 +142,10 @@ fn new_session(base: &str) -> Result<Session, String> {
 }
 
 fn worker(base: String, mut session: Session, shared: Arc<Mutex<Shared>>, tx: Sender<Request>, stop: Arc<AtomicBool>) {
-    let mut wait = Duration::from_millis(900);
+    let mut wait = Duration::from_millis(250);
     let mut fails = 0u32;
+    // Starts "recently active": someone who just switched the link on is about to use it.
+    let mut last_job = std::time::Instant::now();
     while !stop.load(Ordering::Relaxed) {
         if session.token.is_empty() {
             match new_session(&base) {
@@ -169,10 +171,15 @@ fn worker(base: String, mut session: Session, shared: Arc<Mutex<Shared>>, tx: Se
                     let _ = post(&format!("{base}/resolve/{}", session.token), Some(&session.owner), &json!({"id": id, "result": result}));
                     shared.lock().unwrap().jobs_done += 1;
                     // Busy: look again straight away (AIs send bursts of commands).
-                    wait = Duration::from_millis(150);
+                    wait = Duration::from_millis(100);
+                    last_job = std::time::Instant::now();
                     continue;
                 }
-                wait = (wait + Duration::from_millis(100)).min(Duration::from_millis(1200));
+                // Stay quick for a while after the AI was active (it usually sends
+                // the next command within seconds), then ease off to save requests.
+                let quiet = last_job.elapsed();
+                let cap = if quiet < Duration::from_secs(90) { 250 } else if quiet < Duration::from_secs(600) { 600 } else { 1000 };
+                wait = (wait + Duration::from_millis(50)).min(Duration::from_millis(cap));
             }
             Ok((401 | 403 | 404, _)) => {
                 // The relay forgot this link (expired or revoked): make a new one.

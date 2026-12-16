@@ -342,6 +342,8 @@ impl App {
                 Item("Fence", "", Action::AddBuild("fence", "{}")),
                 Item("Castle", "", Action::AddBuild("castle", "{}")),
                 Item("Obby Course", "", Action::AddBuild("obby", "{}")),
+                Item("Stack of Blocks", "", Action::AddBuild("stack", r#"{"count":6}"#)),
+                Item("Brick Wall", "", Action::AddBuild("brick_wall", "{}")),
                 Header("Armature"),
                 Item("Single Bone", "", Action::Add(Kind::Armature)),
                 Item("Human Rig", "", Action::AddHumanRig),

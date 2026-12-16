@@ -15,7 +15,8 @@ pub const CATALOG: &str = "\
 house (alias home, cabin, cottage; params: width 10, depth 8, floors 1-5, wall_height 3, roof gable|flat|none, interior true = furnished living room, bedroom, kitchen + dining, ceiling lights; stairs between floors; wall_color, roof_color, trim_color, floor_color), \
 room (params type living_room|bedroom|kitchen|office|bathroom|dining, width, depth; open-front cutaway with walls, floor, furniture, light), \
 furniture: table, chair, sofa, armchair, bed, nightstand, wardrobe, bookshelf, desk (with monitor), office_chair, tv, counter (kitchen counter with sink + stove), fridge, lamp (floor lamp), ceiling_light, rug, plant, toilet, bathtub, sink, \
-outdoor: tree (oak), pine (pine tree), bush, rock, fence (length), street_lamp, bench, car, crate, chest, sword, well, tower (castle tower), castle, bridge (length), obby (platform parkour course), shop (market stall)";
+outdoor: tree (oak), pine (pine tree), bush, rock, fence (length), street_lamp, bench, car, crate, chest, sword, well, tower (castle tower), castle, bridge (length), obby (platform parkour course), shop (market stall), \
+blocks: stack (count 5, size 1, color or rainbow true, gap, twist degrees per block), block_pyramid (levels 4, size 1), brick_wall (length 6, height 2, brick size 0.5)";
 
 /// The guide AIs get: what exists beyond the basic shapes and how to build well.
 pub fn guide() -> Value {
@@ -266,6 +267,9 @@ fn canonical(what: &str) -> Option<&'static str> {
         "bridge" => "bridge",
         "obby" | "parkour" | "obstacle_course" => "obby",
         "shop" | "stall" | "market_stall" | "store" => "shop",
+        "stack" | "block_stack" | "stack_of_blocks" | "tower_of_blocks" | "block_tower" | "blocks" | "pile" => "stack",
+        "block_pyramid" | "pyramid_of_blocks" | "step_pyramid" => "block_pyramid",
+        "brick_wall" | "wall" | "block_wall" | "wall_of_blocks" => "brick_wall",
         _ => return None,
     })
 }
@@ -325,6 +329,9 @@ pub fn build(what: &str, p: &Value, org: Vec3, yaw: f32) -> Result<Vec<Part>, St
         "bridge" => bridge(&mut b, num(p, &["length", "l"], 12.0), col(p, &["color"], WOOD)),
         "obby" => obby(&mut b, num(p, &["count", "stages"], 10.0) as usize),
         "shop" => shop(&mut b, col(p, &["color", "awning_color"], 0xd94b4b)),
+        "stack" => stack(&mut b, p),
+        "block_pyramid" => block_pyramid(&mut b, p),
+        "brick_wall" => brick_wall(&mut b, p),
         _ => unreachable!(),
     }
     Ok(b.parts)
@@ -1271,6 +1278,67 @@ fn shop(b: &mut B, c: Color) {
     }
 }
 
+/// Colour for block `i`: one colour, or a rainbow.
+fn block_color(p: &Value, i: usize) -> Color {
+    const RAINBOW: [u32; 7] = [0xe74c3c, 0xe67e22, 0xf1c40f, 0x2ecc71, 0x3498db, 0x5b4bd6, 0x9b59b6];
+    if p.get("color").is_none() || flag(p, "rainbow", false) {
+        rgb(RAINBOW[i % RAINBOW.len()])
+    } else {
+        col(p, &["color"], 0xcccccc)
+    }
+}
+
+fn stack(b: &mut B, p: &Value) {
+    let n = (num(p, &["count", "blocks", "height"], 5.0).round() as usize).clamp(1, 200);
+    let s = num(p, &["size"], 1.0).clamp(0.05, 50.0);
+    let gap = num(p, &["gap"], 0.0).max(0.0);
+    let twist = num(p, &["twist"], 0.0);
+    for i in 0..n {
+        let z = i as f32 * (s + gap);
+        b.add(&format!("Block {}", i + 1), Sh::Box, vec3(0.0, 0.0, z + s / 2.0), Vec3::splat(s), block_color(p, i)).tilt(vec3(0.0, 0.0, twist * i as f32)).rough(0.5);
+    }
+}
+
+fn block_pyramid(b: &mut B, p: &Value) {
+    let levels = (num(p, &["levels", "count", "height"], 4.0).round() as usize).clamp(1, 20);
+    let s = num(p, &["size"], 1.0).clamp(0.05, 50.0);
+    let mut k = 0;
+    for l in 0..levels {
+        let side = levels - l;
+        let start = -(side as f32 - 1.0) * s / 2.0;
+        for x in 0..side {
+            for y in 0..side {
+                k += 1;
+                let c = vec3(start + x as f32 * s, start + y as f32 * s, l as f32 * s + s / 2.0);
+                b.add(&format!("Level {} Block {k}", l + 1), Sh::Box, c, Vec3::splat(s * 0.98), block_color(p, l)).rough(0.5);
+            }
+        }
+    }
+}
+
+fn brick_wall(b: &mut B, p: &Value) {
+    let len = num(p, &["length", "width"], 6.0).clamp(0.5, 100.0);
+    let h = num(p, &["height"], 2.0).clamp(0.2, 30.0);
+    let bs = num(p, &["brick", "size"], 0.5).clamp(0.1, 5.0);
+    let (bw, bh) = (bs, bs / 2.0);
+    let rows = (h / bh).round().max(1.0) as usize;
+    let c = col(p, &["color"], 0xa5482f);
+    let mut k = 0;
+    for r in 0..rows {
+        let shift = if r % 2 == 1 { bw / 2.0 } else { 0.0 };
+        let mut x = -len / 2.0 - shift;
+        while x < len / 2.0 - 0.001 {
+            let (a, e) = (x.max(-len / 2.0), (x + bw).min(len / 2.0));
+            if e - a > 0.01 {
+                k += 1;
+                let tone = 0.88 + 0.12 * (((k * 7919) % 13) as f32 / 12.0);
+                b.bx(&format!("Brick {k}"), vec3(a + 0.005, -bh / 2.0, r as f32 * bh + 0.005), vec3(e - 0.005, bh / 2.0, (r + 1) as f32 * bh - 0.005), Color::new(c.r * tone, c.g * tone, c.b * tone, 1.0)).rough(0.9);
+            }
+            x += bw;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1279,7 +1347,7 @@ mod tests {
     fn every_build_makes_parts() {
         for w in [
             "house", "room", "table", "chair", "sofa", "armchair", "bed", "nightstand", "wardrobe", "bookshelf", "desk", "office_chair", "tv", "counter", "fridge", "lamp", "ceiling_light", "rug", "plant", "toilet", "bathtub", "sink", "tree", "pine", "bush", "rock",
-            "fence", "street_lamp", "bench", "car", "crate", "chest", "sword", "well", "tower", "castle", "bridge", "obby", "shop", "Pine Tree", "Street Lamp", "kitchen", "bedroom",
+            "fence", "street_lamp", "bench", "car", "crate", "chest", "sword", "well", "tower", "castle", "bridge", "obby", "shop", "stack", "block_pyramid", "brick_wall", "Stack", "Pine Tree", "Street Lamp", "kitchen", "bedroom",
         ] {
             let parts = build(w, &serde_json::json!({}), Vec3::ZERO, 0.0).unwrap();
             assert!(!parts.is_empty(), "{w}");

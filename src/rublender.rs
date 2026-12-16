@@ -256,6 +256,28 @@ pub fn translate(op: &Value) -> Result<Step, String> {
                 "rig" => return Err("Roblox R6 rigs aren't available in NexusWorks yet. Build the character from parts, or use an armature in NexusWorks itself.".into()),
                 _ => {}
             }
+            // count + offset: a row or stack of copies in one command.
+            let count = op.get("count").and_then(|v| v.as_u64()).unwrap_or(1).clamp(1, 200) as usize;
+            if count > 1 && kind == "mesh" {
+                let base = arg_v3(op, "position")?.unwrap_or(Vec3::ZERO);
+                let sc = arg_v3(op, "scale")?.unwrap_or(Vec3::ONE);
+                let off = arg_v3(op, "offset")?.unwrap_or(Vec3::new(0.0, sc.y, 0.0));
+                let stem = name_of(op).unwrap_or_else(|| op.get("shape").and_then(|v| v.as_str()).unwrap_or("Block").to_string());
+                let mut all = Vec::new();
+                for i in 0..count {
+                    let mut o = op.clone();
+                    if let Some(m) = o.as_object_mut() {
+                        m.remove("count");
+                        m.remove("offset");
+                    }
+                    o["name"] = json!(format!("{stem} {}", i + 1));
+                    o["position"] = j(base + off * i as f32);
+                    if let Step::Cmds(c) = translate(&o)? {
+                        all.extend(c);
+                    }
+                }
+                return Ok(Step::Cmds(all));
+            }
             let mut m = Map::new();
             m.insert("action".into(), json!("create"));
             if let Some(n) = name_of(op) {
@@ -668,6 +690,7 @@ pub fn inspect_to_rb(nw: &Value) -> Value {
             ],
             "interiors": "Prompts about a house/home/building with an inside, rooms or furniture: use prefab House (furnished living room, bedroom, kitchen + dining, lights, stairs for floors > 1) or prefab Room with params.type living_room|bedroom|kitchen|dining|office|bathroom. To see inside: scene_command with name 'House' and visible false hides the whole build; group ops below can hide just the roof.",
             "groups": "Builds are listed under groups. Use a group name (or a name prefix like 'House/Roof' or 'House/Kitchen') as name in transform (position moves its bottom centre), delete, duplicate, visibility (visible false hides, e.g. name 'House/Roof' opens the house up) and material (color recolours all of it). Extra action 'group' (if your client allows it): name, op move|rotate (rotation [0,y,0])|delete|duplicate|hide|show|color|list, part (only parts whose name contains it).",
+            "speed": "Every tool call costs seconds, so use as few as possible: put all the steps of a build in ONE scene_batch (up to 500 operations), make rows and stacks with create count + offset (e.g. count 10, offset [0,1,0] stacks 10 blocks), use prefabs (Stack, Block Pyramid, Brick Wall, House...) for whole models, and inspect/screenshot only at the start and end.",
             "tips": "Plan in metres (door 2.1, storey 3, table 0.75, chair seat 0.45). Start from prefabs, then add your own details with create (Wedge for ramps/roofs, Pyramid, Rounded Cube for soft furniture) and material. Screenshot to check."
         }
     });
@@ -748,5 +771,14 @@ mod tests {
         assert!(translate(&json!({"action": "prefab", "preset": "Spaceship"})).unwrap_err().contains("house"));
         let Step::Cmds(c) = translate(&json!({"action": "prefab", "preset": "Coin"})).unwrap() else { panic!() };
         assert_eq!(c[0]["action"], "add_game_part");
+    }
+
+    #[test]
+    fn create_count_makes_a_stack() {
+        let Step::Cmds(c) = translate(&json!({"action": "create", "shape": "Cube", "name": "B", "count": 3, "position": [0, 0.5, 0]})).unwrap() else { panic!() };
+        let creates: Vec<&Value> = c.iter().filter(|v| v["action"] == "create").collect();
+        assert_eq!(creates.len(), 3);
+        assert_eq!(creates[2]["name"], "B 3");
+        assert_eq!(creates[2]["location"], json!([0.0, 0.0, 2.5]));
     }
 }
