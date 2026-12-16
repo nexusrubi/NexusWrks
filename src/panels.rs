@@ -240,6 +240,7 @@ impl App {
                     Item("Save", "Ctrl S", Action::Save),
                     Item("Save As...", "Shift Ctrl S", Action::SaveAs),
                     Item("Export OBJ", "Ctrl E", Action::ExportObj),
+                    Item("Export to Roblox (.rbxm)", "", Action::ExportRoblox),
                     Sep,
                     Item("Multiplayer...", "", Action::Team),
                     Item("Preferences...", "", Action::Prefs),
@@ -478,6 +479,7 @@ impl App {
                 Item("Shade Flat", "", Action::ShadeSmooth(false)),
                 Item("Apply Modifiers", "", Action::ConvertToMesh),
                 Sep,
+                Item("Parent to Active Object", "", Action::ParentToActive),
                 Item("Parent to Armature (Auto Weights)", "Ctrl P", Action::ParentArmature),
                 Item("Clear Parent", "Alt P", Action::ClearParent),
                 Sep,
@@ -1819,6 +1821,41 @@ impl App {
                     }
                     *y += rh + 2.0 * s;
                 }
+                crate::mesh::Modifier::Displace { strength, scale, seed } => {
+                    for (lab, key, val, step, lo, hi) in [("Strength", "ds", strength, 0.01f32, -10.0f32, 10.0f32), ("Scale", "dc", scale, 0.05, 0.01, 100.0), ("Seed", "dd", seed, 1.0, 0.0, 9999.0)] {
+                        row(self, y, lab);
+                        if let Some(v) = self.field(&id(key), Rect::new(fx, *y, fw, rh), "", *val, step * 0.1, step, 2, "", lo, hi, None) {
+                            *val = v;
+                        }
+                        *y += rh + 2.0 * s;
+                    }
+                }
+                crate::mesh::Modifier::Taper { factor, axis } => {
+                    row(self, y, "Factor");
+                    if let Some(v) = self.field(&id("tf"), Rect::new(fx, *y, fw, rh), "", *factor, 0.005, 0.1, 2, "", -5.0, 5.0, None) {
+                        *factor = v;
+                    }
+                    *y += rh + 2.0 * s;
+                    row(self, y, "Axis (0 X, 1 Y, 2 Z)");
+                    if let Some(v) = self.field(&id("ta"), Rect::new(fx, *y, fw, rh), "", *axis as f32, 0.05, 1.0, 0, "", 0.0, 2.0, None) {
+                        *axis = v.round() as u32;
+                    }
+                    *y += rh + 2.0 * s;
+                }
+                crate::mesh::Modifier::Inflate { amount } => {
+                    row(self, y, "Amount");
+                    if let Some(v) = self.field(&id("ia"), Rect::new(fx, *y, fw, rh), "", *amount, 0.002, 0.05, 3, " m", -10.0, 10.0, None) {
+                        *amount = v;
+                    }
+                    *y += rh + 2.0 * s;
+                }
+                crate::mesh::Modifier::Decimate { ratio } => {
+                    row(self, y, "Ratio");
+                    if let Some(v) = self.field(&id("dr"), Rect::new(fx, *y, fw, rh), "", *ratio, 0.005, 0.05, 2, "", 0.02, 1.0, None) {
+                        *ratio = v;
+                    }
+                    *y += rh + 2.0 * s;
+                }
                 crate::mesh::Modifier::Twist { angle } => {
                     row(self, y, "Angle");
                     if let Some(v) = self.field(&id("a"), Rect::new(fx, *y, fw, rh), "", *angle, 0.5, 15.0, 0, "°", -3600.0, 3600.0, None) {
@@ -2130,6 +2167,21 @@ impl App {
             diamond(c, 4.5 * s, if *sel { Theme::key() } else { hex(0xdddddd) });
         }
         ry += row_h + 2.0 * s;
+        // Sounds row: a bar per timeline sound, as long as the sound.
+        let clips: Vec<(String, i32, f32)> = self.scene.objects.iter().filter_map(|o| o.sfx.as_ref().map(|c| (c.preset.clone(), c.frame, c.duration()))).collect();
+        if !clips.is_empty() && ry + row_h <= body.y + body.h {
+            self.fonts.draw("Sounds", body.x + 6.0 * s, ry + row_h / 2.0, fs * 0.85, Theme::text_dim());
+            for (label, f, dur) in &clips {
+                let x0 = fx(*f as f32);
+                let x1 = fx(*f as f32 + dur * self.fps).max(x0 + 6.0 * s);
+                draw_rectangle(x0, ry + 3.0 * s, x1 - x0, row_h - 6.0 * s, Color::new(1.0, 0.72, 0.2, 0.55));
+                draw_line(x0, ry + 2.0 * s, x0, ry + row_h - 2.0 * s, 2.0 * s, Color::new(1.0, 0.8, 0.3, 1.0));
+                if x1 - x0 > 40.0 * s {
+                    self.fonts.draw(label, x0 + 4.0 * s, ry + row_h / 2.0, fs * 0.75, BLACK);
+                }
+            }
+            ry += row_h + 2.0 * s;
+        }
         let sel_objs: Vec<(String, Vec<i32>)> = self.scene.objects.iter().filter(|o| o.selected && !o.keys.is_empty()).map(|o| (o.name.clone(), o.keys.iter().map(|k| k.frame).collect())).collect();
         for (name, keys) in sel_objs {
             if ry + row_h > body.y + body.h {

@@ -311,3 +311,74 @@ impl App {
         Ok(json!({"played": s.label(), "sounds_loaded": self.sounds.as_ref().map_or(0, |b| b.len())}))
     }
 }
+
+impl App {
+    /// `sfx`: puts a sound on the timeline (a speaker object that plays at `frame`).
+    pub fn mcp_sfx(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
+        use crate::scene::{Kind, Object};
+        use crate::sfx::{clean_layers, preset_name, preset_names, Clip, Layer};
+        let name = c.get("name").and_then(|v| v.as_str());
+        let existing = name.and_then(|n| self.scene.find(n)).filter(|&i| self.scene.objects[i].sfx.is_some());
+        let preset = c.get("preset").and_then(|v| v.as_str());
+        let proper = match preset {
+            Some(p) => Some(preset_name(p).ok_or_else(|| format!("sfx presets: {} — or pass \"layers\" to design a custom sound", preset_names().join(", ")))?),
+            None => None,
+        };
+        let layers = match c.get("layers") {
+            Some(v) if !v.is_null() => {
+                let l: Vec<Layer> = serde_json::from_value(v.clone()).map_err(|e| format!("layers: {e}"))?;
+                Some(clean_layers(l)?)
+            }
+            _ => None,
+        };
+        self.undo_point(undo);
+        let mut clip = existing.and_then(|i| self.scene.objects[i].sfx.clone()).unwrap_or(Clip { preset: "Blip".into(), frame: self.frame, volume: 1.0, pitch: 1.0, looped: false, layers: None });
+        if let Some(p) = proper {
+            clip.preset = p.into();
+            clip.layers = None;
+        }
+        if let Some(l) = layers {
+            clip.layers = Some(l);
+            clip.preset = c.get("sound_name").and_then(|v| v.as_str()).or(name).unwrap_or("Custom").into();
+        }
+        if let Some(f) = c.get("frame").and_then(|v| v.as_f64()) {
+            clip.frame = (f as i32).max(0);
+        }
+        if let Some(v) = c.get("volume").and_then(|v| v.as_f64()) {
+            clip.volume = (v as f32).clamp(0.0, 4.0);
+        }
+        if let Some(v) = c.get("pitch").and_then(|v| v.as_f64()) {
+            clip.pitch = (v as f32).clamp(0.1, 4.0);
+        }
+        if let Some(v) = c.get("loop").and_then(|v| v.as_bool()) {
+            clip.looped = v;
+        }
+        let dur = clip.duration();
+        let i = match existing {
+            Some(i) => i,
+            None => {
+                let n = self.scene.unique_name(name.unwrap_or(&format!("Sound {}", clip.preset)));
+                let mut o = Object::new(n, Kind::Empty);
+                o.scale = Vec3::splat(0.4);
+                o.color = Color::from_rgba(255, 196, 64, 255);
+                self.scene.objects.push(o);
+                self.scene.objects.len() - 1
+            }
+        };
+        if let Some(p) = vec3_arg(c, "location")? {
+            self.scene.objects[i].pos = p;
+        }
+        if let Some(p) = c.get("parent").and_then(|v| v.as_str()) {
+            let pi = self.scene.find(p).ok_or_else(|| format!("no object named \"{p}\""))?;
+            self.scene.set_parent(i, Some(pi))?;
+        }
+        let frame = clip.frame;
+        let preset = clip.preset.clone();
+        self.scene.objects[i].sfx = Some(clip);
+        let end = frame + (dur * self.fps).ceil() as i32;
+        if end > self.frame_end && end < 3600 {
+            self.frame_end = end;
+        }
+        Ok(json!({"name": self.scene.objects[i].name, "sound": preset, "frame": frame, "duration": ((dur as f64) * 100.0).round() / 100.0, "location": v3j(self.scene.objects[i].pos)}))
+    }
+}

@@ -53,6 +53,7 @@ pub enum TextPurpose {
     Rename,
     RenameBone,
     ExportObj,
+    ExportRoblox,
     PlayerName,
     JoinCode,
     Relay,
@@ -346,6 +347,14 @@ impl App {
         Ok(path)
     }
 
+    /// Writes a Roblox file (see `rbx_export`) into the documents folder.
+    pub fn export_roblox_named(&mut self, name: &str, what: crate::rbx_export::What, rig: Option<&str>, format: &str) -> Result<(PathBuf, crate::rbx_export::Export), String> {
+        let mut e = self.roblox_export(what, rig, format, name)?;
+        let path = docs_dir().join(format!("{}.{}", clean_name(name), e.ext));
+        std::fs::write(&path, std::mem::take(&mut e.bytes)).map_err(|err| format!("{}: {err}", path.display()))?;
+        Ok((path, e))
+    }
+
     pub fn export_obj_named(&mut self, name: &str) -> Result<PathBuf, String> {
         let path = docs_dir().join(format!("{}.obj", clean_name(name)));
         std::fs::write(&path, obj_text(self)).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -408,6 +417,7 @@ impl App {
         self.push_undo();
         let old = std::mem::replace(&mut self.scene.objects[a].name, n.clone());
         self.fix_skin_names(&old, &n);
+        self.scene.renamed(&old, &n);
         Ok(n)
     }
 
@@ -429,6 +439,10 @@ impl App {
             TextPurpose::RenameBone => match self.rename_bone(&t) {
                 Ok(n) => self.toast(format!("Bone renamed to \"{n}\"")),
                 Err(e) => self.toast(e),
+            },
+            TextPurpose::ExportRoblox => match self.export_roblox_named(&t, crate::rbx_export::What::Scene, None, "rbxm") {
+                Ok((p, _)) => self.toast(format!("Exported {} - in Roblox Studio: right-click Workspace > Insert from File", p.file_name().and_then(|s| s.to_str()).unwrap_or(""))),
+                Err(e) => self.toast(format!("Export failed: {e}")),
             },
             TextPurpose::ExportObj => match self.export_obj_named(&t) {
                 Ok(p) => self.toast(format!("Exported {}", p.file_name().and_then(|s| s.to_str()).unwrap_or(""))),
@@ -523,6 +537,7 @@ impl App {
             TextPurpose::Rename => "Rename Object",
             TextPurpose::RenameBone => "Rename Bone",
             TextPurpose::ExportObj => "Export OBJ",
+            TextPurpose::ExportRoblox => "Export to Roblox (.rbxm)",
             TextPurpose::PlayerName => "Your Name",
             TextPurpose::JoinCode => "Join a Session - invite code",
             TextPurpose::Relay => "Relay Server (for internet play)",
@@ -548,7 +563,7 @@ impl App {
             macroquad::miniquad::window::show_keyboard(true);
         }
         let hint = match self.text_purpose {
-            TextPurpose::SaveAs | TextPurpose::ExportObj => format!("in {}", docs_dir().display()),
+            TextPurpose::SaveAs | TextPurpose::ExportObj | TextPurpose::ExportRoblox => format!("in {}", docs_dir().display()),
             TextPurpose::JoinCode => "e.g. 192.168.1.20 (same Wi-Fi) or ROOM@relay.example.com".into(),
             TextPurpose::Relay => "host[:port] of a nexus-relay server; empty = same Wi-Fi only".into(),
             TextPurpose::Webhook => "Discord: Server Settings > Integrations > Webhooks > Copy URL".into(),
@@ -570,7 +585,7 @@ impl App {
         let ok_label = match self.text_purpose {
             TextPurpose::SaveAs => "Save",
             TextPurpose::Rename | TextPurpose::RenameBone => "Rename",
-            TextPurpose::ExportObj => "Export",
+            TextPurpose::ExportObj | TextPurpose::ExportRoblox => "Export",
             TextPurpose::JoinCode => "Join",
             TextPurpose::Chat => "Send",
             _ => "OK",

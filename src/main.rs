@@ -24,6 +24,8 @@ mod mesh;
 mod shapes;
 mod blueprints;
 mod mcp_build;
+mod r6;
+mod rbx_export;
 mod panels;
 mod pathtrace;
 mod physics;

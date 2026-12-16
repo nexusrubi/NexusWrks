@@ -121,6 +121,7 @@ pub enum Action {
     Redo,
     Duplicate,
     Delete,
+    ParentToActive,
     InsertKey,
     ClearKeys,
     Render,
@@ -161,6 +162,7 @@ pub enum Action {
     SaveAs,
     Open,
     ExportObj,
+    ExportRoblox,
     ConvertToMesh,
     AddModifier(u8),
     Prefs,
@@ -507,6 +509,10 @@ pub struct App {
     pub phys_world: crate::physics::PhysWorld,
     pub fx: crate::fx::Fx,
     pub sounds: Option<crate::sfx::SoundBank>,
+    /// Synthesised timeline sounds (by recipe and pitch).
+    /// False until the first played frame (so a sound on the start frame plays).
+    pub play_started: bool,
+    pub clip_cache: std::collections::HashMap<String, macroquad::audio::Sound>,
     pub sounds_this_frame: u32,
     // Game maker
     pub game: Option<crate::game::GameRun>,
@@ -657,6 +663,8 @@ impl App {
             phys_world: Default::default(),
             fx: Default::default(),
             sounds: None,
+            clip_cache: Default::default(),
+            play_started: false,
             sounds_this_frame: 0,
             game: None,
             game_settings: Default::default(),
@@ -717,6 +725,8 @@ impl App {
         self.viewport_press();
         self.update_drag();
         self.tick_animation();
+        // Children follow parents moved by hand, by the AI or by animation.
+        self.scene.update_parents();
         self.sounds_this_frame = 0;
         if self.phys.is_some() {
             self.phys_frame(get_frame_time());
@@ -1145,6 +1155,10 @@ impl App {
             Action::SaveAs => self.begin_save_as(),
             Action::Open => self.open_browser(),
             Action::ExportObj => self.export_obj_ui(),
+            Action::ExportRoblox => {
+                let n = self.current_file.clone().unwrap_or_else(|| "NexusWorks".into());
+                self.begin_text(crate::files::TextPurpose::ExportRoblox, n);
+            }
             Action::ConvertToMesh => {
                 let ids: Vec<usize> = (0..self.scene.objects.len()).filter(|&i| self.scene.objects[i].selected && self.scene.objects[i].mesh.is_some()).collect();
                 if ids.is_empty() {
@@ -1224,6 +1238,23 @@ impl App {
                 } else {
                     self.toast("Nothing to redo");
                 }
+            }
+            Action::ParentToActive => {
+                let Some(a) = self.scene.active else { return self.toast("Select the children, then the parent last") };
+                let kids: Vec<usize> = (0..self.scene.objects.len()).filter(|&i| i != a && self.scene.objects[i].selected).collect();
+                if kids.is_empty() {
+                    return self.toast("Select the children, then the parent last");
+                }
+                self.push_undo();
+                self.scene.update_parents();
+                let mut n = 0;
+                for k in kids {
+                    if self.scene.set_parent(k, Some(a)).is_ok() {
+                        n += 1;
+                    }
+                }
+                let pn = self.scene.objects[a].name.clone();
+                self.toast(format!("Parented {n} object(s) to {pn}"));
             }
             Action::Duplicate => {
                 let sel: Vec<usize> = (0..self.scene.objects.len()).filter(|&i| self.scene.objects[i].selected).collect();
@@ -1731,6 +1762,7 @@ impl App {
         for o in &mut self.scene.objects {
             o.evaluate(f);
         }
+        self.scene.update_parents();
     }
 
     pub fn set_frame(&mut self, f: i32) {
@@ -1744,6 +1776,10 @@ impl App {
 
     fn tick_animation(&mut self) {
         if !self.playing {
+            if self.play_started {
+                self.play_started = false;
+                self.stop_clips();
+            }
             return;
         }
         self.frame_f += get_frame_time().min(0.1) * self.fps;
@@ -1752,9 +1788,14 @@ impl App {
         }
         let f = self.frame_f.floor() as i32;
         if f != self.frame {
+            let from = if self.play_started { self.frame } else { f - 1 };
+            self.trigger_clips(from, f);
             self.frame = f;
             self.evaluate_all();
+        } else if !self.play_started {
+            self.trigger_clips(f - 1, f);
         }
+        self.play_started = true;
     }
 
     // ------------------------------------------------------------------ keyboard

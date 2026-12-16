@@ -868,15 +868,17 @@ impl App {
     }
 
     pub fn clear_parent(&mut self) {
-        let ids: Vec<usize> = (0..self.scene.objects.len()).filter(|&i| self.scene.objects[i].selected && self.scene.objects[i].skin.is_some()).collect();
+        let ids: Vec<usize> = (0..self.scene.objects.len()).filter(|&i| self.scene.objects[i].selected && (self.scene.objects[i].skin.is_some() || self.scene.objects[i].parent.is_some())).collect();
         if ids.is_empty() {
-            return self.toast("No parented mesh selected");
+            return self.toast("No parented object selected");
         }
         self.push_undo();
+        self.scene.update_parents();
         for i in ids {
             let o = &mut self.scene.objects[i];
             o.skin = None;
             o.touch();
+            let _ = self.scene.set_parent(i, None);
         }
         self.toast("Parent cleared");
     }

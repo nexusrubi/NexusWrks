@@ -334,6 +334,20 @@ pub struct Object {
     /// Changes whenever mesh or modifiers change (for the evaluated-mesh cache).
     #[serde(skip, default = "new_uid")]
     pub rev: u64,
+    /// Parent object (by name). pos/rot/scale stay in world space; the child
+    /// keeps `local` (its transform relative to the parent) and follows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// Location, rotation (degrees), scale relative to the parent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local: Option<[Vec3; 3]>,
+    /// The world transform the last parent update wrote (a different one means
+    /// the child itself was moved, so its `local` is taken again).
+    #[serde(skip)]
+    pub synced: Option<[Vec3; 3]>,
+    /// A timeline sound effect (this object is a speaker that plays it at `frame`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sfx: Option<crate::sfx::Clip>,
 }
 
 fn default_radius() -> f32 {
@@ -370,7 +384,15 @@ impl Object {
             tex_rev: next_id(),
             uid: next_id(),
             rev: next_id(),
+            parent: None,
+            local: None,
+            synced: None,
+            sfx: None,
         }
+    }
+
+    pub fn trs(&self) -> [Vec3; 3] {
+        [self.pos, self.rot, self.scale]
     }
 
     /// Call after changing `mesh`, `modifiers` or `smooth`.
@@ -393,7 +415,12 @@ impl Object {
 
     pub fn insert_key(&mut self, frame: i32) {
         let pose = self.armature.as_ref().map(|a| a.pose.clone()).unwrap_or_default();
-        let mut k = Key { frame, pos: self.pos, rot: self.rot, scale: self.scale, interp: Interp::Bezier, pose };
+        // A child's keys are relative to its parent, so it moves along with it.
+        let [pos, rot, scale] = match (&self.parent, self.local) {
+            (Some(_), Some(l)) => l,
+            _ => self.trs(),
+        };
+        let mut k = Key { frame, pos, rot, scale, interp: Interp::Bezier, pose };
         match self.keys.binary_search_by_key(&frame, |k| k.frame) {
             Ok(i) => {
                 k.interp = self.keys[i].interp;
@@ -426,9 +453,15 @@ impl Object {
 
     pub fn evaluate(&mut self, frame: f32) {
         if let Some((p, r, s)) = self.sample(frame) {
-            self.pos = p;
-            self.rot = r;
-            self.scale = s;
+            if self.parent.is_some() {
+                // Relative to the parent: Scene::update_parents places it.
+                self.local = Some([p, r, s]);
+                self.synced = Some(self.trs());
+            } else {
+                self.pos = p;
+                self.rot = r;
+                self.scale = s;
+            }
         }
         if let Some(pose) = self.sample_pose(frame) {
             let a = self.armature.as_mut().unwrap();
@@ -495,6 +528,107 @@ impl Scene {
         self.objects.iter().position(|o| o.name == name)
     }
 
+    /// Moves children along with their parents (parents first). A child that was
+    /// moved by itself since the last update keeps its new place relative to the parent.
+    pub fn update_parents(&mut self) {
+        if !self.objects.iter().any(|o| o.parent.is_some()) {
+            return;
+        }
+        let idx: std::collections::HashMap<String, usize> = self.objects.iter().enumerate().map(|(i, o)| (o.name.clone(), i)).collect();
+        // Depth of each object in its parent chain (a loop counts as no parent).
+        let depth = |mut i: usize| -> usize {
+            let mut d = 0;
+            while let Some(p) = self.objects[i].parent.as_ref().and_then(|p| idx.get(p)) {
+                d += 1;
+                i = *p;
+                if d > 64 {
+                    return usize::MAX;
+                }
+            }
+            d
+        };
+        let mut order: Vec<(usize, usize)> = (0..self.objects.len()).filter(|&i| self.objects[i].parent.is_some()).map(|i| (depth(i), i)).collect();
+        order.sort();
+        for (d, i) in order {
+            let pi = match self.objects[i].parent.as_ref().and_then(|p| idx.get(p)) {
+                Some(&p) if d != usize::MAX && p != i => p,
+                _ => {
+                    // Parent gone (deleted) or a loop: keep the world place.
+                    let o = &mut self.objects[i];
+                    o.parent = None;
+                    o.local = None;
+                    o.synced = None;
+                    continue;
+                }
+            };
+            let pw = self.objects[pi].matrix();
+            let o = &mut self.objects[i];
+            if o.sim.is_some() {
+                continue;
+            }
+            let moved = o.synced != Some(o.trs()) || o.local.is_none();
+            if moved {
+                let l = pw.inverse() * o.matrix();
+                let (s, r, t) = l.to_scale_rotation_translation();
+                o.local = Some([t, euler_deg(r), s]);
+            } else if let Some([lp, lr, ls]) = o.local {
+                let r = lr * (PI / 180.0);
+                let lm = Mat4::from_scale_rotation_translation(ls, Quat::from_euler(EulerRot::ZYX, r.z, r.y, r.x), lp);
+                let (s, r, t) = (pw * lm).to_scale_rotation_translation();
+                o.pos = t;
+                o.rot = euler_deg(r);
+                o.scale = s;
+            }
+            o.synced = Some(o.trs());
+        }
+    }
+
+    /// Parents `child` to `parent` keeping its world place (None: unparent).
+    pub fn set_parent(&mut self, child: usize, parent: Option<usize>) -> Result<(), String> {
+        if let Some(p) = parent {
+            // No loops: the parent may not be the child or one of its children.
+            let mut q = Some(p);
+            let mut n = 0;
+            while let Some(i) = q {
+                if i == child {
+                    return Err(format!("\"{}\" can't be parented to its own child", self.objects[child].name));
+                }
+                q = self.objects[i].parent.as_ref().and_then(|nm| self.find(nm));
+                n += 1;
+                if n > 64 {
+                    break;
+                }
+            }
+            let pn = self.objects[p].name.clone();
+            let o = &mut self.objects[child];
+            o.parent = Some(pn);
+            o.local = None;
+            o.synced = None;
+        } else {
+            let o = &mut self.objects[child];
+            o.parent = None;
+            o.local = None;
+            o.synced = None;
+        }
+        self.update_parents();
+        Ok(())
+    }
+
+    /// Children of `i` (direct only).
+    pub fn children(&self, i: usize) -> Vec<usize> {
+        let n = &self.objects[i].name;
+        (0..self.objects.len()).filter(|&c| self.objects[c].parent.as_deref() == Some(n.as_str())).collect()
+    }
+
+    /// After renaming an object: keep its children attached.
+    pub fn renamed(&mut self, old: &str, new: &str) {
+        for o in &mut self.objects {
+            if o.parent.as_deref() == Some(old) {
+                o.parent = Some(new.to_string());
+            }
+        }
+    }
+
     pub fn deselect_all(&mut self) {
         for o in &mut self.objects {
             o.selected = false;
@@ -508,4 +642,10 @@ impl Scene {
     pub fn selected_count(&self) -> usize {
         self.objects.iter().filter(|o| o.selected).count()
     }
+}
+
+/// A rotation as Blender-style Euler XYZ degrees.
+pub fn euler_deg(q: Quat) -> Vec3 {
+    let (z, y, x) = q.to_euler(EulerRot::ZYX);
+    vec3(x, y, z) * (180.0 / PI)
 }

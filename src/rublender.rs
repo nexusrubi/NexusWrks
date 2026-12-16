@@ -84,6 +84,13 @@ fn arg_v3(op: &Value, k: &str) -> Result<Option<Vec3>, String> {
 
 /// Copies position / rotation / scale into a NexusWorks command.
 fn put_transform(op: &Value, out: &mut Map<String, Value>) -> Result<(), String> {
+    // RuBlender (three.js) transforms of a child are relative to its parent.
+    if op.get("position").is_some() || op.get("rotation").is_some() || op.get("scale").is_some() {
+        out.insert("relative".into(), json!(true));
+    }
+    if let Some(p) = op.get("parent").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+        out.insert("parent".into(), json!(p));
+    }
     if let Some(p) = arg_v3(op, "position")? {
         out.insert("location".into(), j(pos_to_nw(p)));
     }
@@ -244,6 +251,10 @@ fn modifier_kind(t: &str) -> Option<&'static str> {
         "solidify" => "solidify",
         "smooth" => "smooth",
         "twist" => "twist",
+        "displace" | "noise" => "displace",
+        "taper" => "taper",
+        "inflate" | "cast" => "inflate",
+        "decimate" | "simplify" => "decimate",
         _ => return None,
     })
 }
@@ -254,7 +265,7 @@ fn modifier_cmd(name: String, op: &Value, kind: &str) -> Value {
     let amount = op.get("amount").and_then(|v| v.as_f64());
     let mut c = json!({"action": "modifier", "name": name, "op": "add", "type": kind});
     match kind {
-        "subsurf" => c["levels"] = json!(num("levels").or(amount).unwrap_or(2.0).clamp(1.0, 4.0) as i64),
+        "subsurf" => c["levels"] = json!(num("levels").or_else(|| op.get("count").and_then(|v| v.as_f64())).unwrap_or(1.0).clamp(1.0, 4.0) as i64),
         "mirror" => {
             let axis = op.get("axis").and_then(|v| v.as_str()).or_else(|| p.get("axis").and_then(|v| v.as_str())).unwrap_or("x");
             // RuBlender Y (up) is NexusWorks Z, and Z is Y.
@@ -275,7 +286,24 @@ fn modifier_cmd(name: String, op: &Value, kind: &str) -> Value {
             c["factor"] = json!(num("factor").or(amount).unwrap_or(0.5));
             c["repeat"] = json!(op.get("count").and_then(|v| v.as_u64()).unwrap_or(3));
         }
-        "twist" => c["angle"] = json!(num("angle").or(amount).map(|r| r.to_degrees()).unwrap_or(90.0)),
+        // RuBlender's twist angle is in degrees, around its Y (up) axis = NexusWorks Z.
+        "twist" => c["angle"] = json!(num("angle").unwrap_or(90.0)),
+        "displace" => {
+            c["strength"] = json!(num("strength").or(amount).unwrap_or(0.2));
+            c["scale"] = json!(num("scale").unwrap_or(2.0));
+            c["seed"] = json!(num("seed").unwrap_or(1.0));
+        }
+        "taper" => {
+            c["factor"] = json!(num("factor").or(amount).unwrap_or(0.5));
+            let axis = op.get("axis").and_then(|v| v.as_str()).or_else(|| p.get("axis").and_then(|v| v.as_str())).unwrap_or("y");
+            c["axis"] = json!(match axis {
+                "x" => 0,
+                "z" => 1,
+                _ => 2,
+            });
+        }
+        "inflate" => c["amount"] = json!(num("amount").unwrap_or(0.1)),
+        "decimate" => c["ratio"] = json!(num("ratio").or(amount).unwrap_or(0.5).clamp(0.02, 1.0)),
         _ => {}
     }
     c
@@ -307,7 +335,7 @@ pub fn translate(op: &Value) -> Result<Step, String> {
                 "vfx" => return translate(&with_action(op, "vfx")),
                 "sound" => return translate(&with_action(op, "sfx")),
                 "prefab" => return translate(&with_action(op, "prefab")),
-                "rig" => return Err("Roblox R6 rigs aren't available in NexusWorks yet. Build the character from parts, or use an armature in NexusWorks itself.".into()),
+                "rig" => return translate(&with_action(op, "rig")),
                 _ => {}
             }
             // count + offset: a row or stack of copies in one command.
@@ -460,7 +488,13 @@ pub fn translate(op: &Value) -> Result<Step, String> {
             one(c)
         }
         "visibility" => one(json!({"action": "visibility", "name": need_name(op)?, "visible": op.get("visible").and_then(|v| v.as_bool()).unwrap_or(true)})),
-        "parent" => Err("NexusWorks has no object parenting (only binding meshes to an armature). Move the parts together instead.".into()),
+        "parent" => {
+            let name = need_name(op)?;
+            match op.get("parent").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                Some(p) => one(json!({"action": "parent", "name": name, "parent": p, "object": true})),
+                None => one(json!({"action": "unparent", "name": name})),
+            }
+        }
         "mesh" => {
             let verts = op.get("vertices").and_then(|v| v.as_array()).ok_or("mesh needs vertices")?;
             let mut out = Vec::with_capacity(verts.len());
@@ -488,14 +522,14 @@ pub fn translate(op: &Value) -> Result<Step, String> {
             let operation = op.get("operation").and_then(|v| v.as_str()).unwrap_or("add");
             let t = op.get("type").and_then(|v| v.as_str());
             match (action, operation) {
-                ("mesh_edit", "subdivide") => one(json!({"action": "edit", "name": name, "op": "subdivide", "select": "all"})),
-                ("mesh_edit", o) => match modifier_kind(o) {
+                // As in RuBlender, a mesh edit adds the matching modifier.
+                ("mesh_edit", o) => match modifier_kind(if o == "subdivide" { "subsurf" } else { o }) {
                     Some(k) => one(modifier_cmd(name, op, k)),
-                    None => Err(format!("mesh_edit {o} isn't available in NexusWorks")),
+                    None => Err(format!("mesh_edit operation \"{o}\" isn't known. Operations: subdivide, mirror, array, solidify, smooth, twist, displace, taper, inflate, decimate")),
                 },
                 (_, "add") => {
                     let t = t.ok_or("modifier add needs type")?;
-                    let k = modifier_kind(t).ok_or_else(|| format!("the {t} modifier isn't available in NexusWorks (it has subsurf, mirror, array, solidify, smooth, twist)"))?;
+                    let k = modifier_kind(t).ok_or_else(|| format!("the {t} modifier isn't available in NexusWorks (it has subsurf, mirror, array, solidify, smooth, twist, displace, taper, inflate, decimate)"))?;
                     one(modifier_cmd(name, op, k))
                 }
                 (_, "clear") => one(json!({"action": "modifier", "name": name, "op": "clear"})),
@@ -600,9 +634,66 @@ pub fn translate(op: &Value) -> Result<Step, String> {
             }
             one(c)
         }
-        "sfx" => Err("Timeline sound effects aren't in NexusWorks yet.".into()),
-        "export_roblox" => Err("Exporting .rbxm isn't in NexusWorks yet (it can save scenes and export OBJ).".into()),
-        "rig" => Err("Roblox R6 rigs aren't available in NexusWorks yet.".into()),
+        "sfx" => {
+            let mut c = json!({"action": "sfx"});
+            for k in ["preset", "frame", "volume", "pitch", "loop", "layers", "sound_name", "parent"] {
+                if let Some(v) = op.get(k) {
+                    c[k] = v.clone();
+                }
+            }
+            if let Some(n) = name_of(op) {
+                c["name"] = json!(n);
+            }
+            if let Some(pos) = arg_v3(op, "position")? {
+                c["location"] = j(pos_to_nw(pos));
+            }
+            one(c)
+        }
+        "export_roblox" => {
+            let mut c = json!({"action": "export_roblox"});
+            for k in ["type", "format", "rig", "name"] {
+                if let Some(v) = op.get(k) {
+                    c[k] = v.clone();
+                }
+            }
+            one(c)
+        }
+        "rig" => {
+            // Same rig as RuBlender's; rotations come in radians around RuBlender's axes.
+            let mut c = json!({"action": "rig"});
+            for k in ["operation", "name", "rig", "bone", "preset", "frame", "ease"] {
+                if let Some(v) = op.get(k) {
+                    c[k] = v.clone();
+                }
+            }
+            if op.get("shape").and_then(|v| v.as_str()) == Some("R6 Rig") && op.get("operation").is_none() {
+                c["operation"] = json!("create");
+            }
+            if let Some(p) = arg_v3(op, "position")? {
+                c["location"] = j(pos_to_nw(p));
+            }
+            if let Some(r) = arg_v3(op, "rotation")? {
+                c["rotation"] = j(rot_to_nw(r));
+            }
+            if let Some(o) = arg_v3(op, "offset")? {
+                c["offset"] = j(pos_to_nw(o));
+            }
+            if let Some(b) = op.get("bones").and_then(|v| v.as_object()) {
+                let mut out = Map::new();
+                for (part, p) in b {
+                    let mut e = Map::new();
+                    if let Some(r) = p.get("rotation").and_then(v3) {
+                        e.insert("rotation".into(), j(rot_to_nw(r)));
+                    }
+                    if let Some(o) = p.get("position").or_else(|| p.get("offset")).and_then(v3) {
+                        e.insert("offset".into(), j(pos_to_nw(o)));
+                    }
+                    out.insert(part.clone(), Value::Object(e));
+                }
+                c["bones"] = Value::Object(out);
+            }
+            one(c)
+        }
         "group" => {
             let mut c = op.clone();
             if let Some(m) = c.as_object_mut() {
@@ -697,20 +788,25 @@ pub fn inspect_to_rb(nw: &Value) -> Value {
             };
             let mut m = Map::new();
             m.insert("name".into(), o.get("name").cloned().unwrap_or(Value::Null));
-            m.insert("kind".into(), json!(kind));
+            m.insert("kind".into(), json!(if o.get("sfx").is_some() { "sound" } else { kind }));
             if let Some(s) = shape {
                 m.insert("shape".into(), json!(s));
             }
-            if let Some(p) = o.get("location").and_then(v3) {
+            // Children: RuBlender (three.js) shows transforms relative to the parent.
+            let t = o.get("local").unwrap_or(o);
+            if let Some(p) = t.get("location").and_then(v3) {
                 m.insert("position".into(), j(pos_to_rb(p)));
             }
-            if let Some(r) = o.get("rotation").and_then(v3) {
+            if let Some(r) = t.get("rotation").and_then(v3) {
                 m.insert("rotation".into(), j(rot_to_rb(r)));
             }
-            if let Some(s) = o.get("scale").and_then(v3) {
+            if let Some(s) = t.get("scale").and_then(v3) {
                 m.insert("scale".into(), j(scale_to_rb(s)));
             }
-            for k in ["color", "visible", "selected", "active", "roughness", "vertices", "faces", "modifiers", "behaviors"] {
+            if let Some(p) = o.get("parent") {
+                m.insert("parent".into(), p.clone());
+            }
+            for k in ["color", "visible", "selected", "active", "roughness", "vertices", "faces", "modifiers", "behaviors", "sfx"] {
                 if let Some(v) = o.get(k) {
                     m.insert(k.into(), v.clone());
                 }
@@ -819,7 +915,11 @@ mod tests {
         assert_eq!(c[1]["location"], json!([0.0, 0.0, 3.0]));
         assert_eq!(c[1]["interpolation"], "bounce");
         assert_eq!(translate(&json!({"action": "inspect"})).unwrap(), Step::Inspect);
-        assert!(translate(&json!({"action": "export_roblox"})).is_err());
+        let Step::Cmds(c) = translate(&json!({"action": "export_roblox", "type": "rig"})).unwrap() else { panic!() };
+        assert_eq!(c[0]["action"], "export_roblox");
+        let Step::Cmds(c) = translate(&json!({"action": "sfx", "preset": "Coin", "frame": 12, "position": [0, 1, 0]})).unwrap() else { panic!() };
+        assert_eq!(c[0]["action"], "sfx");
+        assert_eq!(c[0]["location"], json!([0.0, 0.0, 1.0]));
         let Step::Cmds(c) = translate(&json!({"action": "modifier", "name": "A", "operation": "add", "type": "mirror", "axis": "y"})).unwrap() else { panic!() };
         assert_eq!(c[0]["z"], json!(true));
         let i = inspect_to_rb(&json!({"objects": [{"name": "Cube", "type": "cube", "location": [1, -3, 2], "rotation": [0, 0, 90], "scale": [1, 2, 3]}]}));

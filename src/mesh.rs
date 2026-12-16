@@ -557,10 +557,26 @@ pub enum Modifier {
     Solidify { thickness: f32 },
     Smooth { factor: f32, repeat: u32 },
     Twist { angle: f32 },
+    /// Bumps along the normals from 3D noise (rock, terrain, organic shapes).
+    Displace { strength: f32, scale: f32, seed: f32 },
+    /// Scales the cross-section along an axis: factor 0 = a point at the top.
+    Taper {
+        factor: f32,
+        #[serde(default = "z_axis")]
+        axis: u32,
+    },
+    /// Pushes every vertex out along its normal.
+    Inflate { amount: f32 },
+    /// Fewer vertices (vertex clustering): ratio 0.1 = rough, 0.9 = close to the original.
+    Decimate { ratio: f32 },
+}
+
+fn z_axis() -> u32 {
+    2
 }
 
 impl Modifier {
-    pub const KINDS: [&'static str; 6] = ["Subdivision Surface", "Mirror", "Array", "Solidify", "Smooth", "Twist"];
+    pub const KINDS: [&'static str; 10] = ["Subdivision Surface", "Mirror", "Array", "Solidify", "Smooth", "Twist", "Displace", "Taper", "Inflate", "Decimate"];
 
     pub fn default_of(name: &str) -> Option<Modifier> {
         Some(match name.to_ascii_lowercase().as_str() {
@@ -570,6 +586,10 @@ impl Modifier {
             "solidify" => Modifier::Solidify { thickness: 0.1 },
             "smooth" => Modifier::Smooth { factor: 0.5, repeat: 2 },
             "twist" => Modifier::Twist { angle: 90.0 },
+            "displace" | "noise" => Modifier::Displace { strength: 0.2, scale: 2.0, seed: 1.0 },
+            "taper" => Modifier::Taper { factor: 0.5, axis: 2 },
+            "inflate" | "cast" => Modifier::Inflate { amount: 0.1 },
+            "decimate" | "simplify" | "reduce" => Modifier::Decimate { ratio: 0.5 },
             _ => return None,
         })
     }
@@ -582,6 +602,10 @@ impl Modifier {
             Modifier::Solidify { .. } => "Solidify",
             Modifier::Smooth { .. } => "Smooth",
             Modifier::Twist { .. } => "Twist",
+            Modifier::Displace { .. } => "Displace",
+            Modifier::Taper { .. } => "Taper",
+            Modifier::Inflate { .. } => "Inflate",
+            Modifier::Decimate { .. } => "Decimate",
         }
     }
 }
@@ -610,13 +634,49 @@ pub fn apply_modifier(m: &MeshData, md: &Modifier) -> MeshData {
         Modifier::Subsurf { levels } => {
             let mut out = m.clone();
             for _ in 0..(*levels).min(4) {
-                if out.faces.len() > 60000 {
+                // Each level makes about 4x the faces: stop before it gets slow.
+                if out.faces.len() * 4 > SUBSURF_MAX_FACES {
                     break;
                 }
                 out = catmull_clark(&out);
             }
             out
         }
+        Modifier::Displace { strength, scale, seed } => {
+            let mut out = m.clone();
+            let n = out.vertex_normals();
+            for (i, v) in out.verts.iter_mut().enumerate() {
+                let p = *v * *scale;
+                let d = (noise3(p.x + seed * 13.1, p.y, p.z) + 0.5 * noise3(p.x * 2.0, p.y * 2.0 + seed, p.z * 2.0)) * strength;
+                *v += n[i] * d;
+            }
+            out
+        }
+        Modifier::Taper { factor, axis } => {
+            let mut out = m.clone();
+            let a = (*axis).min(2) as usize;
+            let (lo, hi) = out.bounds();
+            let h = hi[a] - lo[a];
+            for v in &mut out.verts {
+                let t = if h > 1e-6 { (v[a] - lo[a]) / h } else { 0.0 };
+                let sc = 1.0 + (factor - 1.0) * t;
+                for c in 0..3 {
+                    if c != a {
+                        v[c] *= sc;
+                    }
+                }
+            }
+            out
+        }
+        Modifier::Inflate { amount } => {
+            let mut out = m.clone();
+            let n = out.vertex_normals();
+            for (i, v) in out.verts.iter_mut().enumerate() {
+                *v += n[i] * *amount;
+            }
+            out
+        }
+        Modifier::Decimate { ratio } => decimate(m, *ratio),
         Modifier::Mirror { x, y, z } => {
             let mut out = m.clone();
             for (axis, on) in [(0usize, *x), (1, *y), (2, *z)] {
@@ -994,4 +1054,75 @@ mod tests {
         assert_eq!(p.verts.len(), 9);
         assert_eq!(sel.len(), 9);
     }
+}
+
+/// Faces a subdivision may make (phones get fewer: they draw every face each frame).
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub const SUBSURF_MAX_FACES: usize = 16_000;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub const SUBSURF_MAX_FACES: usize = 60_000;
+
+fn hash3(x: i32, y: i32, z: i32) -> f32 {
+    let mut h = (x as u32).wrapping_mul(374761393) ^ (y as u32).wrapping_mul(668265263) ^ (z as u32).wrapping_mul(2147483647);
+    h = (h ^ (h >> 13)).wrapping_mul(1274126177);
+    ((h ^ (h >> 16)) & 0xffff) as f32 / 65535.0
+}
+
+/// Smooth value noise in -1..1.
+pub fn noise3(x: f32, y: f32, z: f32) -> f32 {
+    let (xi, yi, zi) = (x.floor() as i32, y.floor() as i32, z.floor() as i32);
+    let s = |t: f32| t * t * (3.0 - 2.0 * t);
+    let (u, v, w) = (s(x - x.floor()), s(y - y.floor()), s(z - z.floor()));
+    let l = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    let c = |i, j, k| hash3(xi + i, yi + j, zi + k);
+    l(l(l(c(0, 0, 0), c(1, 0, 0), u), l(c(0, 1, 0), c(1, 1, 0), u), v), l(l(c(0, 0, 1), c(1, 0, 1), u), l(c(0, 1, 1), c(1, 1, 1), u), v), w) * 2.0 - 1.0
+}
+
+/// Vertex-clustering decimation: vertices in the same grid cell merge.
+pub fn decimate(m: &MeshData, ratio: f32) -> MeshData {
+    let ratio = ratio.clamp(0.02, 1.0);
+    if ratio >= 0.999 || m.verts.len() < 8 {
+        return m.clone();
+    }
+    let (lo, hi) = m.bounds();
+    let size = (hi - lo).max_element().max(1e-6);
+    // Aim for about ratio x the vertices: cells along the longest side.
+    let target = (m.verts.len() as f32 * ratio).max(8.0);
+    let mut cells_n = target.sqrt().max(2.0);
+    let mut out;
+    loop {
+        let cell = size / cells_n;
+        let mut map = std::collections::HashMap::new();
+        let mut sums: Vec<(Vec3, f32)> = Vec::new();
+        let mut remap = vec![0u32; m.verts.len()];
+        for (i, v) in m.verts.iter().enumerate() {
+            let k = (((v.x - lo.x) / cell).floor() as i32, ((v.y - lo.y) / cell).floor() as i32, ((v.z - lo.z) / cell).floor() as i32);
+            let id = *map.entry(k).or_insert_with(|| {
+                sums.push((Vec3::ZERO, 0.0));
+                sums.len() as u32 - 1
+            });
+            sums[id as usize].0 += *v;
+            sums[id as usize].1 += 1.0;
+            remap[i] = id;
+        }
+        out = MeshData::default();
+        out.verts = sums.iter().map(|(s, n)| *s / *n).collect();
+        for f in &m.faces {
+            let mut nf: Vec<u32> = Vec::new();
+            for &i in f {
+                let r = remap[i as usize];
+                if nf.last() != Some(&r) && !nf.contains(&r) {
+                    nf.push(r);
+                }
+            }
+            if nf.len() >= 3 {
+                out.faces.push(nf);
+            }
+        }
+        if out.verts.len() as f32 <= target * 1.3 || cells_n <= 2.0 {
+            break;
+        }
+        cells_n *= 0.8;
+    }
+    out
 }

@@ -267,21 +267,23 @@ const ACTIONS: &[&str] = &[
     "render_status", "save", "open", "list_files", "export_obj", "new_scene", "clear_scene", "demo", "undo", "redo", "rename", "look_at", "shade", "visibility",
     "mode", "sculpt", "sculpt_detail", "paint", "texture", "anim_editor", "theme",
     "behavior", "script", "game", "add_game_part", "new_game", "team", "discord", "account", "place", "window",
-    "build", "group", "guide",
+    "build", "group", "guide", "rig", "sound", "sfx", "export_roblox",
 ];
 
 const COMMAND_HELP: &str = "Run one command in NexusWorks (a Blender-like 3D editor; Z is up, units are metres, rotations are Euler XYZ degrees, colours are [r,g,b] 0-1 or \"#rrggbb\"). Objects are addressed by \"name\" (default: the active object). Actions:\n\
 - build: what, location [x,y,z] (default: a free spot), yaw (degrees), name (group name), plus the build's params. ONE command makes a whole detailed, furnished model out of named parts. Use it first whenever the prompt names one of these, then add your own details: house (interior true by default: living room with sofa/TV/rug/lamp, bedroom with bed/wardrobe, kitchen with counter/sink/hob/fridge and dining table + chairs, ceiling lights; floors 1-5 with stairs; width, depth, wall_height, roof gable|flat|none, wall_color, roof_color, trim_color, floor_color), room (type living_room|bedroom|kitchen|dining|office|bathroom, width, depth: open cutaway room), furniture (table, chair, sofa, armchair, bed, nightstand, wardrobe, bookshelf, desk, office_chair, tv, counter, fridge, lamp, ceiling_light, rug, plant, toilet, bathtub, sink), outdoor (tree, pine, bush, rock, fence length, street_lamp, bench, car, crate, chest, sword, well, tower, castle, bridge length, obby count, shop), blocks (stack count/size/rainbow/twist, block_pyramid levels, brick_wall length/height). Returns the group name and its parts.\n\
 - group: name (a build's group, e.g. \"House\"), op move (offset [x,y,z] or location [x,y,z] for its bottom centre)|rotate (yaw degrees, around its centre)|delete|duplicate (offset)|hide|show|color (color, part: only parts whose name contains this)|list. Parts are named Group/Room/Item/Part (\"House/Kitchen/Fridge/Body\") and can also be edited one by one.\n\
 - guide: the full list of builds, shapes and building tips.\n\
+- rig: operation create (name, location, yaw: a Roblox R6 character: Torso, Head, Right/Left Arm, Right/Left Leg on joints named '<rig>/<Part>', facing -Y) | pose (rig, bone + rotation [x,y,z] degrees + offset, or bones {part: {rotation, offset}}; frame keys it, ease) | key (as pose, keyed at frame) | preset (preset T-Pose|Idle|Walk|Run|Jump|Wave|Dance|Sit|Punch, frame = start) | reset.\n\
 - create: type (plane|cube|circle|uv_sphere|ico_sphere|cylinder|cone|torus|grid|capsule|empty|light|camera, or a building shape: pyramid|wedge|stairs|tube|rounded_cube|arch|dome|prism), name, location, rotation, scale (number or [x,y,z]) or dimensions [x,y,z] (exact size in metres), plus any 'set' field. Shape options: sides (pyramid/prism/tube/cylinder/cone/sphere), radius_top (cylinder/cone taper, 0-1), steps (stairs), inner (tube hole / arch opening, 0-1), roundness (rounded_cube, 0-1). Primitives are 2 m across (radius 1) at scale 1; a wedge rises toward -X, stairs climb toward +X, a dome's flat base is at its origin. Returns the final name.\n\
 - place: name, on (another object's name, or \"ground\") - sets the object down exactly on top of the other one, centred on it (keep_xy=true keeps its x/y), plus gap and offset [x,y,z]. Use it to stack parts (a roof on walls, a lamp on a table) without working out heights. scene_inspect gives each mesh's world bounds [[min],[max]] and dimensions for lining things up.\n\
 - set / transform / material / rename / shade / visibility: name, location, rotation, scale, dimensions [x,y,z] (metres), delta (true = add to current transform), color, metallic, roughness, emission (glow strength), power (light watts), radius (light size, soft shadows), lens (camera mm), smooth (bool), visible (bool), new_name.\n\
 - look_at: name, target [x,y,z] - point a camera (or any object) at a location.\n\
 - delete: name or names[]. duplicate: name, new_name, offset [x,y,z].\n\
+- parent: name or names[], parent (object name; null or unparent action to clear). Children keep their place and then move, turn and scale with the parent, also when it is animated; their keyframes are relative to the parent. An armature parent binds meshes to its bones with automatic weights (object: true parents to the armature object instead). Any create/set also takes parent, and relative: true makes location/rotation/scale relative to the parent.\n\
 - select: names[] (mode set|add|remove), all (bool), none (bool), active.\n\
 - mesh: name, vertices [[x,y,z]...], faces [[i,j,k,...]...], edges [[i,j]...], location/rotation/scale, smooth. Creates a mesh object or replaces an existing object's mesh. get_mesh: name, evaluated.\n\
-- modifier: name, op (add|set|remove|apply|clear|move_up), type (subsurf|mirror|array|solidify|smooth|twist) for add, index for set/remove/apply/move_up (default last), enabled, and parameters: levels; x,y,z (bool); count, offset [x,y,z]; thickness; factor, repeat; angle.\n\
+- modifier: name, op (add|set|remove|apply|clear|move_up), type (subsurf|mirror|array|solidify|smooth|twist|displace|taper|inflate|decimate) for add, index for set/remove/apply/move_up (default last), enabled, and parameters: levels (subsurf; capped so a mesh stays fast, phones get fewer faces); x,y,z (bool); count, offset [x,y,z]; thickness; factor, repeat (smooth); angle (twist, degrees); strength, scale, seed (displace: noise bumps); factor, axis 0|1|2 (taper, factor 0 = point at the top); amount (inflate); ratio 0-1 (decimate: fewer vertices).\n\
 - edit: name, op (extrude|subdivide|delete|delete_faces|merge|fill|flip|transform), select (\"all\" | [vertex indices] | {\"faces\":[...]} | {\"normal\":[x,y,z],\"threshold\":0.9} | {\"verts\":[...]}), then optional move [x,y,z] / scale (number or [x,y,z]) / rotate [x,y,z] degrees applied to the resulting selection (object space). Extrude + move pulls faces out.\n\
 - keyframe: name or names[] (armatures also key their whole pose), frame (default current), location/rotation/scale (keyed at that frame), interpolation (bezier|linear|constant|ease_in|ease_out|back|bounce|elastic: how it moves on to the next key), clear (bool). Repeat at other frames to animate.\n\
 - keyframe_edit: name or names[], frames [..] (default all keys), op list|delete|interpolation (with interpolation)|move (with offset frames)|set (channel \"location.z\" etc. + value). Returns every key with its values.\n\
@@ -298,7 +300,9 @@ const COMMAND_HELP: &str = "Run one command in NexusWorks (a Blender-like 3D edi
 - add_part: part (part|ball|jelly_cube|squishy_ball|metal_crate|bomb|fireball|platform|ramp), name, location, rotation, scale, plus any physics field. Ready-made physics objects with nice effects (platform and ramp are anchored).\n\
 - physics: name or names[], preset (part|ball|jelly|squishy_ball|metal|bomb|fireball|anchored), anchored (bool; unanchored parts fall), body (rigid|squishy), collision (auto|box|sphere), mass (kg), bounciness 0-1, friction 0-1.5, squishiness 0-1 (squishy bodies), gravity_scale, velocity [x,y,z] m/s and spin [x,y,z] deg/s at start, impact_fx (none|dust|sparks|confetti|stars|splash|explosion), trail_fx (none|fire|smoke|sparkles|bubbles|rainbow), sound (none|boing|thud|clink|pop|splat|squish|boom), explode (bool: blows up on a hard hit, pushing parts away), remove (bool). world {gravity, floor (ground plane at z=0), speed, sound, volume, vfx}. Meshes without physics are solid anchored colliders.\n\
 - simulate: op play|stop|pause|resume|step|status, seconds (step: run the playtest that long instantly, then pause so a screenshot shows the result), keep_playing. Returns every moving body (location, velocity, resting), recent impacts, removed (exploded/fallen) objects. stop puts everything back where it started. The user can also press F5 / the green Play button and drag parts to throw them.\n\
-- play_sound: sound (boing|thud|clink|pop|splat|squish|boom), volume.\n\
+- play_sound: sound (boing|thud|clink|pop|splat|squish|boom), volume. Plays once, now.\n\
+- export_roblox: type scene (default: every visible object as Parts; other meshes as WedgePart triangles; R6 rigs as real characters with Humanoid, Motor6Ds and their animation) | rig | animation (KeyframeSequence) | lua (animation as a Studio command-bar script) | obj, format rbxm (default) | rbxmx | rbxl | rbxlx, name (file name), rig. Saves into the documents folder; open in Roblox Studio with Insert from File.\n\
+- sfx: a sound on the timeline that plays when playback reaches frame. preset (Jump|Coin|Laser|Explosion|Hit|Punch|Powerup|Whoosh|Click|Footstep|Magic|Heal|Hurt|Death|Sword|Bell|Blip|Error|Win|Splash|Rumble|Wind|Engine|Thunder) or layers [{wave sine|square|saw|triangle|noise, f0, f1, dur, vol, t0, attack, decay, filter{type,freq,f1,q}, vibrato{rate,depth}, arp[semitones], arp_rate}], frame, volume, pitch, loop, name, location, parent. Same name again edits it.\n\
 - window: name (multiplayer|ai|preferences|local_mcp|start|close) - shows that window to the person using the app.\n\
 - theme: theme (Blender Dark|Blender Light|Midnight|Nexus|Forest|High Contrast, or index 0-5). Without theme it lists them.\n\
 GAME MAKER:\n\
@@ -542,13 +546,40 @@ impl App {
         }
     }
 
-    /// Answers pending screenshot requests with the frame that was just drawn.
+    /// Draws the 3D view into an off-screen image. Reading the window back
+    /// (get_screen_data) gives black pictures on phones, whose screen is not
+    /// GL framebuffer 0, so screenshots render the scene again on their own.
+    fn render_viewport_image(&self, max_w: u32) -> Image {
+        let vp = self.lay.viewport;
+        let dpi = screen_dpi_scale();
+        let (vw, vh) = ((vp.w * dpi).max(64.0), (vp.h * dpi).max(64.0));
+        let k = (max_w.clamp(64, 2048) as f32 / vw).min(1.0);
+        let (w, h) = ((vw * k).round() as u32, (vh * k).round() as u32);
+        // Needs its own depth buffer; drawn at up to twice the size, then scaled
+        // down (smooth edges without multisampling, which phones can't read back).
+        let ss = (2048.0 / w.max(h) as f32).min(2.0).max(1.0);
+        let (w, h) = ((w as f32 * ss) as u32, (h as f32 * ss) as u32);
+        let rt = render_target_ex(w, h, RenderTargetParams { sample_count: 1, depth: true });
+        rt.texture.set_filter(FilterMode::Linear);
+        let mut rv = self.main_render_view();
+        rv.cam.render_target = Some(rt.clone());
+        rv.cam.viewport = None;
+        set_camera(&rv.cam);
+        clear_background(if self.shading == crate::app::Shading::Material { self.world_color } else { crate::gfx::Theme::viewport() });
+        // No overlays: the editor grid is drawn for the window's pixel size.
+        self.draw_scene(&rv, self.shading, false);
+        set_default_camera();
+        unsafe { get_internal_gl().flush() };
+        rt.texture.get_texture_data()
+    }
+
+    /// Answers pending screenshot requests with a picture of the 3D view.
     pub fn mcp_capture(&mut self) {
         if self.pending_shots.is_empty() {
             return;
         }
         let shots = std::mem::take(&mut self.pending_shots);
-        let img = get_screen_data();
+        let img = if self.game.is_none() { self.render_viewport_image(shots.iter().map(|s| s.1).max().unwrap_or(1280)) } else { get_screen_data() };
         let (w, h) = (img.width as u32, img.height as u32);
         // GL reads bottom-up: flip rows.
         let mut bytes = vec![0u8; img.bytes.len()];
@@ -573,7 +604,7 @@ impl App {
             let v = match res {
                 Ok(png) => json!({"jsonrpc": "2.0", "id": id, "result": {"content": [
                     {"type": "image", "data": base64(&png), "mimeType": "image/png"},
-                    {"type": "text", "text": format!("Screenshot {}x{} of the NexusWorks window.", w.min(mw), if w > mw { (h as f32 * mw as f32 / w as f32).round() as u32 } else { h })}
+                    {"type": "text", "text": format!("Screenshot {}x{} of the NexusWorks 3D view.", w.min(mw), if w > mw { (h as f32 * mw as f32 / w as f32).round() as u32 } else { h })}
                 ]}}),
                 Err(e) => json!({"jsonrpc": "2.0", "id": id, "result": {"content": [{"type": "text", "text": e}], "isError": true}}),
             };
@@ -680,10 +711,19 @@ impl App {
         m.insert("location".into(), v3j(o.pos));
         m.insert("rotation".into(), v3j(o.rot));
         m.insert("scale".into(), v3j(o.scale));
+        if let Some(p) = &o.parent {
+            m.insert("parent".into(), json!(p));
+            if let Some([lp, lr, ls]) = o.local {
+                m.insert("local".into(), json!({"location": v3j(lp), "rotation": v3j(lr), "scale": v3j(ls)}));
+            }
+        }
         m.insert("visible".into(), json!(o.visible));
         m.insert("selected".into(), json!(o.selected));
         m.insert("active".into(), json!(self.scene.active == Some(i)));
         m.insert("color".into(), json!(hex_of(o.color)));
+        if let Some(c) = &o.sfx {
+            m.insert("sfx".into(), json!({"preset": c.preset, "frame": c.frame, "volume": c.volume, "pitch": c.pitch, "loop": c.looped, "duration": ((c.duration() as f64) * 100.0).round() / 100.0, "custom": c.layers.is_some()}));
+        }
         match o.kind {
             Kind::Light => {
                 m.insert("power".into(), json!(o.energy));
@@ -826,7 +866,7 @@ impl App {
         }
     }
 
-    fn undo_point(&mut self, undo: bool) {
+    pub(crate) fn undo_point(&mut self, undo: bool) {
         if undo {
             self.push_undo();
         }
@@ -845,6 +885,31 @@ impl App {
                 new_name = Some(self.scene.unique_name(n.trim()));
             }
         }
+        // Parent first, so "relative" transforms below are relative to it.
+        if let Some(pv) = c.get("parent").filter(|_| c.get("action").and_then(|a| a.as_str()) != Some("parent")) {
+            let p = match pv.as_str() {
+                Some(n) if !n.is_empty() => Some(self.scene.find(n).ok_or_else(|| format!("no object named \"{n}\" to parent to"))?),
+                _ => None,
+            };
+            self.scene.update_parents();
+            self.scene.set_parent(i, p)?;
+            changed.push("parent");
+        }
+        // relative: true (and a parent) = location/rotation/scale relative to the parent.
+        let relative = c.get("relative").and_then(|v| v.as_bool()).unwrap_or(false) && self.scene.objects[i].parent.is_some();
+        if relative {
+            self.scene.update_parents();
+            let o = &mut self.scene.objects[i];
+            if let Some([p, r, s]) = o.local {
+                // Edit the local values in place of the world ones, then swap back below.
+                let w = o.trs();
+                o.pos = p;
+                o.rot = r;
+                o.scale = s;
+                o.synced = Some(w);
+            }
+        }
+        let rename_from = new_name.as_ref().map(|_| self.scene.objects[i].name.clone());
         let o = &mut self.scene.objects[i];
         let mut geo = false;
         for (key, label) in [("location", "location"), ("rotation", "rotation"), ("scale", "scale")] {
@@ -920,6 +985,19 @@ impl App {
         if geo {
             o.touch();
         }
+        if relative {
+            if let Some(w) = o.synced {
+                o.local = Some(o.trs());
+                o.pos = w[0];
+                o.rot = w[1];
+                o.scale = w[2];
+            }
+        }
+        if let Some(old) = rename_from {
+            let new = self.scene.objects[i].name.clone();
+            self.scene.renamed(&old, &new);
+        }
+        self.scene.update_parents();
         if self.autokey && changed.iter().any(|c| matches!(*c, "location" | "rotation" | "scale")) {
             let f = self.frame;
             self.scene.objects[i].insert_key(f);
@@ -936,7 +1014,7 @@ impl App {
     pub fn mcp_cmd(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
         let action = str_arg(c, "action").ok_or("missing \"action\"")?.to_ascii_lowercase();
         // Commands that restructure objects leave Edit Mode.
-        if !matches!(action.as_str(), "view" | "render_status" | "list_files" | "get_mesh" | "timeline" | "world" | "select" | "mode" | "undo" | "redo" | "theme" | "anim_editor" | "render" | "save" | "export_obj" | "keyframe" | "insert_keyframe" | "keyframe_edit" | "sculpt" | "paint" | "texture" | "sculpt_detail" | "set" | "transform" | "material" | "rename" | "shade" | "visibility" | "light" | "camera" | "look_at" | "bone" | "bones" | "pose" | "parent" | "unparent" | "physics" | "simulate" | "play_sound" | "behavior" | "script" | "game" | "team" | "discord" | "account") {
+        if !matches!(action.as_str(), "view" | "render_status" | "list_files" | "get_mesh" | "timeline" | "world" | "select" | "mode" | "undo" | "redo" | "theme" | "anim_editor" | "render" | "save" | "export_obj" | "export_roblox" | "export" | "keyframe" | "insert_keyframe" | "keyframe_edit" | "sculpt" | "paint" | "texture" | "sculpt_detail" | "set" | "transform" | "material" | "rename" | "shade" | "visibility" | "light" | "camera" | "look_at" | "bone" | "bones" | "pose" | "parent" | "unparent" | "physics" | "simulate" | "play_sound" | "behavior" | "script" | "game" | "team" | "discord" | "account") {
             if action != "edit" {
                 self.edit = None;
             }
@@ -974,6 +1052,7 @@ impl App {
             "team" | "multiplayer" => return self.mcp_team(c),
             "place" | "put_on" | "stack" => return self.mcp_place(c, undo),
             "build" | "blueprint" | "generate" | "prefab" => return self.mcp_build(c, undo),
+            "rig" | "r6" | "r6_rig" => return self.mcp_r6(c, undo),
             "group" => return self.mcp_group(c, undo),
             "guide" | "help" | "catalog" => return Ok(crate::blueprints::guide()),
             "window" => {
@@ -1000,7 +1079,13 @@ impl App {
             "account" | "login" => return self.mcp_account(c),
             "add_part" | "part" => return self.mcp_add_part(c, undo),
             "simulate" | "playtest" => return self.mcp_simulate(c),
-            "play_sound" | "sound" => return self.mcp_play_sound(c),
+            "sfx" | "timeline_sound" => return self.mcp_sfx(c, undo),
+            "play_sound" | "sound" => {
+                if c.get("preset").is_some() || c.get("layers").is_some() || c.get("frame").is_some() {
+                    return self.mcp_sfx(c, undo);
+                }
+                return self.mcp_play_sound(c);
+            }
             "create" | "add" => {
                 let t = str_arg(c, "type").or_else(|| str_arg(c, "kind")).or_else(|| str_arg(c, "shape")).ok_or("create needs \"type\"")?;
                 // Extra shapes (and primitives with sides/segments) are plain meshes.
@@ -1218,7 +1303,7 @@ impl App {
                 let msg = match op.as_str() {
                     "add" => {
                         let t = str_arg(c, "type").ok_or("add needs \"type\"")?;
-                        let base = modifier_kind(t).ok_or_else(|| format!("unknown modifier \"{t}\" (subsurf, mirror, array, solidify, smooth, twist)"))?;
+                        let base = modifier_kind(t).ok_or_else(|| format!("unknown modifier \"{t}\" (subsurf, mirror, array, solidify, smooth, twist, displace, taper, inflate, decimate)"))?;
                         let m = merge_modifier(&base, c)?;
                         if matches!(m, Modifier::Subsurf { .. }) && c.get("smooth").is_none() {
                             o.smooth = true;
@@ -1271,7 +1356,18 @@ impl App {
                 };
                 o.touch();
                 let name = o.name.clone();
-                Ok(json!({"object": name, "result": msg, "modifiers": self.obj_json(i).get("modifiers").cloned().unwrap_or(json!([]))}))
+                let mut out = json!({"object": name, "result": msg, "modifiers": self.obj_json(i).get("modifiers").cloned().unwrap_or(json!([]))});
+                let o = &self.scene.objects[i];
+                if let Some(base) = &o.mesh {
+                    let ev = mesh::apply_modifiers(base, &o.modifiers);
+                    out["vertices"] = json!(ev.verts.len());
+                    out["faces"] = json!(ev.faces.len());
+                    let asked: u32 = o.modifiers.iter().filter_map(|s| if let Modifier::Subsurf { levels } = s.modifier { Some(levels) } else { None }).max().unwrap_or(0);
+                    if asked > 0 && ev.faces.len() * 4 > mesh::SUBSURF_MAX_FACES {
+                        out["note"] = json!(format!("Subdivision stops at about {} faces to stay fast (phones draw every face each frame). For smooth shading without more faces use smooth: true; for fewer faces add a decimate modifier.", mesh::SUBSURF_MAX_FACES));
+                    }
+                }
+                Ok(out)
             }
             "edit" => self.mcp_edit(c, undo),
             "keyframe" | "insert_keyframe" => {
@@ -1491,6 +1587,38 @@ impl App {
                 let files: Vec<Value> = crate::files::list_files().iter().map(|f| json!({"name": f.name, "bytes": f.size, "modified_unix": f.modified})).collect();
                 Ok(json!({"directory": crate::files::docs_dir().display().to_string(), "files": files}))
             }
+            "export_roblox" | "export" => {
+                use crate::rbx_export::What;
+                let ty = str_arg(c, "type").or_else(|| str_arg(c, "what")).unwrap_or("scene").to_ascii_lowercase();
+                let mut format = str_arg(c, "format").unwrap_or("rbxm").to_ascii_lowercase().trim_start_matches('.').to_string();
+                let n = str_arg(c, "name").or_else(|| str_arg(c, "file")).map(String::from).or_else(|| self.current_file.clone()).unwrap_or_else(|| "NexusWorks".into());
+                if ty == "obj" || format == "obj" {
+                    let p = self.export_obj_named(&n)?;
+                    return Ok(json!({"exported": p.display().to_string(), "format": "obj"}));
+                }
+                let what = match ty.as_str() {
+                    "scene" | "model" | "place" => What::Scene,
+                    "rig" | "character" => What::Rig,
+                    "animation" | "anim" | "keyframes" => What::Animation,
+                    "lua" | "script" => {
+                        format = "lua".into();
+                        What::Animation
+                    }
+                    t => return Err(format!("type: scene | rig | animation | lua | obj (got \"{t}\")")),
+                };
+                if ty == "place" && !format.starts_with("rbxl") {
+                    format = "rbxl".into();
+                }
+                if !matches!(format.as_str(), "rbxm" | "rbxmx" | "rbxl" | "rbxlx" | "lua") {
+                    return Err("format: rbxm | rbxmx | rbxl | rbxlx | lua | obj".into());
+                }
+                let (p, e) = self.export_roblox_named(&n, what, str_arg(c, "rig"), &format)?;
+                let mut r = json!({"exported": p.display().to_string(), "format": e.ext, "parts": e.parts, "how": if e.ext == "lua" { "Paste into the Roblox Studio command bar." } else { "Roblox Studio: right-click Workspace > Insert from File (models), or File > Open (places)." }});
+                if !e.notes.is_empty() {
+                    r["notes"] = json!(e.notes);
+                }
+                Ok(r)
+            }
             "export_obj" => {
                 let n = str_arg(c, "name").map(String::from).or_else(|| self.current_file.clone()).unwrap_or_else(|| "export".into());
                 let p = self.export_obj_named(&n)?;
@@ -1553,18 +1681,28 @@ impl App {
                 } else {
                     idx.push(self.target(c)?);
                 }
-                if action == "unparent" || c.get("clear").and_then(|v| v.as_bool()).unwrap_or(false) {
+                let target = str_arg(c, "armature").or_else(|| str_arg(c, "parent"));
+                if action == "unparent" || c.get("clear").and_then(|v| v.as_bool()).unwrap_or(false) || (target.is_none() && c.get("parent").map_or(false, |v| v.is_null())) {
                     self.undo_point(undo);
+                    self.scene.update_parents();
                     for &i in &idx {
                         self.scene.objects[i].skin = None;
                         self.scene.objects[i].touch();
+                        self.scene.set_parent(i, None)?;
                     }
                     return Ok(json!({"unparented": idx.iter().map(|&i| self.scene.objects[i].name.clone()).collect::<Vec<_>>()}));
                 }
-                let an = str_arg(c, "armature").or_else(|| str_arg(c, "parent")).ok_or("parent needs armature (name of the armature object)")?;
+                let an = target.ok_or("parent needs parent (name of the parent object; an armature binds meshes to its bones)")?;
                 let ai = self.scene.find(an).ok_or_else(|| format!("no object named \"{an}\""))?;
-                if self.scene.objects[ai].armature.is_none() {
-                    return Err(format!("\"{an}\" is not an armature"));
+                let skin = self.scene.objects[ai].armature.is_some() && !c.get("object").and_then(|v| v.as_bool()).unwrap_or(false) && idx.iter().all(|&i| self.scene.objects[i].mesh.is_some());
+                if !skin {
+                    // Plain parenting: children keep their place and follow the parent.
+                    self.undo_point(undo);
+                    self.scene.update_parents();
+                    for &i in &idx {
+                        self.scene.set_parent(i, Some(ai))?;
+                    }
+                    return Ok(json!({"parented": idx.iter().map(|&i| self.scene.objects[i].name.clone()).collect::<Vec<_>>(), "parent": an, "note": "Children keep their place and move, turn and scale with the parent (also when it is animated). Their keyframes are relative to the parent."}));
                 }
                 if let Some(&bad) = idx.iter().find(|&&i| self.scene.objects[i].mesh.is_none()) {
                     return Err(format!("\"{}\" is not a mesh", self.scene.objects[bad].name));
