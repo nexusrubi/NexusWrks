@@ -498,7 +498,7 @@ impl App {
                 "tools/call" => {
                     let name = params.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string();
                     let args = params.get("arguments").cloned().unwrap_or(json!({}));
-                    if self.modal == Modal::Splash {
+                    if self.modal == Modal::Splash && name != "scene_screenshot" {
                         self.modal = Modal::None;
                     }
                     if name == "scene_screenshot" && !args.get("render_image").and_then(|v| v.as_bool()).unwrap_or(false) {

@@ -2262,56 +2262,69 @@ impl App {
     fn draw_splash(&mut self) {
         let s = self.s();
         let (sw, sh) = (screen_width(), screen_height());
-        let w = (520.0 * s).min(sw - 24.0 * s);
-        let banner_h = (w * 0.56).min((sh - 230.0 * s).max(0.0));
-        let rh = if self.ptr.touch || self.mobile { 34.0 } else { 28.0 } * s;
-        let h = (banner_h + 4.0 * rh + 70.0 * s).min(sh - 24.0 * s);
+        let fs = self.fs();
+        let w = (560.0 * s).min(sw - 20.0 * s);
+        // Six big tiles in two (or three, when wide) columns.
+        let cols = if w > 520.0 * s && sh < sw { 3 } else { 2 };
+        let rows = 6 / cols;
+        let gap = 8.0 * s;
+        let tile_h = if self.mobile { 62.0 } else { 56.0 } * s;
+        let tiles_h = rows as f32 * tile_h + (rows - 1) as f32 * gap;
+        let foot_h = 44.0 * s;
+        let banner_h = (w * 0.42).min((sh - tiles_h - foot_h - 60.0 * s).max(0.0));
+        let h = (banner_h + tiles_h + foot_h + 30.0 * s).min(sh - 20.0 * s);
         let r = self.modal_box(w, h);
         // Banner: crop the logo around the wordmark.
-        let tex_w = self.logo.width();
-        let tex_h = self.logo.height();
-        let src_h = tex_w * banner_h / w;
-        let src = Rect::new(0.0, (tex_h - src_h) / 2.0 + tex_h * 0.02, tex_w, src_h);
-        draw_texture_ex(&self.logo, r.x, r.y, WHITE, DrawTextureParams { dest_size: Some(vec2(w, banner_h)), source: Some(src), ..Default::default() });
-        self.fonts.draw_right(VERSION, r.x + r.w - 12.0 * s, r.y + banner_h - 14.0 * s, self.fs() * 0.9, Theme::text_dim());
-        let fs = self.fs();
-        let col_w = (w - 36.0 * s) / 2.0;
-        let mut y = r.y + banner_h + 14.0 * s;
-        let lx = r.x + 12.0 * s;
-        let rx = lx + col_w + 12.0 * s;
-        self.fonts.draw("New File", lx, y + 8.0 * s, fs, Theme::text_dim());
-        self.fonts.draw("Getting Started", rx, y + 8.0 * s, fs, Theme::text_dim());
-        y += 22.0 * s;
-        let left = [("General", Action::New), ("Demo Scene", Action::Demo)];
-        let right = ["Shortcuts & Gestures", "Continue"];
-        for i in 0..2 {
-            let lr = Rect::new(lx, y, col_w, rh);
-            if self.hover(lr) {
-                round_rect(lr, 4.0 * s, Theme::accent());
-            }
-            icon(Icon::Object, vec2(lr.x + 12.0 * s, lr.center().y), 11.0 * s, Theme::text());
-            self.fonts.draw_fit(left[i].0, lr.x + 26.0 * s, lr.center().y, fs, lr.w - 30.0 * s, Theme::text());
-            if self.click(lr) {
-                self.modal = Modal::None;
-                if !(i == 0 && self.undo.is_empty()) {
-                    self.act(left[i].1);
-                }
-            }
-            let rr = Rect::new(rx, y, col_w, rh);
-            if self.hover(rr) {
-                round_rect(rr, 4.0 * s, Theme::accent());
-            }
-            icon(if i == 0 { Icon::Menu } else { Icon::Play }, vec2(rr.x + 12.0 * s, rr.center().y), 11.0 * s, Theme::text());
-            self.fonts.draw_fit(right[i], rr.x + 26.0 * s, rr.center().y, fs, rr.w - 30.0 * s, Theme::text());
-            if self.click(rr) {
-                self.modal = Modal::None;
-                if i == 0 {
-                    self.modal = Modal::Shortcuts;
-                }
-            }
-            y += rh + 2.0 * s;
+        if banner_h > 30.0 * s {
+            let tex_w = self.logo.width();
+            let tex_h = self.logo.height();
+            let src_h = tex_w * banner_h / w;
+            let src = Rect::new(0.0, (tex_h - src_h) / 2.0 + tex_h * 0.02, tex_w, src_h);
+            draw_texture_ex(&self.logo, r.x, r.y, WHITE, DrawTextureParams { dest_size: Some(vec2(w, banner_h)), source: Some(src), ..Default::default() });
+            self.fonts.draw_right(&format!("v{VERSION}"), r.x + r.w - 12.0 * s, r.y + banner_h - 14.0 * s, fs * 0.85, Theme::text_dim());
         }
-        self.fonts.draw_centered("Tap anywhere outside to close", r.center().x, r.y + r.h - 16.0 * s, fs * 0.85, Theme::text_dim());
+        let tiles: [(&str, &str, Icon, u32, Action); 6] = [
+            ("New scene", "Start modelling", Icon::Object, 0x4d7fd6, Action::New),
+            ("Make a game", "Obby, coins, goal", Icon::Play, 0x2f9e55, Action::NewGame),
+            ("Open", "Your saved files", Icon::Folder, 0x8a6d3b, Action::Open),
+            ("Demo scene", "See what it can do", Icon::Sparkle, 0xc27c2c, Action::Demo),
+            ("Multiplayer", "Play with friends", Icon::People, 0x2a9d8f, Action::Team),
+            ("Connect AI", "ChatGPT, Claude...", Icon::Ai, 0x6a4fd0, Action::Ai),
+        ];
+        let x0 = r.x + 12.0 * s;
+        let tw = (w - 24.0 * s - gap * (cols - 1) as f32) / cols as f32;
+        let y0 = r.y + banner_h + 12.0 * s;
+        for (i, (title, sub, ic, col, act)) in tiles.into_iter().enumerate() {
+            let tr = Rect::new(x0 + (i % cols) as f32 * (tw + gap), y0 + (i / cols) as f32 * (tile_h + gap), tw, tile_h);
+            let hov = self.hover(tr);
+            round_rect(tr, 10.0 * s, if hov { Theme::widget_hover() } else { Theme::widget() });
+            let c = hex(col);
+            let ir = tile_h * 0.32;
+            let ic_c = vec2(tr.x + 10.0 * s + ir, tr.center().y);
+            draw_circle(ic_c.x, ic_c.y, ir, c);
+            icon(ic, ic_c, ir * 1.1, WHITE);
+            let tx = ic_c.x + ir + 10.0 * s;
+            let tmax = tr.x + tr.w - tx - 6.0 * s;
+            self.fonts.draw_fit(title, tx, tr.center().y - 9.0 * s, fs * 1.02, tmax, Theme::text());
+            self.fonts.draw_fit(sub, tx, tr.center().y + 10.0 * s, fs * 0.8, tmax, Theme::text_dim());
+            if self.click(tr) {
+                self.modal = Modal::None;
+                // "New scene" on a fresh start just closes this screen.
+                if !(matches!(act, Action::New) && self.undo.is_empty()) {
+                    self.act(act);
+                }
+                return;
+            }
+        }
+        // Footer: gestures help and continue.
+        let fy = y0 + tiles_h + 10.0 * s;
+        let half = (w - 24.0 * s - gap) / 2.0;
+        if self.button(Rect::new(x0, fy, half, 34.0 * s), "Gestures & shortcuts", false) {
+            self.modal = Modal::Shortcuts;
+        }
+        if self.button(Rect::new(x0 + half + gap, fy, half, 34.0 * s), "Continue", true) {
+            self.modal = Modal::None;
+        }
     }
 
     fn draw_shortcuts(&mut self) {

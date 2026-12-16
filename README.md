@@ -43,10 +43,10 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
   * **Game Settings**: title, camera, walk speed, jump height, gravity, respawn height, time limit, score to win and max players. HUD with score, timer, leaderboard, banners and a win screen.
   * **File → New Game (Lava Obby template)**: a ready-to-play obstacle course to start from.
 * **Discord accounts:** **Log in with Discord** (Team window) opens your browser, you approve on Discord and come back logged in with your Discord name and avatar. The login is remembered for 30 days. In sessions everyone sees who's a verified Discord player, and hosts can tick **Only players logged in with Discord can join**. Guests can still play with a typed name when that's off. Needs a relay server with Discord login turned on ([see below](#discord-login-accounts)).
-* **Team Create and multiplayer** (Team button in the top bar, or File → Team Create):
-  * **Host** a session and others **Join** with the invite code. Everyone edits the same scene live, sees each other's selections in their own colour, and can chat.
-  * Press Play and everyone plays the game together. The host runs the game and the others join as players.
-  * **Same Wi-Fi:** the invite code is the host's local address. **Over the internet:** run the small relay server (`relay/`, see [below](#internet-play-relay-server)); the invite code looks like `ROOM@your-relay.example.com`.
+* **Multiplayer** (people button in the top bar, Multiplayer on the start screen, or File → Multiplayer):
+  * **Host a game** gives a 6-letter game code; friends type it and tap **Join** from anywhere. Everyone edits the same scene live, sees each other's selections in their own colour, and can chat.
+  * **Play together** and everyone plays the game. The host runs the game and the others join as players.
+  * Games go through the NexusWorks relay, a Cloudflare Worker in `relay-worker/` (see [below](#internet-play-relay-server)). **More options** has same-Wi-Fi hosting (no internet), your own relay, and Discord.
   * **Discord:** paste a channel webhook URL (Discord: Server Settings → Integrations → Webhooks). Then **Post invite to Discord** posts the join code to the channel, and winners and new sessions can be announced automatically. **Copy invite for Discord** copies a message you can paste into any chat.
 * **Physics playtest** (`F8`, Object → Play Physics Test or the Physics tab):
   * **Add → Physics:** Part, Bouncy Ball, Jelly Cube, Squishy Ball, Metal Crate, Bomb, Fireball, and anchored Platform and Ramp pieces. Any mesh can get physics in **Properties → Physics** (the green ball tab).
@@ -72,7 +72,7 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
 
 ## AI control (MCP)
 
-To control NexusWorks from anywhere, open File → Preferences → Hosted MCP, turn it on and tap Copy link, then add that link to ChatGPT, Claude, Gemini, Grok or Claude Code as a custom MCP connector. It connects through the RuBlender AI relay on Cloudflare (`rublender-mcp.roblenderstudio.workers.dev`). Anyone with the link can edit your scene, so keep it private; New link replaces it.
+To control NexusWorks from anywhere, tap **AI** in the top bar (or File → Preferences → Connect AI), turn it on and tap Copy link, then add that link to ChatGPT, Claude, Gemini, Grok or Claude Code as a custom MCP connector. It connects through the RuBlender AI relay on Cloudflare (`rublender-mcp.roblenderstudio.workers.dev`). Anyone with the link can edit your scene, so keep it private; New link replaces it.
 
 
 NexusWorks runs an MCP server inside the app, at **`http://127.0.0.1:9876/mcp`** (Streamable HTTP, JSON responses). On desktop it starts automatically. On a phone, turn it on in **File → Preferences → Local MCP**.
@@ -170,6 +170,10 @@ An agent can also make and test a whole game:
 Environment variables: `NEXUS_MCP_PORT` changes the port, `NEXUS_MCP=0` turns the server off at startup, `NEXUS_MCP=lan` starts it in Wi-Fi mode, and `NEXUS_DOCS` changes the documents folder.
 
 ## Internet play (relay server)
+
+The app uses the Cloudflare Worker in `relay-worker/` (`nexusworks-relay`, one Durable Object per game room, free plan is fine). It's deployed by the **Deploy multiplayer relay** workflow once the repository has a `CLOUDFLARE_API_TOKEN` secret (Cloudflare → My Profile → API Tokens → Create Token → *Edit Cloudflare Workers*), or by hand with `npx wrangler deploy` in that folder. To use a different relay, put its address in Multiplayer → More options → Relay.
+
+The older TCP relay below still works (put `your-server:9881` in that Relay field):
 
 On the same Wi-Fi nothing extra is needed. To play over the internet, run the relay on any server with a public address (a small VPS is fine) and open TCP port 9881:
 
