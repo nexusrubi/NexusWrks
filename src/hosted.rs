@@ -193,7 +193,9 @@ fn worker(base: String, mut session: Session, shared: Arc<Mutex<Shared>>, tx: Se
                 // Stay quick for a while after the AI was active (it usually sends
                 // the next command within seconds), then ease off to save requests.
                 let quiet = last_job.elapsed();
-                let cap = if quiet < Duration::from_secs(90) { 250 } else if quiet < Duration::from_secs(600) { 600 } else { 1000 };
+                // The relay checks for an answer once a second: answering within that second
+                // saves a whole second per AI call, so stay quick while the AI is working.
+                let cap = if quiet < Duration::from_secs(300) { 250 } else if quiet < Duration::from_secs(900) { 500 } else { 1000 };
                 wait = (wait + Duration::from_millis(50)).min(Duration::from_millis(cap));
             }
             Ok((401 | 403 | 404, _)) => {
@@ -370,7 +372,7 @@ fn run_one(op: &Value, tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>) -> Res
             let mut out = json!({"ok": true, "name": name, "results": results});
             if matches!(op["action"].as_str(), Some("create" | "transform" | "material" | "duplicate" | "mesh")) {
                 // Each call costs over a second on the relay: a car part by part takes minutes.
-                out["tip"] = json!("Faster: send all the remaining parts in ONE scene_batch (up to 500 operations); NexusWorks adds 300 parts in well under a second. Ready-made detailed models: prefab Sports Car, Car, House, Castle... (one operation each).");
+                out["tip"] = json!("Faster: send all the remaining parts in ONE scene_batch (up to 500 operations); NexusWorks adds 300 parts in well under a second. Before building by hand, use a ready-made prefab if one fits (one operation each): House, Room, Sports Car, Truck, Bus, Airplane, Helicopter, Boat, Rocket, Train, Person, Robot, Dog, Cat, Horse, Skyscraper, Road, Castle, Mountain, Campfire... (inspect lists them all).");
             }
             Ok(out)
         }

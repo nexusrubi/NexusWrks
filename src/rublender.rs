@@ -758,7 +758,7 @@ pub fn inspect_to_rb(nw: &Value) -> Value {
             ],
             "interiors": "Prompts about a house/home/building with an inside, rooms or furniture: use prefab House (furnished living room, bedroom, kitchen + dining, lights, stairs for floors > 1) or prefab Room with params.type living_room|bedroom|kitchen|dining|office|bathroom. To see inside: scene_command with name 'House' and visible false hides the whole build; group ops below can hide just the roof.",
             "groups": "Builds are listed under groups. Use a group name (or a name prefix like 'House/Roof' or 'House/Kitchen') as name in transform (position moves its bottom centre), delete, duplicate, visibility (visible false hides, e.g. name 'House/Roof' opens the house up) and material (color recolours all of it). Extra action 'group' (if your client allows it): name, op move|rotate (rotation [0,y,0])|delete|duplicate|hide|show|color|list, part (only parts whose name contains it).",
-            "speed": "Every tool call costs over a second, so a car made one part per call takes 10 minutes; in one scene_batch it takes seconds. Use as few calls as possible: put all the steps of a build in ONE scene_batch (up to 500 operations), make rows and stacks with create count + offset (e.g. count 10, offset [0,2,0] stacks 10 default 2 m cubes), use prefabs (Stack, Block Pyramid, Brick Wall, House...) for whole models, and inspect/screenshot only at the start and end.",
+            "speed": "Check the prefab list first: vehicles, people, animals, buildings, furniture and nature are one operation each. Every tool call costs over a second, so a car made one part per call takes 10 minutes; in one scene_batch it takes seconds. Use as few calls as possible: put all the steps of a build in ONE scene_batch (up to 500 operations), make rows and stacks with create count + offset (e.g. count 10, offset [0,2,0] stacks 10 default 2 m cubes), use prefabs (Stack, Block Pyramid, Brick Wall, House...) for whole models, and inspect/screenshot only at the start and end.",
             "sizes": "Shapes are Blender-sized: at scale 1 a Cube is 2 m (so scale = half the size you want: a 4 x 1 x 2 m car body is scale [2, 0.5, 1]), spheres/cylinders/cones have radius 1 and are 2 m tall, a Capsule is 2 m tall, a Wedge is 2 m. Positions are the centre of the shape. Parts touch when centres are apart by the sum of their half sizes. For exact sizes you can also pass params: Cube {size}, Cylinder/Cone {radius, depth}, UV Sphere {radius}, Torus {major, minor}, Capsule {radius, length}.",
             "tips": "Plan in metres (door 2.1, storey 3, table 0.75, chair seat 0.45). Start from prefabs, then add your own details with create (Wedge for ramps/roofs, Pyramid, Rounded Cube for soft furniture) and material. Screenshot to check."
         }
@@ -839,7 +839,7 @@ mod tests {
         assert_eq!(c[0]["location"], json!([2.0, -3.0, 0.0]));
         let Step::Cmds(c) = translate(&json!({"action": "prefab", "preset": "Room", "params": {"type": "kitchen"}})).unwrap() else { panic!() };
         assert_eq!(c[0]["type"], "kitchen");
-        assert!(translate(&json!({"action": "prefab", "preset": "Spaceship"})).unwrap_err().contains("house"));
+        assert!(translate(&json!({"action": "prefab", "preset": "Time Machine"})).unwrap_err().contains("house"));
         let Step::Cmds(c) = translate(&json!({"action": "prefab", "preset": "Coin"})).unwrap() else { panic!() };
         assert_eq!(c[0]["action"], "add_game_part");
     }
