@@ -460,12 +460,25 @@ fn house(b: &mut B, p: &Value) {
         let n = format!("F{} ", f + 1);
         // Floor
         if f == 0 {
-            b.bx(&format!("{n}Floor"), vec3(-w / 2.0 + t, -d / 2.0 + t, z0 - 0.02), vec3(w / 2.0 - t, d / 2.0 - t, z0), floor_c).rough(0.45);
+            b.bx(&format!("{n}Floor"), vec3(-w / 2.0 + t, -d / 2.0 + t, z0 - 0.02), vec3(w / 2.0 - t, d / 2.0 - t, z0 + 0.01), floor_c).rough(0.45);
         } else {
             let (x0, x1, y0, y1) = (-w / 2.0 + t, w / 2.0 - t, -d / 2.0 + t, d / 2.0 - t);
             b.bx(&format!("{n}Floor A"), vec3(x0, y0, z0 - slab), vec3(sx0, y1, z0), floor_c).rough(0.45);
             b.bx(&format!("{n}Floor B"), vec3(sx0, sy1, z0 - slab), vec3(x1, y1, z0), floor_c).rough(0.45);
             b.bx(&format!("{n}Floor C"), vec3(sx0, y0, z0 - slab), vec3(x1, sy0, z0), floor_c).rough(0.45);
+            // Trim band hiding the floor slab from outside.
+            let (o, i) = (w / 2.0 + 0.02, d / 2.0 + 0.02);
+            for (k, (lo, hi)) in [
+                (vec3(-o, -i, z0 - slab), vec3(o, -d / 2.0 + t, z0)),
+                (vec3(-o, d / 2.0 - t, z0 - slab), vec3(o, i, z0)),
+                (vec3(-o, -i, z0 - slab), vec3(-w / 2.0 + t, i, z0)),
+                (vec3(w / 2.0 - t, -i, z0 - slab), vec3(o, i, z0)),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                b.bx(&format!("{n}Floor Band {}", k + 1), lo, hi, trim);
+            }
             // Railing around the stair opening.
             b.bx(&format!("{n}Stair Rail"), vec3(sx0 - 0.03, sy0, z0 + 0.95), vec3(sx0 + 0.03, sy1, z0 + 1.0), rgb(DARKWOOD));
             let posts = ((sy1 - sy0) / 0.5).ceil() as usize;
@@ -554,7 +567,10 @@ fn house(b: &mut B, p: &Value) {
 
     let zt = fz(floors - 1) + h;
     // Named "Roof ..." so hiding the roof parts opens the whole house up.
-    b.bx("Roof Ceiling", vec3(-w / 2.0 + t, -d / 2.0 + t, zt - 0.02), vec3(w / 2.0 - t, d / 2.0 - t, zt + 0.12), rgb(0xf7f4ee));
+    let open_top = matches!(roof.as_str(), "none" | "open" | "no");
+    if !open_top {
+        b.bx("Roof Ceiling", vec3(-w / 2.0 + t, -d / 2.0 + t, zt - 0.02), vec3(w / 2.0 - t, d / 2.0 - t, zt + 0.12), rgb(0xf7f4ee));
+    }
     match roof.as_str() {
         "flat" => {
             b.bx("Roof", vec3(-w / 2.0 - 0.25, -d / 2.0 - 0.25, zt + 0.12), vec3(w / 2.0 + 0.25, d / 2.0 + 0.25, zt + 0.35), roof_c).rough(0.8);

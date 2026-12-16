@@ -237,6 +237,78 @@ footer .sp { margin-left: auto; }
 html { overflow-x: hidden; }
 @media (max-width: 700px) { .hero { padding-top: 110px; } .hero .logo { width: 84px; height: 84px; border-radius: 22px; } h2 { font-size: 32px; } }
 
+/* ---------- update banner ---------- */
+.upd { display: grid; grid-template-columns: 1.1fr 1fr; gap: 0; border: 1px solid rgba(79,140,255,.35); border-radius: 26px; overflow: hidden;
+  background: radial-gradient(70% 120% at 0% 0%, rgba(79,140,255,.18), transparent 60%), linear-gradient(180deg, var(--card2), var(--card)); }
+@media (max-width: 900px) { .upd { grid-template-columns: 1fr; } }
+.upd .l { padding: 34px; }
+.upd .r { background: #000; min-height: 260px; }
+.upd .r img { width: 100%; height: 100%; object-fit: cover; }
+.vbadge { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.vbadge b { font-size: 13px; font-weight: 700; color: #fff; background: var(--blue); border-radius: 99px; padding: 4px 12px; }
+.vbadge span { font-size: 13.5px; color: var(--dim); }
+.upd h2 { font-size: clamp(26px, 3.2vw, 38px); margin-bottom: 12px; }
+.upd ul { margin: 18px 0 24px; }
+.upd .btns { display: flex; gap: 10px; flex-wrap: wrap; }
+.howup { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
+@media (max-width: 860px) { .howup { grid-template-columns: 1fr; } }
+.howup div { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; font-size: 14px; color: var(--dim); }
+.howup b { display: block; color: var(--text); font-size: 15px; margin-bottom: 4px; }
+/* ---------- builds gallery ---------- */
+.gal { display: grid; grid-template-columns: 1.3fr 1fr; grid-template-rows: auto auto; gap: 14px; margin-top: 46px; }
+.gal figure { margin: 0; position: relative; border-radius: 18px; overflow: hidden; border: 1px solid var(--line2); background: #000; }
+.gal figure:first-child { grid-row: span 2; }
+.gal img { width: 100%; height: 100%; object-fit: cover; aspect-ratio: 16/9; }
+.gal figcaption { position: absolute; left: 12px; bottom: 12px; right: 12px; font-size: 13.5px; color: #fff; background: rgba(10,11,13,.72); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,.08); border-radius: 10px; padding: 8px 12px; }
+@media (max-width: 860px) { .gal { grid-template-columns: 1fr; } .gal figure:first-child { grid-row: auto; } }
+.bgroups { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 18px; }
+@media (max-width: 1000px) { .bgroups { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 560px) { .bgroups { grid-template-columns: 1fr; } }
+.bgroups .fc .chips { margin-top: 12px; gap: 6px; }
+.bgroups .chip { font-size: 12.5px; padding: 3px 10px; }
+.prompts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 22px; }
+@media (max-width: 700px) { .prompts { grid-template-columns: 1fr; } }
+.prompts div { background: #0d0f12; border: 1px solid var(--line2); border-radius: 12px; padding: 12px 14px; font-size: 14.5px; color: #cfd3d9; }
+.prompts div::before { content: "“"; color: var(--blue2); font-weight: 800; margin-right: 4px; }
+.prompts div::after { content: "”"; color: var(--blue2); font-weight: 800; margin-left: 2px; }
+.tl h3 time { font-weight: 500; color: var(--dim2); font-size: 13px; margin-left: auto; }
+/* ---------- UI polish ---------- */
+section, header { scroll-margin-top: 70px; }
+:focus-visible { outline: 2px solid var(--blue2); outline-offset: 3px; border-radius: 8px; }
+nav .links a.on { color: var(--text); }
+nav .links a { position: relative; }
+@media (max-width: 1240px) { nav .links { gap: 20px; } nav .links a[href="#features"], nav .links a[href="#tour"] { display: none; } }
+@media (max-width: 1020px) { nav .links a[href="#games"], nav .links a[href="#changes"] { display: none; } }
+@media (max-width: 420px) { .brand span.bt { display: none; } }
+nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -8px; height: 2px; border-radius: 2px; background: var(--blue2); }
+.menu-btn { display: none; margin-left: 8px; width: 42px; height: 42px; border-radius: 11px; border: 1px solid var(--line2); background: var(--card2); color: var(--text); cursor: pointer; place-items: center; }
+.menu-btn svg { width: 20px; height: 20px; }
+@media (max-width: 860px) { .menu-btn { display: grid; } nav .cta { margin-left: auto; } }
+.mnav { display: none; position: fixed; top: calc(64px + env(safe-area-inset-top)); left: 0; right: 0; z-index: 49; background: rgba(10,11,13,.96); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); padding: 8px 22px 18px; }
+.mnav.open { display: grid; animation: fade .2s ease; }
+.mnav a { color: var(--text); font-size: 17px; font-weight: 600; padding: 13px 4px; border-bottom: 1px solid var(--line); }
+.mnav a:last-child { border-bottom: 0; }
+.mnav a:hover { text-decoration: none; color: var(--blue2); }
+.mbar { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 48; display: none; align-items: center; gap: 12px; padding: 10px 10px 10px 14px; border-radius: 18px; background: rgba(21,23,27,.94); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid var(--line2); box-shadow: 0 20px 50px -10px rgba(0,0,0,.8); transform: translateY(140%); transition: transform .3s ease; }
+.mbar.show { transform: none; }
+.mbar img { width: 36px; height: 36px; border-radius: 9px; }
+.mbar .t { flex: 1; line-height: 1.2; font-weight: 650; font-size: 15px; min-width: 0; }
+.mbar .t small { display: block; color: var(--dim); font-weight: 450; font-size: 12.5px; }
+@media (max-width: 860px) { .mbar { display: flex; } }
+.totop { position: fixed; right: 22px; bottom: 22px; z-index: 47; width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--line2); background: rgba(27,30,35,.92); color: var(--text); display: grid; place-items: center; cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; transform: translateY(10px); }
+.totop.show { opacity: 1; pointer-events: auto; transform: none; }
+.totop svg { width: 20px; height: 20px; }
+@media (max-width: 860px) { .totop { display: none; } }
+.gal figure { cursor: zoom-in; }
+.gal figure img { transition: transform .5s ease; }
+.gal figure:hover img { transform: scale(1.03); }
+.lb { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.88); display: none; align-items: center; justify-content: center; padding: 20px; cursor: zoom-out; }
+.lb.open { display: flex; animation: fade .2s ease; }
+.lb img { max-width: min(1400px, 100%); max-height: 88vh; border-radius: 14px; box-shadow: 0 30px 80px rgba(0,0,0,.8); }
+.lb p { position: absolute; bottom: 22px; left: 0; right: 0; text-align: center; color: #ddd; font-size: 14.5px; margin: 0; padding: 0 20px; }
+.tl .old { display: none; }
+.tl.all .old { display: block; }
+.more { display: flex; justify-content: center; margin-top: 6px; }
 /* reveal */
 .rv { opacity: 0; transform: translateY(24px); transition: opacity .7s ease, transform .7s ease; }
 .rv.in { opacity: 1; transform: none; }
@@ -249,22 +321,44 @@ html { overflow-x: hidden; }
   <div class="wrap">
     <a class="brand" href="#top"><img src="img/logo.png" alt="">NexusWorks</a>
     <div class="links">
+      <a href="#new">What's new</a>
+      <a href="#builds">Builds</a>
       <a href="#tour">Tour</a>
       <a href="#features">Features</a>
       <a href="#games">Game maker</a>
       <a href="#multiplayer">Multiplayer</a>
       <a href="#ai">AI</a>
+      <a href="#changes">Updates</a>
       <a href="#faq">FAQ</a>
     </div>
     <a class="btn go small cta" href="#download">Download</a>
+    <button class="menu-btn" id="menu-btn" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
   </div>
 </nav>
+<div class="mnav" id="mnav">
+  <a href="#new">What's new</a>
+  <a href="#builds">Builds</a>
+  <a href="#tour">Tour</a>
+  <a href="#games">Game maker</a>
+  <a href="#multiplayer">Multiplayer</a>
+  <a href="#ai">AI</a>
+  <a href="#download">Download</a>
+  <a href="#changes">Updates</a>
+  <a href="#faq">FAQ</a>
+</div>
+<div class="mbar" id="mbar">
+  <img src="img/logo.png" alt="">
+  <span class="t">NexusWorks <span id="mbar-ver">0.10.1</span><small id="mbar-os">Free download</small></span>
+  <a class="btn go small" id="mbar-dl" href="#download">Download</a>
+</div>
+<button class="totop" id="totop" aria-label="Back to top"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg></button>
+<div class="lb" id="lb"><img alt=""><p></p></div>
 
 <!-- ================= HERO ================= -->
 <header class="hero" id="top">
   <div class="wrap">
     <img class="logo" src="img/logo.png" alt="NexusWorks logo" width="104" height="104">
-    <div class="pill"><b id="ver">v0.10</b> One-tap furnished houses, rooms and props, and AIs that know every building tool</div>
+    <a class="pill" href="#new" style="text-decoration:none"><b id="ver">v0.10.1</b> <span id="pill-t">New: furnished houses in one tap, and much faster AI building</span> →</a>
     <h1>Make 3D. <span class="grad">Make games.</span> Anywhere.</h1>
     <p class="lead">NexusWorks is a free, Blender-style 3D studio with a built-in game maker. Model, sculpt, paint, rig and animate on your phone or PC, then press Play and build multiplayer games together with friends.</p>
     <div class="btns">
@@ -291,11 +385,66 @@ html { overflow-x: hidden; }
     <div class="stats rv">
       <div><b>3</b><span>platforms, one app</span></div>
       <div><b>15</b><span>ready-made game parts</span></div>
-      <div><b>6</b><span>sculpt brushes</span></div>
+      <div><b>45+</b><span>ready-made builds</span></div>
       <div><b>MCP</b><span>built in for AI agents</span></div>
     </div>
   </div>
 </header>
+
+<!-- ================= WHAT'S NEW ================= -->
+<section id="new" style="padding-top: 60px;">
+  <div class="wrap">
+    <div class="upd rv">
+      <div class="l">
+        <div class="vbadge"><b id="new-ver">Version 0.10.1</b><span class="kicker" style="margin:0">Latest update</span><span id="new-date">Released December 16, 2026</span></div>
+        <h2>Whole houses, <span class="muted">furnished, in one tap.</span></h2>
+        <p class="lead" style="font-size:16.5px">NexusWorks can now build complete, detailed models for you, and AIs know how to use every building tool.</p>
+        <ul class="ticks">
+          <li><b>Builds:</b> houses with a living room, bedroom, kitchen and dining room, with stairs if you ask for more floors. Also 6 kinds of rooms and about 40 furniture and outdoor pieces. Find them in <b>Add → Builds</b></li>
+          <li><b>Smarter AI:</b> ask for "a house with an interior", "a bedroom" or "a castle" and the AI builds the whole thing</li>
+          <li><b>Faster AI:</b> a stack of blocks takes one step instead of minutes, and the app picks up AI commands faster</li>
+          <li><b>Move it as one:</b> move, turn, copy, recolour or open up a whole build at once</li>
+        </ul>
+        <div class="btns">
+          <a class="btn go" href="#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>Get the update</a>
+          <a class="btn" href="#changes">All updates</a>
+        </div>
+      </div>
+      <div class="r"><img src="img/build-inside.jpg" alt="A NexusWorks house with the roof taken off, showing the furnished living room, bedroom and kitchen" loading="lazy" width="1280" height="720"></div>
+    </div>
+    <div class="howup rv">
+      <div><b>Updating on Android</b>Download the new APK and tap Install. If Android says it can't install over the old app, uninstall the old one first (save any scenes you want to keep).</div>
+      <div><b>Updating on iPhone &amp; iPad</b>Download the new IPA and open it in AltStore or Sideloadly again. It replaces the old version.</div>
+      <div><b>Updating on Windows</b>Download the new .exe and use it instead of the old one. Your scenes stay in your Documents folder.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= BUILDS ================= -->
+<section id="builds" style="background: var(--bg2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);">
+  <div class="wrap">
+    <div class="center rv">
+      <div class="kicker" style="color:#ffa468">New in 0.10</div>
+      <h2>Don't start from a cube. <span class="muted">Start from a house.</span></h2>
+      <p class="lead">Builds are complete, detailed models made of real parts you can still edit. Drop one in from <b>Add → Builds</b>, or just ask your AI.</p>
+    </div>
+    <div class="gal rv">
+      <figure><img src="img/build-house.jpg" alt="A two-storey NexusWorks house with a garden, trees, a street lamp, a fence and a car" loading="lazy" width="1280" height="720"><figcaption>A 2-storey house, tree, pine, car, street lamp and fence: six builds</figcaption></figure>
+      <figure><img src="img/build-inside.jpg" alt="Inside a NexusWorks house: sofa, TV, bed, kitchen and stairs" loading="lazy" width="1280" height="720"><figcaption>Take the roof off: every room is furnished</figcaption></figure>
+      <figure><img src="img/build-world.jpg" alt="A castle, bridge, obby course, market stall and block stacks built in NexusWorks" loading="lazy" width="1280" height="720"><figcaption>Castle, bridge, obby course, market stall and blocks</figcaption></figure>
+    </div>
+    <div class="bgroups rv">
+      <div class="fc"><div class="ic c-orange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg></div><h3>Houses</h3><p>1 to 5 floors with stairs, glass windows, doors, a porch, a chimney and a garden. Choose the size, roof and colours.</p>
+        <div class="chips"><span class="chip">Gable roof</span><span class="chip">Flat roof</span><span class="chip">No roof</span><span class="chip">Furnished</span></div></div>
+      <div class="fc"><div class="ic c-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 18v-6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v6"/><path d="M3 15h18M5 18v2M19 18v2"/></svg></div><h3>Rooms</h3><p>Open cutaway rooms, fully furnished and lit.</p>
+        <div class="chips"><span class="chip">Living room</span><span class="chip">Bedroom</span><span class="chip">Kitchen</span><span class="chip">Dining</span><span class="chip">Office</span><span class="chip">Bathroom</span></div></div>
+      <div class="fc"><div class="ic c-violet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 11V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4"/><path d="M2 13a2 2 0 0 1 4 0v2h12v-2a2 2 0 0 1 4 0v5H2z"/></svg></div><h3>Furniture</h3><p>Each piece is made of separate, named parts.</p>
+        <div class="chips"><span class="chip">Sofa</span><span class="chip">Armchair</span><span class="chip">Bed</span><span class="chip">Wardrobe</span><span class="chip">Bookshelf</span><span class="chip">Desk</span><span class="chip">TV</span><span class="chip">Kitchen counter</span><span class="chip">Fridge</span><span class="chip">Table</span><span class="chip">Chair</span><span class="chip">Lamp</span><span class="chip">Rug</span><span class="chip">Plant</span><span class="chip">Toilet</span><span class="chip">Bathtub</span><span class="chip">Sink</span></div></div>
+      <div class="fc"><div class="ic c-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 2 6 9H6z"/><path d="m12 7 7 10H5z"/><path d="M12 17v5"/></svg></div><h3>Outdoor &amp; games</h3><p>Props for worlds and games.</p>
+        <div class="chips"><span class="chip">Oak &amp; pine trees</span><span class="chip">Bush</span><span class="chip">Rock</span><span class="chip">Fence</span><span class="chip">Street lamp</span><span class="chip">Bench</span><span class="chip">Car</span><span class="chip">Castle</span><span class="chip">Tower</span><span class="chip">Bridge</span><span class="chip">Well</span><span class="chip">Market stall</span><span class="chip">Crate</span><span class="chip">Chest</span><span class="chip">Sword</span><span class="chip">Obby course</span><span class="chip">Block stack</span><span class="chip">Block pyramid</span><span class="chip">Brick wall</span></div></div>
+    </div>
+  </div>
+</section>
 
 <!-- ================= TOUR ================= -->
 <section id="tour">
@@ -419,6 +568,7 @@ html { overflow-x: hidden; }
     </div>
     <div class="grid rv">
       <div class="fc"><div class="ic c-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 2 9 5v10l-9 5-9-5V7z"/><path d="m3 7 9 5 9-5M12 12v10"/></svg></div><h3>Modeling</h3><p>Primitives, Edit Mode tools and six non-destructive modifiers.</p></div>
+      <div class="fc"><div class="ic c-orange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg></div><h3>Builds</h3><p>45+ ready-made models: furnished houses, rooms, furniture and props.</p></div>
       <div class="fc"><div class="ic c-orange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20c4 0 5-3 5-5a3 3 0 1 1 3 3"/><path d="m11 12 8-8 1 1-8 8"/></svg></div><h3>Sculpting</h3><p>Six clay brushes with symmetry, made for fingers and a mouse.</p></div>
       <div class="fc"><div class="ic c-pink"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22a10 10 0 1 1 10-10c0 3-2 4-4 4h-2a2 2 0 0 0-1 3.7A1.5 1.5 0 0 1 12 22z"/><circle cx="7.5" cy="10.5" r="1.3"/><circle cx="12" cy="7" r="1.3"/><circle cx="16.5" cy="10.5" r="1.3"/></svg></div><h3>Texture painting</h3><p>Paint colour onto models with Draw, Soften, Erase and Fill.</p></div>
       <div class="fc"><div class="ic c-violet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="4" r="2"/><path d="M12 6v7m0 0-4 8m4-8 4 8M6 9h12"/></svg></div><h3>Rigging</h3><p>Armatures, bones, automatic weights and Pose Mode.</p></div>
@@ -524,9 +674,18 @@ html { overflow-x: hidden; }
     <div class="rv">
       <div class="kicker" style="color:#b39dff">AI ready</div>
       <h2>Let an AI <span class="muted">build with you.</span></h2>
-      <p class="lead">Turn on one switch and paste your private link into ChatGPT, Claude, Gemini, Grok or Claude Code. The AI can then make objects, sculpt, paint, rig, animate, render, build game levels and even play-test them, while you watch it happen.</p>
+      <p class="lead">Turn on one switch and paste your private link into ChatGPT, Claude, Gemini, Grok or Claude Code. The AI can then build whole houses and worlds, make objects, sculpt, paint, rig, animate, render, build game levels and even play-test them, while you watch it happen.</p>
+      <div class="prompts">
+        <div>Build a 2-storey house with an interior and a garden</div>
+        <div>Make a cozy bedroom and a kitchen next to it</div>
+        <div>Build a castle on a hill with a bridge in front</div>
+        <div>Make a rainbow stack of 10 blocks</div>
+        <div>Make a small village with 3 houses, trees and street lamps</div>
+        <div>Build an obby with lava, jump pads and a goal, then test it</div>
+      </div>
       <ul class="ticks" style="margin-top:24px">
-        <li><b>Anywhere:</b> <b>File → Preferences → Hosted MCP</b>, turn it on, tap <b>Copy link</b> and add it to your AI as a custom MCP connector. Works on phone and PC, no setup</li>
+        <li><b>Anywhere:</b> tap the purple <b>AI</b> button in the top bar, turn it on, tap <b>Copy link</b> and add it to your AI as a custom MCP connector. Works on phone and PC, no setup</li>
+        <li><b>Keep NexusWorks on screen</b> while the AI builds (split screen on a phone, or use a PC). A phone pauses apps in the background</li>
         <li><b>On this computer:</b> <b>Preferences → Local MCP</b> runs a server on your own device for Claude Code, Cursor and other desktop tools</li>
         <li>Your link is private: tap <b>New link</b> any time to switch the old one off</li>
       </ul>
@@ -605,7 +764,7 @@ html { overflow-x: hidden; }
     </div>
     <div class="note rv">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-      <div>These are early test builds, made automatically from the latest code. <span id="build-meta">Each new version replaces these files, so check back for updates.</span></div>
+      <div>These are early test builds, made automatically from the latest code. <span id="build-meta">Each new version replaces these files, so check back for updates.</span> Your app shows its version on the start screen (and in the bottom bar on PC): compare it with <b id="note-ver">the version above</b> to see whether you need to update.</div>
     </div>
   </div>
 </section>
@@ -622,10 +781,14 @@ html { overflow-x: hidden; }
       <details><summary>Why isn't it on the App Store or Google Play?</summary><p>Not yet. For now you install it directly: the Android APK installs like any app once you allow it, and on iPhone you sign it with your own Apple ID using AltStore or Sideloadly. Apple only lets apps from the App Store or signed by a developer run on iPhone.</p></details>
       <details><summary>Do I need a Discord account?</summary><p>Only if you want to log in for multiplayer. Everything else works without an account, and you can also join games as a guest with any name, unless the host only allows Discord players.</p></details>
       <details><summary>What does Discord login share?</summary><p>Only your Discord ID, display name and avatar (Discord's "identify" permission). NexusWorks never sees your Discord password or email.</p></details>
-      <details><summary>Can I play with friends over the internet?</summary><p>Yes. On the same Wi-Fi it just works. Over the internet, one person runs the small NexusWorks relay server (it's in the source code, and runs on any cheap server or with Docker), and everyone connects through it.</p></details>
+      <details><summary>Can I play with friends over the internet?</summary><p>Yes. Tap <b>Multiplayer → Host a game</b> and send your friends the 6-letter game code. They tap <b>Join a friend</b>, type the code, and you're building and playing together from anywhere.</p></details>
+      <details><summary>How do I update to the newest version?</summary><p>Download the new file from this page and install it the same way as before. Android installs it over the old app (if it refuses, uninstall the old one first). On iPhone, open the new IPA in AltStore or Sideloadly. On Windows, use the new .exe. The app shows its version number on its start screen.</p></details>
+      <details><summary>Will updating delete my scenes?</summary><p>Installing over the old app keeps them. Uninstalling the Android app first also removes its saved scenes, so export or copy anything you want to keep before you do.</p></details>
+      <details><summary>What are Builds?</summary><p>Ready-made models made of real, named parts: furnished houses, rooms, furniture, trees, cars, castles and more. Add them from <b>Add → Builds</b> or ask your AI. You can still move, recolour or delete any part, or the whole build at once.</p></details>
+      <details><summary>The AI is slow. What can I do?</summary><p>Keep NexusWorks open on screen while the AI works, and start a new chat after updating so the AI gets the latest instructions. Most of the time is the AI thinking between steps; NexusWorks tells it to do big builds in one step.</p></details>
       <details><summary>Can I open my files on another device?</summary><p>Yes. Scenes are saved as files, and you can export models as OBJ to use in Blender and other 3D apps.</p></details>
       <details><summary>Windows says the app is unrecognised. Is it safe?</summary><p>The warning appears because the .exe isn't code-signed yet, which costs money and isn't set up for test builds. Click <b>More info → Run anyway</b>. The file is built automatically by GitHub from the project's source code.</p></details>
-      <details><summary>How do I connect ChatGPT or another AI?</summary><p>In NexusWorks open File → Preferences → Hosted MCP, turn on "Let AI apps control NexusWorks" and tap Copy link. In your AI app add a custom MCP connector (sometimes called a connector or MCP server) and paste the link. Keep NexusWorks open while the AI works, and don't share the link: anyone who has it can edit your scene.</p></details>
+      <details><summary>How do I connect ChatGPT or another AI?</summary><p>In NexusWorks tap the purple <b>AI</b> button in the top bar (or File → Preferences → Connect AI), turn it on and tap Copy link. In your AI app add a custom MCP connector (sometimes called a connector or MCP server) and paste the link. Keep NexusWorks open while the AI works, and don't share the link: anyone who has it can edit your scene.</p></details>
       <details><summary>What is MCP?</summary><p>The Model Context Protocol is a standard way for AI assistants to use apps. With it turned on, an assistant like Claude can see and change your scene using the same tools you do.</p></details>
     </div>
   </div>
@@ -638,20 +801,21 @@ html { overflow-x: hidden; }
       <div class="kicker">What's new</div>
       <h2>Getting better, fast.</h2>
     </div>
-    <div class="tl rv">
-      <div class="v"><h3>0.10.1 <small>Latest</small></h3><p>Faster AI building: AIs are told to do whole builds in one step, can make a stack or row of blocks in a single command, and get new Stack, Block Pyramid and Brick Wall builds. The app also picks up AI commands faster.</p></div>
-      <div class="v"><h3>0.10</h3><p>Builds: one command (or Add &gt; Builds) makes a whole detailed model: houses with furnished interiors (living room, bedroom, kitchen, dining, stairs for extra floors), single rooms (living room, bedroom, kitchen, dining, office, bathroom), about 40 furniture and outdoor pieces (sofa, bed, desk, TV, fridge, trees, cars, street lamps, castles, bridges, obby courses...). AIs now see every NexusWorks tool, including over the hosted link: ask for "a house with an interior" and they build it. Builds can be moved, turned, copied, recoloured or opened up as one group.</p></div>
-      <div class="v"><h3>0.9</h3><p>Multiplayer with a 6-letter game code from anywhere, a new rounded player character, fixed play-mode controls, an AI button in the top bar, a new start screen, and building shapes (pyramid, wedge, stairs, arch, dome, tube...) with exact sizes and stacking for AIs. Fixes the Android app closing on launch.</p></div>
-      <div class="v"><h3>0.8 <small>AI anywhere</small></h3><p>Hosted MCP: connect ChatGPT, Claude, Gemini, Grok or Claude Code from anywhere with one private link, through the NexusWorks AI relay on Cloudflare.</p></div>
-      <div class="v"><h3>0.7.1 <small>Fixes</small></h3><p>Right-sized UI on big iPhones (16, Plus, Pro Max), landscape that stays clear of the Dynamic Island, scrolling windows, and the downloads website.</p></div>
-      <div class="v"><h3>0.7 <small>Accounts</small></h3><p>Log in with Discord, Discord names and avatars in multiplayer, and Discord-only rooms.</p></div>
-      <div class="v"><h3>0.6 <small>Game maker</small></h3><p>Play mode, 15 game behaviours, scripting, Team Create, internet multiplayer through a relay, Discord invites, and much richer VFX.</p></div>
-      <div class="v"><h3>0.5 <small>Physics</small></h3><p>Physics playtest with rigid and squishy parts, visual and sound effects, and one-tap MCP setup.</p></div>
-      <div class="v"><h3>0.4 <small>Rigging</small></h3><p>Armatures, bones, automatic weights and Pose Mode.</p></div>
-      <div class="v"><h3>0.3 <small>Create</small></h3><p>Sculpt Mode, Texture Paint, Dope Sheet and Graph Editor, and themes.</p></div>
-      <div class="v"><h3>0.2 <small>AI</small></h3><p>Built-in MCP server so AI assistants can build scenes.</p></div>
-      <div class="v"><h3>0.1 <small>First release</small></h3><p>Blender-style editor, modeling, modifiers, path tracer, Android and iOS apps.</p></div>
+    <div class="tl rv" id="tl">
+      <div class="v"><h3>0.10.1 <small>Latest</small><time>Dec 16, 2026</time></h3><p>Faster AI building: AIs are told to do whole builds in one step, can make a stack or row of blocks in a single command, and get new Stack, Block Pyramid and Brick Wall builds. The app also picks up AI commands faster.</p></div>
+      <div class="v"><h3>0.10 <small>Builds</small><time>Dec 16, 2026</time></h3><p>Builds: one command (or Add &gt; Builds) makes a whole detailed model: houses with furnished interiors (living room, bedroom, kitchen, dining, stairs for extra floors), single rooms (living room, bedroom, kitchen, dining, office, bathroom), about 40 furniture and outdoor pieces (sofa, bed, desk, TV, fridge, trees, cars, street lamps, castles, bridges, obby courses...). AIs now see every NexusWorks tool, including over the hosted link: ask for "a house with an interior" and they build it. Builds can be moved, turned, copied, recoloured or opened up as one group.</p></div>
+      <div class="v"><h3>0.9 <small>Multiplayer</small><time>Dec 16, 2026</time></h3><p>Multiplayer with a 6-letter game code from anywhere, a new rounded player character, fixed play-mode controls, an AI button in the top bar, a new start screen, and building shapes (pyramid, wedge, stairs, arch, dome, tube...) with exact sizes and stacking for AIs. Fixes the Android app closing on launch.</p></div>
+      <div class="v"><h3>0.8 <small>AI anywhere</small><time>Dec 16, 2026</time></h3><p>Hosted MCP: connect ChatGPT, Claude, Gemini, Grok or Claude Code from anywhere with one private link, through the NexusWorks AI relay on Cloudflare.</p></div>
+      <div class="v"><h3>0.7.1 <small>Fixes</small><time>Dec 15, 2026</time></h3><p>Right-sized UI on big iPhones (16, Plus, Pro Max), landscape that stays clear of the Dynamic Island, scrolling windows, and the downloads website.</p></div>
+      <div class="v old"><h3>0.7 <small>Accounts</small><time>Dec 15, 2026</time></h3><p>Log in with Discord, Discord names and avatars in multiplayer, and Discord-only rooms.</p></div>
+      <div class="v old"><h3>0.6 <small>Game maker</small><time>Dec 15, 2026</time></h3><p>Play mode, 15 game behaviours, scripting, Team Create, internet multiplayer through a relay, Discord invites, and much richer VFX.</p></div>
+      <div class="v old"><h3>0.5 <small>Physics</small></h3><p>Physics playtest with rigid and squishy parts, visual and sound effects, and one-tap MCP setup.</p></div>
+      <div class="v old"><h3>0.4 <small>Rigging</small></h3><p>Armatures, bones, automatic weights and Pose Mode.</p></div>
+      <div class="v old"><h3>0.3 <small>Create</small></h3><p>Sculpt Mode, Texture Paint, Dope Sheet and Graph Editor, and themes.</p></div>
+      <div class="v old"><h3>0.2 <small>AI</small></h3><p>Built-in MCP server so AI assistants can build scenes.</p></div>
+      <div class="v old"><h3>0.1 <small>First release</small></h3><p>Blender-style editor, modeling, modifiers, path tracer, Android and iOS apps.</p></div>
     </div>
+    <div class="more"><button class="btn small" id="tl-more">Show older updates</button></div>
   </div>
 </section>
 
@@ -725,7 +889,51 @@ html { overflow-x: hidden; }
     document.getElementById("hero-dl").href = direct;
     document.getElementById("final-dl").href = direct;
     document.getElementById("hero-dl-t").innerHTML = "Download free<small>" + label[os] + "</small>";
+    document.getElementById("mbar-dl").href = direct;
+    document.getElementById("mbar-os").textContent = "Free " + label[os];
   }
+
+  // Mobile menu.
+  var menuBtn = document.getElementById("menu-btn"), mn = document.getElementById("mnav");
+  menuBtn.addEventListener("click", function () { var o = mn.classList.toggle("open"); menuBtn.setAttribute("aria-expanded", o); });
+  mn.querySelectorAll("a").forEach(function (a) { a.addEventListener("click", function () { mn.classList.remove("open"); menuBtn.setAttribute("aria-expanded", false); }); });
+
+  // Sticky download bar (phones), back-to-top, and the nav link for the section on screen.
+  var mbar = document.getElementById("mbar"), top = document.getElementById("totop");
+  var dlSec = document.getElementById("download"), hero = document.getElementById("top");
+  var navLinks = Array.prototype.slice.call(document.querySelectorAll("nav .links a"));
+  var secs = navLinks.map(function (a) { return document.querySelector(a.getAttribute("href")); });
+  function onScroll2() {
+    var y = window.scrollY, h = window.innerHeight;
+    var dr = dlSec.getBoundingClientRect();
+    var inDl = dr.top < h && dr.bottom > 0;
+    mbar.classList.toggle("show", y > hero.offsetHeight * 0.6 && !inDl && !mn.classList.contains("open"));
+    top.classList.toggle("show", y > h * 1.5);
+    var cur = -1;
+    secs.forEach(function (sec, i) { if (sec && sec.getBoundingClientRect().top < h * 0.35) cur = i; });
+    navLinks.forEach(function (a, i) { a.classList.toggle("on", i === cur); });
+  }
+  window.addEventListener("scroll", onScroll2, { passive: true }); onScroll2();
+  top.addEventListener("click", function () { window.scrollTo({ top: 0, behavior: "smooth" }); });
+
+  // Tap a picture to see it big.
+  var lb = document.getElementById("lb");
+  document.querySelectorAll(".gal figure").forEach(function (f) {
+    f.addEventListener("click", function () {
+      var im = f.querySelector("img"), cap = f.querySelector("figcaption");
+      lb.querySelector("img").src = im.src; lb.querySelector("img").alt = im.alt;
+      lb.querySelector("p").textContent = cap ? cap.textContent : "";
+      lb.classList.add("open");
+    });
+  });
+  lb.addEventListener("click", function () { lb.classList.remove("open"); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") { lb.classList.remove("open"); mn.classList.remove("open"); } });
+
+  // Older updates.
+  document.getElementById("tl-more").addEventListener("click", function () {
+    var t = document.getElementById("tl"), all = t.classList.toggle("all");
+    this.textContent = all ? "Show fewer updates" : "Show older updates";
+  });
 
   // downloads/info.json is written by the Website workflow.
   function mb(n) { return (n / 1048576).toFixed(1) + " MB"; }
@@ -739,10 +947,14 @@ html { overflow-x: hidden; }
     });
     if (info.version) {
       document.getElementById("ver").textContent = "v" + info.version;
+      document.getElementById("new-ver").textContent = "Version " + info.version;
+      document.getElementById("note-ver").textContent = "v" + info.version;
+      document.getElementById("mbar-ver").textContent = info.version;
       document.getElementById("foot-ver").textContent = "Version " + info.version + " · Made with Rust";
     }
     if (info.built) {
       var d = new Date(info.built);
+      document.getElementById("new-date").textContent = "Updated " + d.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
       document.getElementById("build-meta").textContent = "Latest build: " + d.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }) + (info.commit ? " (" + info.commit.slice(0, 7) + ")" : "") + ".";
     }
   }).catch(function () {});
