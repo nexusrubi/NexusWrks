@@ -1298,34 +1298,98 @@ impl App {
                 continue;
             }
             let base = Mat4::from_rotation_translation(Quat::from_rotation_z(p.yaw), p.pos);
-            let swing = p.walk.sin() * 0.7 * p.walk_amt;
-            let air = if p.grounded || !p.local { 0.0 } else { 0.5 };
-            let col = p.color;
-            let dark = Color::new(col.r * 0.45, col.g * 0.45, col.b * 0.5, 1.0);
-            let skin = Color::from_rgba(246, 205, 160, 255);
-            let hip = 0.8;
-            let shoulder = 1.45;
-            let parts: [(Vec3, Vec3, f32, f32, Color); 6] = [
-                // (pivot, half size, pivot height offset of centre, swing angle, colour)
-                (vec3(0.0, 0.12, hip), vec3(0.11, 0.1, 0.4), -0.4, swing + air, dark),
-                (vec3(0.0, -0.12, hip), vec3(0.11, 0.1, 0.4), -0.4, -swing - air * 0.4, dark),
-                (vec3(0.0, 0.0, 1.15), vec3(0.15, 0.27, 0.33), 0.0, 0.0, col),
-                (vec3(0.0, 0.38, shoulder), vec3(0.09, 0.09, 0.33), -0.31, -swing - air * 2.2, skin),
-                (vec3(0.0, -0.38, shoulder), vec3(0.09, 0.09, 0.33), -0.31, swing - air * 2.2, skin),
-                (vec3(0.0, 0.0, 1.68), vec3(0.19, 0.19, 0.19), 0.0, 0.0, skin),
-            ];
-            for (pivot, half, off, ang, c) in parts {
-                let m = base * Mat4::from_translation(pivot) * Mat4::from_rotation_y(ang) * Mat4::from_translation(vec3(0.0, 0.0, off));
-                self.shade_box(batch, rv, m, half, c);
-            }
-            // Eyes and smile on the face (+X).
-            let head = base * Mat4::from_translation(vec3(0.19, 0.0, 1.68));
-            for y in [-0.07, 0.07] {
-                self.shade_box(batch, rv, head * Mat4::from_translation(vec3(0.005, y, 0.04)), vec3(0.01, 0.025, 0.035), Color::from_rgba(30, 30, 40, 255));
-            }
-            self.shade_box(batch, rv, head * Mat4::from_translation(vec3(0.005, 0.0, -0.07)), vec3(0.01, 0.06, 0.012), Color::from_rgba(60, 30, 30, 255));
+            self.draw_character(batch, rv, base, p);
         }
         batch.flush();
+    }
+
+    /// The player character: a rounded figure with a face, hair, sleeves, hands
+    /// and shoes; knees and elbows bend as it walks. `base`: feet, facing +X.
+    fn draw_character(&self, batch: &mut crate::app::Batch, rv: &RenderView, base: Mat4, p: &Player) {
+        let t = get_time() as f32;
+        let swing = p.walk.sin() * 0.65 * p.walk_amt;
+        let air = if p.grounded { 0.0 } else { 0.45 };
+        // Idle breathing and a little bounce when walking.
+        let bob = (t * 2.2 + p.id as f32).sin() * 0.008 * (1.0 - p.walk_amt) + (p.walk * 2.0).cos().abs() * 0.03 * p.walk_amt;
+        let shirt = p.color;
+        let pants = Color::new(0.16 + shirt.r * 0.12, 0.18 + shirt.g * 0.1, 0.3 + shirt.b * 0.12, 1.0);
+        let shoe = Color::from_rgba(38, 38, 46, 255);
+        let skin = [Color::from_rgba(246, 205, 168, 255), Color::from_rgba(224, 172, 128, 255), Color::from_rgba(178, 122, 82, 255), Color::from_rgba(120, 80, 54, 255)][p.id as usize % 4];
+        let hair = [Color::from_rgba(70, 46, 30, 255), Color::from_rgba(28, 24, 24, 255), Color::from_rgba(196, 150, 84, 255), Color::from_rgba(150, 62, 36, 255), Color::from_rgba(52, 40, 34, 255)][(p.id as usize / 4 + p.id as usize) % 5];
+        let body = base * Mat4::from_translation(vec3(0.0, 0.0, bob));
+        let ell = |batch: &mut crate::app::Batch, m: Mat4, c: Vec3, r: Vec3, col: Color| self.shade_ellipsoid(batch, rv, m * Mat4::from_translation(c), r, col);
+        // Legs: thigh, shin (knee bends on the back swing), shoe.
+        for (side, sw) in [(1.0f32, swing + air), (-1.0, -swing - air * 0.3)] {
+            let knee = (-sw).max(0.0) * 1.1 + air * 0.9 + 0.05;
+            let hip = body * Mat4::from_translation(vec3(0.0, 0.11 * side, 0.86)) * Mat4::from_rotation_y(sw);
+            ell(batch, hip, vec3(0.0, 0.0, -0.2), vec3(0.095, 0.095, 0.25), pants);
+            let kn = hip * Mat4::from_translation(vec3(0.0, 0.0, -0.42)) * Mat4::from_rotation_y(knee);
+            ell(batch, kn, vec3(0.0, 0.0, -0.19), vec3(0.085, 0.085, 0.23), pants);
+            let ankle = kn * Mat4::from_translation(vec3(0.0, 0.0, -0.38)) * Mat4::from_rotation_y(-knee * 0.6 - sw * 0.3);
+            self.shade_box(batch, rv, ankle * Mat4::from_translation(vec3(0.06, 0.0, -0.02)), vec3(0.14, 0.075, 0.045), shoe);
+            ell(batch, ankle, vec3(0.13, 0.0, -0.01), vec3(0.08, 0.075, 0.05), shoe);
+        }
+        // Hips, torso, belt, neck.
+        ell(batch, body, vec3(0.0, 0.0, 0.92), vec3(0.15, 0.23, 0.14), pants);
+        self.shade_box(batch, rv, body * Mat4::from_translation(vec3(0.0, 0.0, 0.99)), vec3(0.155, 0.225, 0.025), Color::new(pants.r * 0.6, pants.g * 0.6, pants.b * 0.6, 1.0));
+        let lean = Mat4::from_rotation_y(p.walk_amt * 0.08);
+        let chest = body * Mat4::from_translation(vec3(0.0, 0.0, 0.98)) * lean;
+        ell(batch, chest, vec3(0.0, 0.0, 0.2), vec3(0.135, 0.2, 0.25), shirt);
+        ell(batch, chest, vec3(0.0, 0.0, 0.36), vec3(0.14, 0.25, 0.13), shirt);
+        ell(batch, chest, vec3(0.0, 0.0, 0.5), vec3(0.065, 0.065, 0.08), skin);
+        // Arms: sleeve, forearm (elbow bends a little), hand.
+        for (side, sw) in [(1.0f32, -swing - air * 2.0), (-1.0, swing - air * 2.0)] {
+            let sh = chest * Mat4::from_translation(vec3(0.0, 0.27 * side, 0.42)) * Mat4::from_rotation_x(0.1 * side) * Mat4::from_rotation_y(sw);
+            ell(batch, sh, vec3(0.0, 0.0, -0.14), vec3(0.07, 0.07, 0.17), shirt);
+            let el = sh * Mat4::from_translation(vec3(0.0, 0.0, -0.31)) * Mat4::from_rotation_y(-0.25 - sw.abs() * 0.3);
+            ell(batch, el, vec3(0.0, 0.0, -0.13), vec3(0.06, 0.06, 0.15), skin);
+            ell(batch, el, vec3(0.0, 0.0, -0.3), vec3(0.06, 0.05, 0.07), skin);
+        }
+        // Head, hair, face.
+        let head = chest * Mat4::from_translation(vec3(0.0, 0.0, 0.76)) * Mat4::from_rotation_y(-p.walk_amt * 0.06);
+        ell(batch, head, Vec3::ZERO, vec3(0.2, 0.19, 0.21), skin);
+        ell(batch, head, vec3(-0.035, 0.0, 0.06), vec3(0.205, 0.205, 0.18), hair);
+        ell(batch, head, vec3(0.12, 0.0, 0.13), vec3(0.1, 0.16, 0.06), hair);
+        for y in [-0.075f32, 0.075] {
+            ell(batch, head, vec3(0.172, y, 0.0), vec3(0.025, 0.04, 0.048), WHITE);
+            ell(batch, head, vec3(0.192, y, -0.004), vec3(0.012, 0.024, 0.03), Color::from_rgba(30, 34, 48, 255));
+            ell(batch, head, vec3(0.168, y, 0.07), vec3(0.015, 0.045, 0.012), hair);
+        }
+        ell(batch, head, vec3(0.2, 0.0, -0.035), vec3(0.025, 0.025, 0.03), Color::new(skin.r * 0.92, skin.g * 0.85, skin.b * 0.82, 1.0));
+        ell(batch, head, vec3(0.175, 0.0, -0.105), vec3(0.015, 0.05, 0.014), Color::from_rgba(150, 70, 70, 255));
+        for y in [-0.19f32, 0.19] {
+            ell(batch, head, vec3(0.0, y, -0.01), vec3(0.035, 0.025, 0.05), skin);
+        }
+    }
+
+    /// A smooth-shaded ellipsoid with radii `r` (local axes of `m`).
+    pub fn shade_ellipsoid(&self, batch: &mut crate::app::Batch, rv: &RenderView, m: Mat4, r: Vec3, col: Color) {
+        const SEG: usize = 14;
+        const RINGS: usize = 9;
+        let nm = m.inverse().transpose();
+        let mut grid = [[(Vec3::ZERO, BLACK); SEG + 1]; RINGS + 1];
+        for (i, row) in grid.iter_mut().enumerate() {
+            let th = std::f32::consts::PI * i as f32 / RINGS as f32;
+            for (j, cell) in row.iter_mut().enumerate() {
+                let ph = std::f32::consts::TAU * j as f32 / SEG as f32;
+                let u = vec3(th.sin() * ph.cos(), th.sin() * ph.sin(), th.cos());
+                let p = m.transform_point3(u * r);
+                let n = nm.transform_vector3(u / r).normalize_or_zero();
+                let mut c = self.shade_color(col, n, p, rv, self.shading, 0.0, 0.6);
+                if !self.fx.lights.is_empty() {
+                    let l = self.fx.light_at(p, n);
+                    c = Color::new((c.r + col.r * l.x).min(1.0), (c.g + col.g * l.y).min(1.0), (c.b + col.b * l.z).min(1.0), 1.0);
+                }
+                *cell = (p, c);
+            }
+        }
+        for i in 0..RINGS {
+            for j in 0..SEG {
+                let (a, b, c, d) = (grid[i][j], grid[i][j + 1], grid[i + 1][j + 1], grid[i + 1][j]);
+                batch.tri3([a.0, d.0, c.0], [a.1, d.1, c.1]);
+                batch.tri3([a.0, c.0, b.0], [a.1, c.1, b.1]);
+            }
+        }
     }
 
     /// A shaded box (12 triangles) with centre/rotation from `m`.

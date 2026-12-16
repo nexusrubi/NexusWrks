@@ -155,11 +155,13 @@ fn ease(e: Option<&str>) -> &'static str {
 /// RuBlender shape -> (NexusWorks type, size factor to make it 1 m).
 fn shape(s: &str) -> Option<(&'static str, f32)> {
     Some(match s.to_ascii_lowercase().as_str() {
-        "cube" | "box" | "rounded cube" | "rounded box" => ("cube", 0.5),
+        "cube" | "box" => ("cube", 0.5),
+        "rounded cube" | "rounded box" => ("rounded_cube", 0.5),
         "uv sphere" | "sphere" => ("uv_sphere", 0.5),
         "ico sphere" | "low-poly sphere" => ("ico_sphere", 0.5),
         "cylinder" => ("cylinder", 0.5),
-        "cone" | "pyramid" => ("cone", 0.5),
+        "cone" => ("cone", 0.5),
+        "pyramid" => ("pyramid", 0.5),
         "torus" => ("torus", 0.5),
         "plane" => ("plane", 0.5),
         "circle" => ("circle", 0.5),

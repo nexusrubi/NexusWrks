@@ -21,6 +21,7 @@ mod hosted;
 mod rublender;
 mod mcp_physics;
 mod mesh;
+mod shapes;
 mod panels;
 mod pathtrace;
 mod physics;

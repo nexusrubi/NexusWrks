@@ -264,12 +264,13 @@ const ACTIONS: &[&str] = &[
     "create", "set", "transform", "material", "delete", "duplicate", "select", "mesh", "get_mesh", "modifier", "edit", "keyframe", "keyframe_edit", "timeline", "world", "view", "render",
     "render_status", "save", "open", "list_files", "export_obj", "new_scene", "clear_scene", "demo", "undo", "redo", "rename", "look_at", "shade", "visibility",
     "mode", "sculpt", "sculpt_detail", "paint", "texture", "anim_editor", "theme",
-    "behavior", "script", "game", "add_game_part", "new_game", "team", "discord", "account",
+    "behavior", "script", "game", "add_game_part", "new_game", "team", "discord", "account", "place", "window",
 ];
 
 const COMMAND_HELP: &str = "Run one command in NexusWorks (a Blender-like 3D editor; Z is up, units are metres, rotations are Euler XYZ degrees, colours are [r,g,b] 0-1 or \"#rrggbb\"). Objects are addressed by \"name\" (default: the active object). Actions:\n\
-- create: type (plane|cube|circle|uv_sphere|ico_sphere|cylinder|cone|torus|grid|capsule|empty|light|camera), name, location, rotation, scale (number or [x,y,z]), plus any 'set' field. Returns the final name.\n\
-- set / transform / material / rename / shade / visibility: name, location, rotation, scale, delta (true = add to current transform), color, metallic, roughness, emission (glow strength), power (light watts), radius (light size, soft shadows), lens (camera mm), smooth (bool), visible (bool), new_name.\n\
+- create: type (plane|cube|circle|uv_sphere|ico_sphere|cylinder|cone|torus|grid|capsule|empty|light|camera, or a building shape: pyramid|wedge|stairs|tube|rounded_cube|arch|dome|prism), name, location, rotation, scale (number or [x,y,z]) or dimensions [x,y,z] (exact size in metres), plus any 'set' field. Shape options: sides (pyramid/prism/tube/cylinder/cone/sphere), radius_top (cylinder/cone taper, 0-1), steps (stairs), inner (tube hole / arch opening, 0-1), roundness (rounded_cube, 0-1). Primitives are 2 m across (radius 1) at scale 1; a wedge rises toward -X, stairs climb toward +X, a dome's flat base is at its origin. Returns the final name.\n\
+- place: name, on (another object's name, or \"ground\") - sets the object down exactly on top of the other one, centred on it (keep_xy=true keeps its x/y), plus gap and offset [x,y,z]. Use it to stack parts (a roof on walls, a lamp on a table) without working out heights. scene_inspect gives each mesh's world bounds [[min],[max]] and dimensions for lining things up.\n\
+- set / transform / material / rename / shade / visibility: name, location, rotation, scale, dimensions [x,y,z] (metres), delta (true = add to current transform), color, metallic, roughness, emission (glow strength), power (light watts), radius (light size, soft shadows), lens (camera mm), smooth (bool), visible (bool), new_name.\n\
 - look_at: name, target [x,y,z] - point a camera (or any object) at a location.\n\
 - delete: name or names[]. duplicate: name, new_name, offset [x,y,z].\n\
 - select: names[] (mode set|add|remove), all (bool), none (bool), active.\n\
@@ -292,6 +293,7 @@ const COMMAND_HELP: &str = "Run one command in NexusWorks (a Blender-like 3D edi
 - physics: name or names[], preset (part|ball|jelly|squishy_ball|metal|bomb|fireball|anchored), anchored (bool; unanchored parts fall), body (rigid|squishy), collision (auto|box|sphere), mass (kg), bounciness 0-1, friction 0-1.5, squishiness 0-1 (squishy bodies), gravity_scale, velocity [x,y,z] m/s and spin [x,y,z] deg/s at start, impact_fx (none|dust|sparks|confetti|stars|splash|explosion), trail_fx (none|fire|smoke|sparkles|bubbles|rainbow), sound (none|boing|thud|clink|pop|splat|squish|boom), explode (bool: blows up on a hard hit, pushing parts away), remove (bool). world {gravity, floor (ground plane at z=0), speed, sound, volume, vfx}. Meshes without physics are solid anchored colliders.\n\
 - simulate: op play|stop|pause|resume|step|status, seconds (step: run the playtest that long instantly, then pause so a screenshot shows the result), keep_playing. Returns every moving body (location, velocity, resting), recent impacts, removed (exploded/fallen) objects. stop puts everything back where it started. The user can also press F5 / the green Play button and drag parts to throw them.\n\
 - play_sound: sound (boing|thud|clink|pop|splat|squish|boom), volume.\n\
+- window: name (multiplayer|ai|preferences|local_mcp|start|close) - shows that window to the person using the app.\n\
 - theme: theme (Blender Dark|Blender Light|Midnight|Nexus|Forest|High Contrast, or index 0-5). Without theme it lists them.\n\
 GAME MAKER:\n\
 - behavior: name, op (add|set|remove|list), type (spawn|checkpoint|coin|kill|goal|jump_pad|speed_pad|teleport|spin|bob|mover|enemy|emitter|touch_sound|ghost|label|script) plus its fields (points, power, boost, seconds, target, speed [x,y,z] deg/s, height, period, offset [x,y,z], range, effect, size, rate, sound, text, code), index.\n\
@@ -488,7 +490,7 @@ impl App {
                         "protocolVersion": ver,
                         "capabilities": {"tools": {"listChanged": false}},
                         "serverInfo": {"name": "nexusworks", "title": "NexusWorks", "version": env!("CARGO_PKG_VERSION")},
-                        "instructions": "NexusWorks is a Blender-like 3D editor. Call scene_inspect first, change the scene with scene_command / scene_batch, and check results with scene_screenshot. Z is up; rotations are degrees."
+                        "instructions": "NexusWorks is a Blender-like 3D editor and game maker. Call scene_inspect first, change the scene with scene_command / scene_batch (many commands at once, one undo step), and check results with scene_screenshot. Z is up, metres, rotations in degrees. Build models from several parts: size them with dimensions, stack them with place, smooth them with a subsurf modifier, and give each part its own color/metallic/roughness/emission."
                     }))
                 }
                 "ping" => Ok(json!({})),
@@ -605,6 +607,54 @@ impl App {
         }
     }
 
+    /// World-space box around an object's mesh (with its transform).
+    pub fn world_bounds(&self, i: usize) -> Option<(Vec3, Vec3)> {
+        let o = self.scene.objects.get(i)?;
+        let me = o.mesh.as_ref().filter(|m| !m.verts.is_empty())?;
+        let mx = o.matrix();
+        let mut lo = Vec3::splat(f32::MAX);
+        let mut hi = Vec3::splat(f32::MIN);
+        for v in &me.verts {
+            let p = mx.transform_point3(*v);
+            lo = lo.min(p);
+            hi = hi.max(p);
+        }
+        Some((lo, hi))
+    }
+
+    /// Sets an object down on top of another one (or the ground), centred on it.
+    fn mcp_place(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
+        let i = self.target(c)?;
+        let on = str_arg(c, "on").unwrap_or("ground");
+        let (lo, hi) = self.world_bounds(i).unwrap_or((self.scene.objects[i].pos, self.scene.objects[i].pos));
+        let gap = c.get("gap").and_then(num).unwrap_or(0.0);
+        let keep_xy = c.get("keep_xy").and_then(|v| v.as_bool()).unwrap_or(false);
+        let (top, centre) = if on.eq_ignore_ascii_case("ground") || on.eq_ignore_ascii_case("floor") {
+            (0.0, None)
+        } else {
+            let j = self.scene.find(on).ok_or_else(|| format!("no object named \"{on}\""))?;
+            if j == i {
+                return Err("can't place an object on itself".into());
+            }
+            let (tl, th) = self.world_bounds(j).unwrap_or((self.scene.objects[j].pos, self.scene.objects[j].pos));
+            (th.z, Some((tl + th) * 0.5))
+        };
+        self.undo_point(undo);
+        let o = &mut self.scene.objects[i];
+        o.pos.z += top + gap - lo.z;
+        if let (Some(cn), false) = (centre, keep_xy) {
+            let mid = (lo + hi) * 0.5;
+            o.pos.x += cn.x - mid.x;
+            o.pos.y += cn.y - mid.y;
+        }
+        if let Some(off) = c.get("offset") {
+            let d = vec3_of(off)?;
+            o.pos += d;
+        }
+        o.touch();
+        Ok(json!({"object": o.name, "location": v3j(o.pos), "on": on}))
+    }
+
     fn obj_json(&self, i: usize) -> Value {
         let o = &self.scene.objects[i];
         let mut m = Map::new();
@@ -636,6 +686,10 @@ impl App {
                     m.insert("faces".into(), json!(me.faces.len()));
                     let (lo, hi) = me.bounds();
                     m.insert("bounds_local".into(), json!([v3j(lo), v3j(hi)]));
+                    if let Some((wl, wh)) = self.world_bounds(i) {
+                        m.insert("bounds".into(), json!([v3j(wl), v3j(wh)]));
+                        m.insert("dimensions".into(), v3j(wh - wl));
+                    }
                 }
                 if !o.modifiers.is_empty() {
                     let mods: Vec<Value> = o.modifiers.iter().map(|s| {
@@ -777,6 +831,15 @@ impl App {
                 changed.push(label);
             }
         }
+        if let Some(v) = c.get("dimensions").or_else(|| c.get("size_m")) {
+            // Exact size in metres: scale from the mesh's own size.
+            let d = vec3_of(v).map_err(|e| format!("dimensions: {e}"))?;
+            let (lo, hi) = o.mesh.as_ref().map(|m| m.bounds()).unwrap_or((Vec3::splat(-1.0), Vec3::ONE));
+            let size = hi - lo;
+            let f = |d: f32, s: f32, cur: f32| if s > 1e-6 { d / s } else { cur };
+            o.scale = vec3(f(d.x, size.x, o.scale.x), f(d.y, size.y, o.scale.y), f(d.z, size.z, o.scale.z));
+            changed.push("dimensions");
+        }
         if let Some(v) = c.get("color") {
             o.color = color_of(v)?;
             changed.push("color");
@@ -857,6 +920,7 @@ impl App {
             "add_game_part" | "game_part" => return self.mcp_add_game_part(c, undo),
             "new_game" => return self.mcp_new_game(undo),
             "team" | "multiplayer" => return self.mcp_team(c),
+            "place" | "put_on" | "stack" => return self.mcp_place(c, undo),
             "window" => {
                 // Shows a window to the person using the app.
                 match c.get("name").and_then(|v| v.as_str()).unwrap_or("") {
@@ -883,11 +947,18 @@ impl App {
             "simulate" | "playtest" => return self.mcp_simulate(c),
             "play_sound" | "sound" => return self.mcp_play_sound(c),
             "create" | "add" => {
-                let t = str_arg(c, "type").or_else(|| str_arg(c, "kind")).ok_or("create needs \"type\"")?;
-                let kind = parse_kind(t).ok_or_else(|| format!("unknown type \"{t}\""))?;
+                let t = str_arg(c, "type").or_else(|| str_arg(c, "kind")).or_else(|| str_arg(c, "shape")).ok_or("create needs \"type\"")?;
+                // Extra shapes (and primitives with sides/segments) are plain meshes.
+                let shape = crate::shapes::make(t, c);
+                let kind = if shape.is_some() { Kind::Mesh } else { parse_kind(t).ok_or_else(|| format!("unknown type \"{t}\" - primitives: plane, cube, circle, uv_sphere, ico_sphere, cylinder, cone, torus, grid, capsule; shapes: {}; also mesh, empty, light, camera, armature", crate::shapes::NAMES))? };
                 self.undo_point(undo);
-                let base = str_arg(c, "name").map(|s| s.to_string()).unwrap_or_else(|| kind.label().to_string());
+                let label = if shape.is_some() { t.replace(['_', '-'], " ").split(' ').map(|w| { let mut ch = w.chars(); ch.next().map(|f| f.to_uppercase().collect::<String>() + ch.as_str()).unwrap_or_default() }).collect::<Vec<_>>().join(" ") } else { kind.label().to_string() };
+                let base = str_arg(c, "name").map(|s| s.to_string()).unwrap_or(label);
                 let mut o = Object::new(self.scene.unique_name(&base), kind);
+                if let Some((m, smooth)) = shape {
+                    o.mesh = Some(m);
+                    o.smooth = smooth;
+                }
                 if kind == Kind::Light {
                     o.color = Color::from_rgba(255, 244, 214, 255);
                 }
