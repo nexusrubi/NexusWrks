@@ -490,14 +490,17 @@ pub fn translate(op: &Value) -> Result<Step, String> {
             }
             one(c)
         }
-        "prefab" => {
-            let p = op.get("preset").and_then(|v| v.as_str()).unwrap_or("");
+        "prefab" | "build" | "blueprint" => {
+            let p = ["preset", "what", "build", "type", "shape"].iter().find_map(|k| op.get(*k).and_then(|v| v.as_str())).unwrap_or("");
+            if crate::blueprints::exists(p) {
+                return one(build_cmd(op, p)?);
+            }
             let part = match p {
                 "Campfire" => "campfire",
                 "Torch" => "torch",
                 "Coin" => "coin",
                 "Spawn Pad" => "spawn point",
-                _ => return Err(format!("the {p} prefab isn't in NexusWorks yet. Build it from shapes instead.")),
+                _ => return Err(format!("no \"{p}\" prefab. NexusWorks prefabs (preset, with params): {}. Also Campfire, Torch, Coin, Spawn Pad.", crate::blueprints::CATALOG)),
             };
             let mut c = json!({"action": "add_game_part", "part": part});
             if let Some(n) = name_of(op) {
@@ -511,8 +514,66 @@ pub fn translate(op: &Value) -> Result<Step, String> {
         "sfx" => Err("Timeline sound effects aren't in NexusWorks yet.".into()),
         "export_roblox" => Err("Exporting .rbxm isn't in NexusWorks yet (it can save scenes and export OBJ).".into()),
         "rig" => Err("Roblox R6 rigs aren't available in NexusWorks yet.".into()),
-        a => Err(format!("unknown action \"{a}\"")),
+        "group" => {
+            let mut c = op.clone();
+            if let Some(m) = c.as_object_mut() {
+                m.remove("position");
+                m.remove("offset");
+                m.remove("rotation");
+            }
+            if let Some(p) = arg_v3(op, "position")? {
+                c["location"] = j(pos_to_nw(p));
+            }
+            if let Some(p) = arg_v3(op, "offset")? {
+                c["offset"] = j(pos_to_nw(p));
+            }
+            if let Some(r) = arg_v3(op, "rotation")? {
+                c["yaw"] = json!(r.y.to_degrees());
+            }
+            if c.get("op").is_none() {
+                if let Some(o) = op.get("operation") {
+                    c["op"] = o.clone();
+                }
+            }
+            one(c)
+        }
+        "guide" | "help" => one(json!({"action": "guide"})),
+        a => Err(format!("unknown action \"{a}\". NexusWorks extras: prefab with preset = {} (one command builds a whole detailed model, e.g. preset House + params {{interior:true, floors:2}}).", crate::blueprints::CATALOG)),
     }
+}
+
+/// A NexusWorks build command from a RuBlender prefab: position (Y up) and a
+/// turn about Y (radians) become location (Z up) and yaw (degrees).
+fn build_cmd(op: &Value, what: &str) -> Result<Value, String> {
+    let mut c = json!({"action": "build", "what": what});
+    if let Some(p) = op.get("params").and_then(|v| v.as_object()) {
+        for (k, v) in p {
+            c[k] = v.clone();
+        }
+    }
+    for k in ["interior", "floors", "width", "depth", "wall_height", "roof", "length", "height", "count", "size", "wall_color", "roof_color", "trim_color", "floor_color", "room"] {
+        if let Some(v) = op.get(k) {
+            c[k] = v.clone();
+        }
+    }
+    if let Some(t) = op.get("params").and_then(|p| p.get("type")).or_else(|| op.get("room")) {
+        c["type"] = t.clone();
+    }
+    if let Some(col) = op.get("color") {
+        c["color"] = col.clone();
+    }
+    if let Some(n) = name_of(op) {
+        c["name"] = json!(n);
+    }
+    if let Some(p) = arg_v3(op, "position")? {
+        c["location"] = j(pos_to_nw(p));
+    }
+    if let Some(r) = arg_v3(op, "rotation")? {
+        c["yaw"] = json!(r.y.to_degrees());
+    } else if let Some(y) = op.get("yaw") {
+        c["yaw"] = y.clone();
+    }
+    Ok(c)
 }
 
 fn with_action(op: &Value, a: &str) -> Value {
@@ -574,10 +635,41 @@ pub fn inspect_to_rb(nw: &Value) -> Value {
             Value::Object(m)
         })
         .collect();
+    let groups: Vec<Value> = nw
+        .get("groups")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .map(|g| {
+                    let mut g = g.clone();
+                    if let Some(p) = g.get("location").and_then(v3) {
+                        g["position"] = j(pos_to_rb(p));
+                        g.as_object_mut().map(|m| m.remove("location"));
+                    }
+                    if let Some(s) = g.get("size").and_then(v3) {
+                        g["size"] = j(scale_to_rb(s));
+                    }
+                    g
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let mut r = json!({
         "app": "NexusWorks",
         "note": "Y is up, metres, rotations in radians. Unnamed: NexusWorks objects keep their own names.",
         "objects": out,
+        "groups": groups,
+        "nexusworks_extras": {
+            "prefabs": format!("action prefab, preset = any of: {}. One command builds a whole detailed model out of named parts (Group/Room/Item/Part).", crate::blueprints::CATALOG),
+            "examples": [
+                {"action": "prefab", "preset": "House", "position": [0, 0, 0], "params": {"interior": true, "floors": 2, "roof": "gable", "wall_color": "#e8dcc6"}},
+                {"action": "prefab", "preset": "Room", "params": {"type": "kitchen"}, "position": [15, 0, 0]},
+                {"action": "prefab", "preset": "Pine Tree", "position": [-8, 0, 4]}
+            ],
+            "interiors": "Prompts about a house/home/building with an inside, rooms or furniture: use prefab House (furnished living room, bedroom, kitchen + dining, lights, stairs for floors > 1) or prefab Room with params.type living_room|bedroom|kitchen|dining|office|bathroom. To see inside: scene_command with name 'House' and visible false hides the whole build; group ops below can hide just the roof.",
+            "groups": "Builds are listed under groups. Use a group name (or a name prefix like 'House/Roof' or 'House/Kitchen') as name in transform (position moves its bottom centre), delete, duplicate, visibility (visible false hides, e.g. name 'House/Roof' opens the house up) and material (color recolours all of it). Extra action 'group' (if your client allows it): name, op move|rotate (rotation [0,y,0])|delete|duplicate|hide|show|color|list, part (only parts whose name contains it).",
+            "tips": "Plan in metres (door 2.1, storey 3, table 0.75, chair seat 0.45). Start from prefabs, then add your own details with create (Wedge for ramps/roofs, Pyramid, Rounded Cube for soft furniture) and material. Screenshot to check."
+        }
     });
     for k in ["frame", "frame_start", "frame_end", "fps", "timeline", "world"] {
         if let Some(v) = nw.get(k) {
@@ -640,5 +732,21 @@ mod tests {
         assert_eq!(i["objects"][0]["position"], json!([1.0, 2.0, 3.0]));
         assert_eq!(i["objects"][0]["scale"], json!([1.0, 3.0, 2.0]));
         assert_eq!(i["objects"][0]["shape"], "Cube");
+    }
+
+    #[test]
+    fn prefabs_become_builds() {
+        let s = translate(&json!({"action": "prefab", "preset": "House", "position": [2, 0, 3], "rotation": [0, 1.5707964, 0], "params": {"interior": true, "floors": 2}})).unwrap();
+        let Step::Cmds(c) = s else { panic!() };
+        assert_eq!(c[0]["action"], "build");
+        assert_eq!(c[0]["what"], "House");
+        assert_eq!(c[0]["floors"], 2);
+        assert!((c[0]["yaw"].as_f64().unwrap() - 90.0).abs() < 1e-3);
+        assert_eq!(c[0]["location"], json!([2.0, -3.0, 0.0]));
+        let Step::Cmds(c) = translate(&json!({"action": "prefab", "preset": "Room", "params": {"type": "kitchen"}})).unwrap() else { panic!() };
+        assert_eq!(c[0]["type"], "kitchen");
+        assert!(translate(&json!({"action": "prefab", "preset": "Spaceship"})).unwrap_err().contains("house"));
+        let Step::Cmds(c) = translate(&json!({"action": "prefab", "preset": "Coin"})).unwrap() else { panic!() };
+        assert_eq!(c[0]["action"], "add_game_part");
     }
 }

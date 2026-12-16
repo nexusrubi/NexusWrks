@@ -22,6 +22,8 @@ mod rublender;
 mod mcp_physics;
 mod mesh;
 mod shapes;
+mod blueprints;
+mod mcp_build;
 mod panels;
 mod pathtrace;
 mod physics;

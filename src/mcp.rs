@@ -227,9 +227,11 @@ fn tools_list() -> Value {
     json!([
         {
             "name": "scene_inspect",
-            "description": "Describe the NexusWorks scene: every object (name, type, transform, material, light/camera settings, vertex/face counts, modifiers, keyframes), plus timeline, world, render settings, Edit Mode state and the current file. Pass name to inspect one object; include_mesh=true also returns its vertices and faces (object space, Z up).",
+            "description": "Describe the NexusWorks scene: every object (name, type, transform, material, light/camera settings, vertex/face counts, modifiers, keyframes), plus timeline, world, render settings, Edit Mode state and the current file. Pass name to inspect one object; include_mesh=true also returns its vertices and faces (object space, Z up). Parts of builds (scene_command build: furnished houses, rooms, furniture, trees, cars...) are summed up under groups; pass group to list one build's parts or full=true for all.",
             "inputSchema": {"type": "object", "properties": {
                 "name": {"type": "string", "description": "Only this object"},
+                "group": {"type": "string", "description": "Only the parts of this build group, e.g. House"},
+                "full": {"type": "boolean", "description": "List every part of every build"},
                 "include_mesh": {"type": "boolean", "description": "Include vertices/faces (needs name)"},
                 "evaluated": {"type": "boolean", "description": "With include_mesh: mesh after modifiers"}
             }}
@@ -265,9 +267,13 @@ const ACTIONS: &[&str] = &[
     "render_status", "save", "open", "list_files", "export_obj", "new_scene", "clear_scene", "demo", "undo", "redo", "rename", "look_at", "shade", "visibility",
     "mode", "sculpt", "sculpt_detail", "paint", "texture", "anim_editor", "theme",
     "behavior", "script", "game", "add_game_part", "new_game", "team", "discord", "account", "place", "window",
+    "build", "group", "guide",
 ];
 
 const COMMAND_HELP: &str = "Run one command in NexusWorks (a Blender-like 3D editor; Z is up, units are metres, rotations are Euler XYZ degrees, colours are [r,g,b] 0-1 or \"#rrggbb\"). Objects are addressed by \"name\" (default: the active object). Actions:\n\
+- build: what, location [x,y,z] (default: a free spot), yaw (degrees), name (group name), plus the build's params. ONE command makes a whole detailed, furnished model out of named parts. Use it first whenever the prompt names one of these, then add your own details: house (interior true by default: living room with sofa/TV/rug/lamp, bedroom with bed/wardrobe, kitchen with counter/sink/hob/fridge and dining table + chairs, ceiling lights; floors 1-5 with stairs; width, depth, wall_height, roof gable|flat|none, wall_color, roof_color, trim_color, floor_color), room (type living_room|bedroom|kitchen|dining|office|bathroom, width, depth: open cutaway room), furniture (table, chair, sofa, armchair, bed, nightstand, wardrobe, bookshelf, desk, office_chair, tv, counter, fridge, lamp, ceiling_light, rug, plant, toilet, bathtub, sink), outdoor (tree, pine, bush, rock, fence length, street_lamp, bench, car, crate, chest, sword, well, tower, castle, bridge length, obby count, shop). Returns the group name and its parts.\n\
+- group: name (a build's group, e.g. \"House\"), op move (offset [x,y,z] or location [x,y,z] for its bottom centre)|rotate (yaw degrees, around its centre)|delete|duplicate (offset)|hide|show|color (color, part: only parts whose name contains this)|list. Parts are named Group/Room/Item/Part (\"House/Kitchen/Fridge/Body\") and can also be edited one by one.\n\
+- guide: the full list of builds, shapes and building tips.\n\
 - create: type (plane|cube|circle|uv_sphere|ico_sphere|cylinder|cone|torus|grid|capsule|empty|light|camera, or a building shape: pyramid|wedge|stairs|tube|rounded_cube|arch|dome|prism), name, location, rotation, scale (number or [x,y,z]) or dimensions [x,y,z] (exact size in metres), plus any 'set' field. Shape options: sides (pyramid/prism/tube/cylinder/cone/sphere), radius_top (cylinder/cone taper, 0-1), steps (stairs), inner (tube hole / arch opening, 0-1), roundness (rounded_cube, 0-1). Primitives are 2 m across (radius 1) at scale 1; a wedge rises toward -X, stairs climb toward +X, a dome's flat base is at its origin. Returns the final name.\n\
 - place: name, on (another object's name, or \"ground\") - sets the object down exactly on top of the other one, centred on it (keep_xy=true keeps its x/y), plus gap and offset [x,y,z]. Use it to stack parts (a roof on walls, a lamp on a table) without working out heights. scene_inspect gives each mesh's world bounds [[min],[max]] and dimensions for lining things up.\n\
 - set / transform / material / rename / shade / visibility: name, location, rotation, scale, dimensions [x,y,z] (metres), delta (true = add to current transform), color, metallic, roughness, emission (glow strength), power (light watts), radius (light size, soft shadows), lens (camera mm), smooth (bool), visible (bool), new_name.\n\
@@ -490,7 +496,7 @@ impl App {
                         "protocolVersion": ver,
                         "capabilities": {"tools": {"listChanged": false}},
                         "serverInfo": {"name": "nexusworks", "title": "NexusWorks", "version": env!("CARGO_PKG_VERSION")},
-                        "instructions": "NexusWorks is a Blender-like 3D editor and game maker. Call scene_inspect first, change the scene with scene_command / scene_batch (many commands at once, one undo step), and check results with scene_screenshot. Z is up, metres, rotations in degrees. Build models from several parts: size them with dimensions, stack them with place, smooth them with a subsurf modifier, and give each part its own color/metallic/roughness/emission."
+                        "instructions": "NexusWorks is a Blender-like 3D editor and game maker. Call scene_inspect first, change the scene with scene_command / scene_batch (many commands at once, one undo step), and check results with scene_screenshot. Z is up, metres, rotations in degrees. For houses (with interiors), rooms, furniture, trees, cars, castles and more use the build action first (one command = a whole detailed model, see guide), then move whole builds with group. Build other models from several parts: size them with dimensions, stack them with place, smooth them with a subsurf modifier, and give each part its own color/metallic/roughness/emission."
                     }))
                 }
                 "ping" => Ok(json!({})),
@@ -745,6 +751,10 @@ impl App {
 
     fn mcp_inspect(&self, args: &Value) -> Result<Value, String> {
         if let Some(n) = str_arg(args, "name") {
+            if self.scene.find(n).is_none() && !self.group_parts(n).is_empty() {
+                let parts: Vec<&str> = self.group_parts(n).iter().map(|&i| self.scene.objects[i].name.as_str()).collect();
+                return Ok(json!({"group": n, "parts": parts}));
+            }
             let i = self.scene.find(n).ok_or_else(|| format!("no object named \"{n}\""))?;
             let mut v = self.obj_json(i);
             if args.get("include_mesh").and_then(|b| b.as_bool()).unwrap_or(false) {
@@ -752,9 +762,24 @@ impl App {
             }
             return Ok(v);
         }
-        let objects: Vec<Value> = (0..self.scene.objects.len()).map(|i| self.obj_json(i)).collect();
+        // Parts of builds ("House/Kitchen/Fridge/Body") are summed up per group
+        // unless asked for: big builds would flood the answer.
+        let only = str_arg(args, "group").map(|g| format!("{}/", g.trim_end_matches('/')));
+        let full = args.get("full").and_then(|b| b.as_bool()).unwrap_or(false);
+        let objects: Vec<Value> = (0..self.scene.objects.len())
+            .filter(|&i| {
+                let n = &self.scene.objects[i].name;
+                match &only {
+                    Some(p) => n.starts_with(p.as_str()),
+                    None => full || !n.contains('/'),
+                }
+            })
+            .map(|i| self.obj_json(i))
+            .collect();
         Ok(json!({
             "objects": objects,
+            "groups": self.groups_json(),
+            "builds_available": "build: house (furnished interior), room, furniture, trees, cars, castles... see the guide action",
             "active": self.scene.active_obj().map(|o| o.name.clone()),
             "mode": mode_name(self.mode()),
             "mode_object": self.brush_obj().or(self.edit.as_ref().map(|e| e.obj)).or(self.rig.as_ref().map(|r| r.obj)).and_then(|i| self.scene.objects.get(i)).map(|o| o.name.clone()),
@@ -797,7 +822,7 @@ impl App {
     }
 
     /// Applies the 'set' fields of a command to object `i`.
-    fn apply_props(&mut self, i: usize, c: &Value) -> Result<Vec<&'static str>, String> {
+    pub(crate) fn apply_props(&mut self, i: usize, c: &Value) -> Result<Vec<&'static str>, String> {
         let delta = c.get("delta").and_then(|v| v.as_bool()).unwrap_or(false);
         let mut changed = Vec::new();
         let mut new_name = None;
@@ -912,6 +937,22 @@ impl App {
         } else if matches!(action.as_str(), "sculpt" | "paint" | "texture" | "sculpt_detail") {
             self.edit = None;
         }
+        // A group name where an object name is expected: act on the whole build.
+        if matches!(action.as_str(), "set" | "transform" | "delete" | "remove" | "duplicate" | "visibility" | "material") {
+            if let Some(n) = str_arg(c, "name") {
+                if self.scene.find(n).is_none() && !self.group_parts(n).is_empty() {
+                    let mut g = c.clone();
+                    g["op"] = json!(match action.as_str() {
+                        "delete" | "remove" => "delete",
+                        "duplicate" => "duplicate",
+                        "visibility" => if c.get("visible").and_then(|v| v.as_bool()) == Some(false) { "hide" } else { "show" },
+                        "material" => "color",
+                        _ => if c.get("color").is_some() && c.get("location").is_none() { "color" } else { "move" },
+                    });
+                    return self.mcp_group(&g, undo);
+                }
+            }
+        }
         match action.as_str() {
             "physics" => return self.mcp_physics(c, undo),
             "behavior" | "behaviour" => return self.mcp_behavior(c, undo),
@@ -921,6 +962,9 @@ impl App {
             "new_game" => return self.mcp_new_game(undo),
             "team" | "multiplayer" => return self.mcp_team(c),
             "place" | "put_on" | "stack" => return self.mcp_place(c, undo),
+            "build" | "blueprint" | "generate" | "prefab" => return self.mcp_build(c, undo),
+            "group" => return self.mcp_group(c, undo),
+            "guide" | "help" | "catalog" => return Ok(crate::blueprints::guide()),
             "window" => {
                 // Shows a window to the person using the app.
                 match c.get("name").and_then(|v| v.as_str()).unwrap_or("") {

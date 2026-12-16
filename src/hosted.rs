@@ -240,6 +240,9 @@ fn screenshot(tx: &Sender<Request>) -> Result<Value, String> {
 fn inspect(tx: &Sender<Request>, op: &Value) -> Result<Value, String> {
     if let Some(n) = op.get("name").and_then(|v| v.as_str()) {
         let o = call(tx, "scene_inspect", json!({"name": n}))?;
+        if o.get("group").is_some() {
+            return Ok(o);
+        }
         let r = rublender::inspect_to_rb(&json!({"objects": [o]}));
         return Ok(r["objects"][0].clone());
     }

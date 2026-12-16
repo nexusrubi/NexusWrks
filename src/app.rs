@@ -184,6 +184,8 @@ pub enum Action {
     /// Play the game (F5): player character, behaviours, scripts, physics.
     GamePlay,
     AddGamePart(crate::game::GamePart),
+    /// A ready-made build from `blueprints` (what, params as JSON text).
+    AddBuild(&'static str, &'static str),
     NewGame,
     Team,
     PhysEnable,
@@ -1388,6 +1390,17 @@ impl App {
                 self.push_undo();
                 self.load_game_template();
                 self.toast("Obby game template - press Play (F5)");
+            }
+            Action::AddBuild(what, params) => {
+                let mut c: serde_json::Value = serde_json::from_str(params).unwrap_or_else(|_| serde_json::json!({}));
+                c["what"] = serde_json::json!(what);
+                match self.mcp_build(&c, true) {
+                    Ok(r) => {
+                        let g = r["group"].as_str().unwrap_or("Build").to_string();
+                        self.toast(format!("Added {g} ({} parts)", r["parts"]));
+                    }
+                    Err(e) => self.toast(e),
+                }
             }
             Action::AddGamePart(part) => {
                 self.push_undo();
