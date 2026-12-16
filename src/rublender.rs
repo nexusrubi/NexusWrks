@@ -1,9 +1,10 @@
 //! Translates RuBlender MCP commands into NexusWorks ones.
 //!
 //! The AI relay at rublender-mcp (a Cloudflare Worker) speaks RuBlender's tool
-//! schema: Y is up, rotations are radians (three.js Euler XYZ), primitives are
-//! 1 m, and shapes have RuBlender names. NexusWorks is Z-up with Blender-style
-//! Euler XYZ degrees and 2 m primitives. Everything is converted here, both
+//! schema: Y is up, rotations are radians (three.js Euler XYZ), and shapes have
+//! RuBlender names. Both use Blender's primitive sizes (2 m cube); RuBlender's
+//! size params (radius, depth, size...) reshape the mesh. NexusWorks is Z-up
+//! with Blender-style Euler XYZ degrees. Everything is converted here, both
 //! ways, so an AI driving the relay builds the same scene in NexusWorks.
 
 use glam::{EulerRot, Quat, Vec3};
@@ -152,34 +153,87 @@ fn ease(e: Option<&str>) -> &'static str {
     }
 }
 
-/// RuBlender shape -> (NexusWorks type, size factor to make it 1 m).
-fn shape(s: &str) -> Option<(&'static str, f32)> {
+/// RuBlender shape -> NexusWorks type. Both use Blender's sizes (2 m cube,
+/// radius-1 spheres/cylinders/cones, torus 1 / 0.25, capsule 0.5 x 2 m tall).
+fn shape(s: &str) -> Option<&'static str> {
     Some(match s.to_ascii_lowercase().as_str() {
-        "cube" | "box" => ("cube", 0.5),
-        "rounded cube" | "rounded box" => ("rounded_cube", 0.5),
-        "uv sphere" | "sphere" => ("uv_sphere", 0.5),
-        "ico sphere" | "low-poly sphere" => ("ico_sphere", 0.5),
-        "cylinder" => ("cylinder", 0.5),
-        "cone" => ("cone", 0.5),
-        "pyramid" => ("pyramid", 0.5),
-        "torus" => ("torus", 0.5),
-        "plane" => ("plane", 0.5),
-        "circle" => ("circle", 0.5),
-        "grid" => ("grid", 0.5),
-        "capsule" => ("capsule", 0.5),
+        "cube" | "box" => "cube",
+        "rounded cube" | "rounded box" => "rounded_cube",
+        "uv sphere" | "sphere" => "uv_sphere",
+        "ico sphere" | "low-poly sphere" => "ico_sphere",
+        "cylinder" => "cylinder",
+        "cone" => "cone",
+        "pyramid" => "pyramid",
+        "torus" => "torus",
+        "plane" => "plane",
+        "circle" => "circle",
+        "grid" => "grid",
+        "capsule" => "capsule",
         _ => return None,
     })
 }
 
-/// A 1 m wedge (ramp rising towards -Z in RuBlender space, like Roblox).
-fn wedge_mesh() -> (Vec<Value>, Vec<Value>) {
-    let rb = [
-        [-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, -0.5, 0.5], [-0.5, -0.5, 0.5],
-        [-0.5, 0.5, -0.5], [0.5, 0.5, -0.5],
-    ];
+/// How to stretch the NexusWorks mesh (NW axes, Z up) so it matches RuBlender's
+/// geometry for these size params, and the half height RuBlender lifts a new
+/// shape by when it has no position (so it rests on the ground).
+fn shape_fit(t: &str, p: &Value) -> (Vec3, f32) {
+    let g = |k: &str, d: f32| p.get(k).and_then(|v| v.as_f64()).map(|x| (x as f32).abs().clamp(0.001, 1000.0)).unwrap_or(d);
+    match t {
+        "cube" | "rounded_cube" => {
+            let h = g("size", 2.0) / 2.0;
+            (Vec3::splat(h), h)
+        }
+        "uv_sphere" | "ico_sphere" => {
+            let r = g("radius", 1.0);
+            (Vec3::splat(r), r)
+        }
+        "cylinder" | "cone" => {
+            let (r, d) = (g("radius", 1.0), g("depth", 2.0));
+            (Vec3::new(r, r, d / 2.0), d / 2.0)
+        }
+        "pyramid" => {
+            // RuBlender: a 4-sided cone, radius 1.2, height 1.6, turned 45 deg (square base).
+            let (r, d) = (g("radius", 1.2), g("depth", 1.6));
+            let h = r * std::f32::consts::FRAC_1_SQRT_2;
+            (Vec3::new(h, h, d / 2.0), d / 2.0)
+        }
+        "torus" => {
+            let m = g("major", 1.0);
+            (Vec3::new(m, m, g("minor", 0.25) / 0.25), g("minor", 0.25))
+        }
+        "plane" | "grid" => {
+            let h = g("size", 2.0) / 2.0;
+            (Vec3::new(h, h, 1.0), 0.0)
+        }
+        "circle" => {
+            let r = g("radius", 1.0);
+            (Vec3::new(r, r, 1.0), 0.0)
+        }
+        "capsule" => {
+            let (r, l) = (g("radius", 0.5), g("length", 1.0));
+            (Vec3::new(r / 0.5, r / 0.5, (l + 2.0 * r) / 2.0), l / 2.0 + r)
+        }
+        _ => (Vec3::ONE, 1.0),
+    }
+}
+
+/// RuBlender's wedge: a 2 m block whose top slopes down from the back (+Z) to the
+/// front (-Z), in RuBlender space. `size` scales it.
+fn wedge_mesh(size: f32) -> (Vec<Value>, Vec<Value>) {
+    let h = size / 2.0;
+    let rb = [[-h, -h, -h], [h, -h, -h], [h, -h, h], [-h, -h, h], [-h, h, h], [h, h, h]];
     let verts = rb.iter().map(|p| j(pos_to_nw(Vec3::new(p[0], p[1], p[2])))).collect();
-    let faces = vec![json!([0, 3, 2, 1]), json!([0, 1, 5, 4]), json!([3, 4, 5, 2]), json!([0, 4, 3]), json!([1, 2, 5])];
+    // Same faces as RuBlender (three.js winds counter-clockwise outward; the
+    // axis change is a proper rotation, so the winding stays outward).
+    let faces = vec![json!([0, 1, 2, 3]), json!([3, 2, 5, 4]), json!([0, 4, 5, 1]), json!([0, 3, 4]), json!([1, 5, 2])];
     (verts, faces)
+}
+
+/// RuBlender's flat "Triangle" shape.
+fn triangle_mesh() -> (Vec<Value>, Vec<Value>) {
+    let rb = [[-1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.7, 0.0]];
+    let verts = rb.iter().map(|p| j(pos_to_nw(Vec3::new(p[0], p[1], p[2])))).collect();
+    (verts, vec![json!([0, 1, 2])])
 }
 
 fn modifier_kind(t: &str) -> Option<&'static str> {
@@ -261,7 +315,13 @@ pub fn translate(op: &Value) -> Result<Step, String> {
             if count > 1 && kind == "mesh" {
                 let base = arg_v3(op, "position")?.unwrap_or(Vec3::ZERO);
                 let sc = arg_v3(op, "scale")?.unwrap_or(Vec3::ONE);
-                let off = arg_v3(op, "offset")?.unwrap_or(Vec3::new(0.0, sc.y, 0.0));
+                // Default: stacked, touching (a 2 m cube at scale 1 is 2 m tall).
+                let sh = op.get("shape").and_then(|v| v.as_str()).unwrap_or("Cube");
+                let h = match shape(sh) {
+                    Some(t) => 2.0 * shape_fit(t, op.get("params").unwrap_or(&Value::Null)).1,
+                    None => op.get("params").and_then(|p| p.get("size")).and_then(|v| v.as_f64()).unwrap_or(2.0) as f32,
+                };
+                let off = arg_v3(op, "offset")?.unwrap_or(Vec3::new(0.0, h.max(0.01) * sc.y, 0.0));
                 let stem = name_of(op).unwrap_or_else(|| op.get("shape").and_then(|v| v.as_str()).unwrap_or("Block").to_string());
                 let mut all = Vec::new();
                 for i in 0..count {
@@ -303,35 +363,42 @@ pub fn translate(op: &Value) -> Result<Step, String> {
                 }
                 _ => {
                     let s = op.get("shape").and_then(|v| v.as_str()).unwrap_or("Cube");
-                    if matches!(s.to_ascii_lowercase().as_str(), "wedge" | "triangle") {
-                        let (verts, faces) = wedge_mesh();
+                    let ls = s.to_ascii_lowercase();
+                    let params = op.get("params").cloned().unwrap_or(json!({}));
+                    if matches!(ls.as_str(), "wedge" | "triangle") {
+                        let size = params.get("size").and_then(|v| v.as_f64()).unwrap_or(2.0) as f32;
+                        let (verts, faces) = if ls == "wedge" { wedge_mesh(size) } else { triangle_mesh() };
+                        let nm = name_of(op).unwrap_or_else(|| if ls == "wedge" { "Wedge".into() } else { "Triangle".into() });
                         let mut c = Map::new();
                         c.insert("action".into(), json!("mesh"));
-                        c.insert("name".into(), json!(name_of(op).unwrap_or_else(|| "Wedge".into())));
+                        c.insert("name".into(), json!(nm));
                         c.insert("vertices".into(), json!(verts));
                         c.insert("faces".into(), json!(faces));
                         put_transform(op, &mut c)?;
-                        let mut mat = Map::new();
-                        put_material(op, &mut mat);
-                        let mut cmds = vec![Value::Object(c)];
-                        if !mat.is_empty() {
-                            mat.insert("action".into(), json!("material"));
-                            mat.insert("name".into(), json!(name_of(op).unwrap_or_else(|| "Wedge".into())));
-                            cmds.push(Value::Object(mat));
+                        if !c.contains_key("location") && ls == "wedge" {
+                            c.insert("location".into(), json!([0.0, 0.0, size / 2.0]));
                         }
-                        return Ok(Step::Cmds(cmds));
+                        put_material(op, &mut c);
+                        return Ok(Step::Cmds(vec![Value::Object(c)]));
                     }
-                    let (t, f) = shape(s).ok_or_else(|| format!("unknown shape \"{s}\""))?;
+                    let t = shape(s).ok_or_else(|| format!("unknown shape \"{s}\". Shapes: Cube, Rounded Cube, UV Sphere, Ico Sphere, Cylinder, Cone, Pyramid, Torus, Plane, Circle, Grid, Capsule, Wedge, Triangle"))?;
                     m.insert("type".into(), json!(t));
                     put_material(op, &mut m);
-                    fit = Some(f);
+                    let (fit_v, lift) = shape_fit(t, &params);
+                    if !m.contains_key("location") && lift > 0.0 {
+                        // RuBlender rests a shape made without a position on the ground.
+                        m.insert("location".into(), json!([0.0, 0.0, lift]));
+                    }
+                    if (fit_v - Vec3::ONE).abs().max_element() > 1e-4 {
+                        fit = Some(fit_v);
+                    }
                 }
             }
             let mut cmds = vec![Value::Object(m)];
             if let Some(f) = fit {
-                // NexusWorks primitives are 2 m; RuBlender's are 1 m. Shrink the mesh
-                // itself (not the object scale) so scales mean the same in both.
-                cmds.push(json!({"action": "edit", "op": "transform", "select": "all", "scale": f}));
+                // Size params (radius, depth, size...) reshape the mesh itself, as in
+                // RuBlender, so the object's scale still means the same in both.
+                cmds.push(json!({"action": "edit", "op": "transform", "select": "all", "scale": j(f)}));
             }
             Ok(Step::Cmds(cmds))
         }
@@ -686,11 +753,13 @@ pub fn inspect_to_rb(nw: &Value) -> Value {
             "examples": [
                 {"action": "prefab", "preset": "House", "position": [0, 0, 0], "params": {"interior": true, "floors": 2, "roof": "gable", "wall_color": "#e8dcc6"}},
                 {"action": "prefab", "preset": "Room", "params": {"type": "kitchen"}, "position": [15, 0, 0]},
+                {"action": "prefab", "preset": "Sports Car", "position": [0, 0, 12], "params": {"color": "#f2b705", "wing": true}},
                 {"action": "prefab", "preset": "Pine Tree", "position": [-8, 0, 4]}
             ],
             "interiors": "Prompts about a house/home/building with an inside, rooms or furniture: use prefab House (furnished living room, bedroom, kitchen + dining, lights, stairs for floors > 1) or prefab Room with params.type living_room|bedroom|kitchen|dining|office|bathroom. To see inside: scene_command with name 'House' and visible false hides the whole build; group ops below can hide just the roof.",
             "groups": "Builds are listed under groups. Use a group name (or a name prefix like 'House/Roof' or 'House/Kitchen') as name in transform (position moves its bottom centre), delete, duplicate, visibility (visible false hides, e.g. name 'House/Roof' opens the house up) and material (color recolours all of it). Extra action 'group' (if your client allows it): name, op move|rotate (rotation [0,y,0])|delete|duplicate|hide|show|color|list, part (only parts whose name contains it).",
-            "speed": "Every tool call costs seconds, so use as few as possible: put all the steps of a build in ONE scene_batch (up to 500 operations), make rows and stacks with create count + offset (e.g. count 10, offset [0,1,0] stacks 10 blocks), use prefabs (Stack, Block Pyramid, Brick Wall, House...) for whole models, and inspect/screenshot only at the start and end.",
+            "speed": "Every tool call costs over a second, so a car made one part per call takes 10 minutes; in one scene_batch it takes seconds. Use as few calls as possible: put all the steps of a build in ONE scene_batch (up to 500 operations), make rows and stacks with create count + offset (e.g. count 10, offset [0,2,0] stacks 10 default 2 m cubes), use prefabs (Stack, Block Pyramid, Brick Wall, House...) for whole models, and inspect/screenshot only at the start and end.",
+            "sizes": "Shapes are Blender-sized: at scale 1 a Cube is 2 m (so scale = half the size you want: a 4 x 1 x 2 m car body is scale [2, 0.5, 1]), spheres/cylinders/cones have radius 1 and are 2 m tall, a Capsule is 2 m tall, a Wedge is 2 m. Positions are the centre of the shape. Parts touch when centres are apart by the sum of their half sizes. For exact sizes you can also pass params: Cube {size}, Cylinder/Cone {radius, depth}, UV Sphere {radius}, Torus {major, minor}, Capsule {radius, length}.",
             "tips": "Plan in metres (door 2.1, storey 3, table 0.75, chair seat 0.45). Start from prefabs, then add your own details with create (Wedge for ramps/roofs, Pyramid, Rounded Cube for soft furniture) and material. Screenshot to check."
         }
     });
@@ -742,7 +811,9 @@ mod tests {
         assert_eq!(c[0]["type"], "uv_sphere");
         assert_eq!(c[0]["location"], json!([0.0, 0.0, 2.0]));
         assert_eq!(c[0]["metallic"], json!(0.5));
-        assert_eq!(c[1]["scale"], json!(0.5));
+        assert_eq!(c.len(), 1, "default sizes match, no reshaping needed");
+        let Step::Cmds(c) = translate(&json!({"action": "create", "shape": "Cylinder", "name": "Wheel", "position": [0, 0.35, 0], "rotation": [0, 0, 1.5707964], "params": {"radius": 0.35, "depth": 0.25}})).unwrap() else { panic!() };
+        assert_eq!(c[1]["scale"], json!([0.35, 0.35, 0.125]));
         let Step::Cmds(c) = translate(&json!({"action": "animate", "name": "Ball", "keys": [{"frame": 1, "position": [0, 0, 0]}, {"frame": 30, "position": [0, 3, 0], "ease": "bounce"}]})).unwrap() else { panic!() };
         assert_eq!(c.len(), 2);
         assert_eq!(c[1]["location"], json!([0.0, 0.0, 3.0]));
@@ -775,10 +846,10 @@ mod tests {
 
     #[test]
     fn create_count_makes_a_stack() {
-        let Step::Cmds(c) = translate(&json!({"action": "create", "shape": "Cube", "name": "B", "count": 3, "position": [0, 0.5, 0]})).unwrap() else { panic!() };
+        let Step::Cmds(c) = translate(&json!({"action": "create", "shape": "Cube", "name": "B", "count": 3, "position": [0, 1, 0]})).unwrap() else { panic!() };
         let creates: Vec<&Value> = c.iter().filter(|v| v["action"] == "create").collect();
         assert_eq!(creates.len(), 3);
         assert_eq!(creates[2]["name"], "B 3");
-        assert_eq!(creates[2]["location"], json!([0.0, 0.0, 2.5]));
+        assert_eq!(creates[2]["location"], json!([0.0, 0.0, 5.0]));
     }
 }

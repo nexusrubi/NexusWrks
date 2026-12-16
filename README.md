@@ -74,6 +74,8 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
 
 To control NexusWorks from anywhere, tap **AI** in the top bar (or File → Preferences → Connect AI), turn it on and tap Copy link, then add that link to ChatGPT, Claude, Gemini, Grok or Claude Code as a custom MCP connector. It connects through the RuBlender AI relay on Cloudflare (`rublender-mcp.roblenderstudio.workers.dev`). Anyone with the link can edit your scene, so keep it private; New link replaces it.
 
+Over the hosted link, shapes keep RuBlender's Blender sizes (a 2 m cube at scale 1, radius-1 spheres and cylinders) and its size params (`radius`, `depth`, `size`...), so models built for RuBlender come out the same. If the app goes to the background on a phone while an AI is building, its edits are queued (the AI gets `queued: true`, and inspect answers from the last known scene) and they appear when the app comes back. Android keeps the link going in the background for a while; iOS freezes apps a few seconds after you leave them, so on iPhone keep NexusWorks open while the AI builds.
+
 
 ### Builds: whole models in one command
 
@@ -81,7 +83,7 @@ AIs (and you, from **Add → Builds**) can make a complete, detailed model in on
 
 - **house**: furnished by default: living room (sofa, TV, rug, coffee table, lamp, armchair, plant), bedroom (bed, nightstand, wardrobe), kitchen (counter with sink and hob, fridge, wall cabinets) with a dining table and chairs, ceiling lights, doors and glass windows. Options: `floors` (1-5, with stairs), `width`, `depth`, `wall_height`, `roof` (`gable`, `flat`, `none`), `wall_color`, `roof_color`, `trim_color`, `floor_color`, `interior`.
 - **room**: `type` `living_room`, `bedroom`, `kitchen`, `dining`, `office` or `bathroom`, as an open cutaway.
-- **furniture and props**: table, chair, sofa, armchair, bed, nightstand, wardrobe, bookshelf, desk, office_chair, tv, counter, fridge, lamp, ceiling_light, rug, plant, toilet, bathtub, sink, tree, pine, bush, rock, fence, street_lamp, bench, car, crate, chest, sword, well, tower, castle, bridge, obby, shop.
+- **furniture and props**: table, chair, sofa, armchair, bed, nightstand, wardrobe, bookshelf, desk, office_chair, tv, counter, fridge, lamp, ceiling_light, rug, plant, toilet, bathtub, sink, tree, pine, bush, rock, fence, street_lamp, bench, car, sports_car (supercar), crate, chest, sword, well, tower, castle, bridge, obby, shop.
 
 Locally: `scene_command {"action":"build","what":"house","floors":2,"location":[0,0,0],"yaw":0}`. Over the hosted link (whose tool list is fixed): `{"action":"prefab","preset":"House","params":{"interior":true,"floors":2}}`. The parts are named `Group/Room/Item/Part` (for example `House/Kitchen/Fridge/Body`). Use the group name, or a prefix such as `House/Roof`, with `transform`, `delete`, `duplicate`, `visibility` or `material` to change the whole build at once, or use `group` (`move`, `rotate`, `delete`, `duplicate`, `hide`, `show`, `color`, `list`). `scene_inspect` sums builds up under `groups`, and the `guide` action lists everything an AI can build.
 

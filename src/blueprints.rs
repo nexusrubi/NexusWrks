@@ -15,7 +15,8 @@ pub const CATALOG: &str = "\
 house (alias home, cabin, cottage; params: width 10, depth 8, floors 1-5, wall_height 3, roof gable|flat|none, interior true = furnished living room, bedroom, kitchen + dining, ceiling lights; stairs between floors; wall_color, roof_color, trim_color, floor_color), \
 room (params type living_room|bedroom|kitchen|office|bathroom|dining, width, depth; open-front cutaway with walls, floor, furniture, light), \
 furniture: table, chair, sofa, armchair, bed, nightstand, wardrobe, bookshelf, desk (with monitor), office_chair, tv, counter (kitchen counter with sink + stove), fridge, lamp (floor lamp), ceiling_light, rug, plant, toilet, bathtub, sink, \
-outdoor: tree (oak), pine (pine tree), bush, rock, fence (length), street_lamp, bench, car, crate, chest, sword, well, tower (castle tower), castle, bridge (length), obby (platform parkour course), shop (market stall), \
+outdoor: tree (oak), pine (pine tree), bush, rock, fence (length), street_lamp, bench, car, \
+sports_car (alias supercar, lambo, race_car: low wedge body, glass canopy, big wheels with rims and brakes, lights, intakes, quad exhausts; color, wing true|false), crate, chest, sword, well, tower (castle tower), castle, bridge (length), obby (platform parkour course), shop (market stall), \
 blocks: stack (count 5, size 1, color or rainbow true, gap, twist degrees per block), block_pyramid (levels 4, size 1), brick_wall (length 6, height 2, brick size 0.5)";
 
 /// The guide AIs get: what exists beyond the basic shapes and how to build well.
@@ -258,6 +259,7 @@ fn canonical(what: &str) -> Option<&'static str> {
         "street_lamp" | "streetlight" | "street_light" | "lamp_post" => "street_lamp",
         "bench" | "park_bench" => "bench",
         "car" | "vehicle" => "car",
+        "sports_car" | "supercar" | "super_car" | "lambo" | "lamborghini" | "race_car" | "racecar" | "racing_car" | "ferrari" | "hypercar" | "exotic_car" => "sports_car",
         "crate" | "box" => "crate",
         "chest" | "treasure_chest" => "chest",
         "sword" => "sword",
@@ -320,6 +322,7 @@ pub fn build(what: &str, p: &Value, org: Vec3, yaw: f32) -> Result<Vec<Part>, St
         "street_lamp" => street_lamp(&mut b),
         "bench" => bench(&mut b, col(p, &["color"], WOOD)),
         "car" => car(&mut b, col(p, &["color"], 0xc8312f)),
+        "sports_car" => sports_car(&mut b, col(p, &["color", "body_color"], 0xf2b705), p.get("wing").and_then(|v| v.as_bool()).unwrap_or(true)),
         "crate" => crate_box(&mut b, num(p, &["size"], 1.0)),
         "chest" => chest(&mut b),
         "sword" => sword(&mut b),
@@ -1098,6 +1101,136 @@ fn car(b: &mut B, c: Color) {
     }
 }
 
+/// One cross-section of a lofted hull: at `x`, half width `hw` at the beltline
+/// `zm`, bottom `zb`, top `zt` with half width `tw`.
+struct Sec {
+    x: f32,
+    hw: f32,
+    zb: f32,
+    zm: f32,
+    zt: f32,
+    tw: f32,
+}
+
+/// A smooth-ish closed hull lofted through cross-sections along X.
+fn hull(secs: &[Sec]) -> MeshData {
+    let mut m = MeshData::default();
+    let ring = |s: &Sec| -> Vec<Vec3> {
+        let lo = s.zb + (s.zm - s.zb) * 0.35;
+        let hi = s.zm + (s.zt - s.zm) * 0.45;
+        let wi = s.tw + (s.hw - s.tw) * 0.55;
+        vec![
+            vec3(s.x, -s.hw * 0.86, s.zb),
+            vec3(s.x, s.hw * 0.86, s.zb),
+            vec3(s.x, s.hw, lo),
+            vec3(s.x, s.hw, s.zm),
+            vec3(s.x, wi, hi),
+            vec3(s.x, s.tw, s.zt),
+            vec3(s.x, -s.tw, s.zt),
+            vec3(s.x, -wi, hi),
+            vec3(s.x, -s.hw, s.zm),
+            vec3(s.x, -s.hw, lo),
+        ]
+    };
+    let n = 10u32;
+    for s in secs {
+        m.verts.extend(ring(s));
+    }
+    let axis = |k: usize| vec3(secs[k].x, 0.0, (secs[k].zb + secs[k].zt) / 2.0);
+    for k in 0..secs.len() - 1 {
+        let (a, b) = (k as u32 * n, (k as u32 + 1) * n);
+        for i in 0..n {
+            let j = (i + 1) % n;
+            let mut f = vec![a + i, a + j, b + j, b + i];
+            let c = (axis(k) + axis(k + 1)) / 2.0;
+            if m.face_normal(&f).dot(m.face_center(&f) - c) < 0.0 {
+                f.reverse();
+            }
+            m.faces.push(f);
+        }
+    }
+    // End caps.
+    let last = (secs.len() as u32 - 1) * n;
+    for (base, dir) in [(0u32, -1.0f32), (last, 1.0)] {
+        let mut f: Vec<u32> = (base..base + n).collect();
+        if m.face_normal(&f).x * dir < 0.0 {
+            f.reverse();
+        }
+        m.faces.push(f);
+    }
+    m
+}
+
+fn sports_car(b: &mut B, c: Color, wing: bool) {
+    // Length 4.6 m along X, front at +X, 2 m wide, 1.15 m tall.
+    let sec = |x, hw, zb, zm, zt, tw| Sec { x, hw, zb, zm, zt, tw };
+    let body = hull(&[
+        sec(2.32, 0.78, 0.24, 0.38, 0.44, 0.55),
+        sec(2.12, 0.94, 0.17, 0.46, 0.54, 0.74),
+        sec(1.55, 1.0, 0.15, 0.58, 0.66, 0.84),
+        sec(0.95, 1.0, 0.15, 0.66, 0.72, 0.86),
+        sec(0.1, 0.98, 0.15, 0.7, 0.76, 0.86),
+        sec(-0.7, 1.02, 0.15, 0.76, 0.82, 0.9),
+        sec(-1.6, 1.03, 0.17, 0.8, 0.86, 0.92),
+        sec(-2.15, 0.98, 0.24, 0.8, 0.86, 0.88),
+        sec(-2.3, 0.92, 0.32, 0.76, 0.82, 0.84),
+    ]);
+    b.add("Body", Sh::Mesh(body), Vec3::ZERO, Vec3::ONE, c).metal(0.55).rough(0.22);
+    let glass = rgb(0x111821);
+    let canopy = hull(&[
+        sec(1.05, 0.78, 0.68, 0.7, 0.72, 0.7),
+        sec(0.35, 0.8, 0.72, 0.8, 1.05, 0.58),
+        sec(-0.35, 0.83, 0.76, 0.86, 1.13, 0.56),
+        sec(-0.9, 0.85, 0.8, 0.88, 1.08, 0.6),
+        sec(-1.75, 0.86, 0.84, 0.88, 0.9, 0.78),
+    ]);
+    b.add("Canopy", Sh::Mesh(canopy), Vec3::ZERO, Vec3::ONE, glass).metal(0.6).rough(0.05);
+    b.add("Roof", Sh::Box, vec3(-0.35, 0.0, 1.13), vec3(0.9, 1.0, 0.02), c).metal(0.55).rough(0.22);
+    let black = rgb(0x121212);
+    let carbon = rgb(0x202326);
+    b.bx("Front Splitter", vec3(2.0, -0.9, 0.12), vec3(2.4, 0.9, 0.17), carbon).rough(0.4);
+    b.bx("Front Intake", vec3(2.18, -0.55, 0.22), vec3(2.3, 0.55, 0.34), black);
+    b.bx("Rear Diffuser", vec3(-2.38, -0.8, 0.14), vec3(-2.1, 0.8, 0.3), carbon).rough(0.4);
+    b.bx("Rear Grille", vec3(-2.33, -0.7, 0.42), vec3(-2.28, 0.7, 0.6), black);
+    b.bx("Taillight Bar", vec3(-2.34, -0.8, 0.66), vec3(-2.29, 0.8, 0.71), rgb(0xff2418)).emit(6.0);
+    b.bx("Engine Vent", vec3(-1.6, -0.45, 0.86), vec3(-0.95, 0.45, 0.9), black);
+    for (i, s) in [-1.0f32, 1.0].into_iter().enumerate() {
+        let n = i + 1;
+        b.add(&format!("Headlight {n}"), Sh::Box, vec3(2.07, s * 0.62, 0.5), vec3(0.32, 0.36, 0.04), rgb(0xf4fbff)).tilt(vec3(s * 8.0, -18.0, s * -22.0)).emit(10.0);
+        b.bx(&format!("Side Intake {n}"), vec3(-1.25, s * 1.0 - 0.04, 0.42), vec3(-0.65, s * 1.0 + 0.04, 0.68), black);
+        b.bx(&format!("Side Skirt {n}"), vec3(-1.05, s * 0.99 - 0.05, 0.14), vec3(1.05, s * 0.99 + 0.05, 0.24), carbon).rough(0.4);
+        b.bx(&format!("Mirror {n}"), vec3(0.62, s * 0.95 - 0.12, 0.86), vec3(0.8, s * 0.95 + 0.12, 0.96), c).metal(0.55).rough(0.22);
+        b.add(&format!("Mirror Arm {n}"), Sh::Box, vec3(0.7, s * 0.85, 0.82), vec3(0.06, 0.18, 0.04), black);
+        b.add(&format!("Taillight {n}"), Sh::Box, vec3(-2.3, s * 0.68, 0.58), vec3(0.04, 0.3, 0.05), rgb(0xff2418)).tilt(vec3(s * 40.0, 0.0, 0.0)).emit(6.0);
+        for (k, y) in [0.16f32, 0.34].into_iter().enumerate() {
+            b.add(&format!("Exhaust {}", i * 2 + k + 1), Sh::Tube(0.75), vec3(-2.34, s * y, 0.36), vec3(0.11, 0.11, 0.16), rgb(0x9a9ea3)).tilt(vec3(0.0, 90.0, 0.0)).metal(1.0).rough(0.3);
+        }
+    }
+    // Wheels: big low-profile tyres, five-spoke rims, brake discs and calipers.
+    let rim = rgb(0x2b2d31);
+    for (i, (x, y)) in [(1.42f32, -0.9f32), (1.42, 0.9), (-1.45, -0.9), (-1.45, 0.9)].into_iter().enumerate() {
+        let n = i + 1;
+        let s = y.signum();
+        let r = if x > 0.0 { 0.35 } else { 0.37 };
+        b.add(&format!("Wheel Arch {n}"), Sh::Cyl(24), vec3(x, s * 0.97, r), vec3(2.0 * r + 0.12, 2.0 * r + 0.12, 0.12), black).tilt(vec3(90.0, 0.0, 0.0));
+        b.add(&format!("Tire {n}"), Sh::Tube(0.68), vec3(x, y, r), vec3(2.0 * r, 2.0 * r, 0.3), rgb(0x151517)).tilt(vec3(90.0, 0.0, 0.0)).rough(0.95);
+        b.add(&format!("Rim {n}"), Sh::Cyl(20), vec3(x, y + s * 0.03, r), vec3(1.34 * r, 1.34 * r, 0.24), rim).tilt(vec3(90.0, 0.0, 0.0)).metal(1.0).rough(0.3);
+        for k in 0..5 {
+            let a = k as f32 * 72.0;
+            b.add(&format!("Rim {n} Spoke {}", k + 1), Sh::Box, vec3(x, y + s * 0.16, r), vec3(0.07, 0.03, 1.25 * r), rgb(0xb9bec4)).tilt(vec3(0.0, a, 0.0)).metal(1.0).rough(0.25);
+        }
+        b.add(&format!("Hub {n}"), Sh::Cyl(12), vec3(x, y + s * 0.17, r), vec3(0.12, 0.12, 0.03), rgb(0xd8dce0)).tilt(vec3(90.0, 0.0, 0.0)).metal(1.0);
+        b.add(&format!("Caliper {n}"), Sh::Box, vec3(x + 0.14, y + s * 0.11, r + 0.12), vec3(0.16, 0.04, 0.12), rgb(0xf2c200)).rough(0.4);
+    }
+    if wing {
+        b.bx("Wing", vec3(-2.25, -0.85, 1.02), vec3(-1.95, 0.85, 1.05), carbon).rough(0.35);
+        for (i, s) in [-1.0f32, 1.0].into_iter().enumerate() {
+            b.bx(&format!("Wing Stand {}", i + 1), vec3(-2.15, s * 0.5 - 0.03, 0.84), vec3(-2.05, s * 0.5 + 0.03, 1.02), carbon);
+            b.bx(&format!("Wing Endplate {}", i + 1), vec3(-2.27, s * 0.86 - 0.015, 0.95), vec3(-1.93, s * 0.86 + 0.015, 1.1), carbon);
+        }
+    }
+}
+
 fn crate_box(b: &mut B, s: f32) {
     let c = rgb(0xb07a3e);
     let dark = rgb(0x7a5228);
@@ -1363,7 +1496,7 @@ mod tests {
     fn every_build_makes_parts() {
         for w in [
             "house", "room", "table", "chair", "sofa", "armchair", "bed", "nightstand", "wardrobe", "bookshelf", "desk", "office_chair", "tv", "counter", "fridge", "lamp", "ceiling_light", "rug", "plant", "toilet", "bathtub", "sink", "tree", "pine", "bush", "rock",
-            "fence", "street_lamp", "bench", "car", "crate", "chest", "sword", "well", "tower", "castle", "bridge", "obby", "shop", "stack", "block_pyramid", "brick_wall", "Stack", "Pine Tree", "Street Lamp", "kitchen", "bedroom",
+            "fence", "street_lamp", "bench", "car", "sports_car", "Lambo", "crate", "chest", "sword", "well", "tower", "castle", "bridge", "obby", "shop", "stack", "block_pyramid", "brick_wall", "Stack", "Pine Tree", "Street Lamp", "kitchen", "bedroom",
         ] {
             let parts = build(w, &serde_json::json!({}), Vec3::ZERO, 0.0).unwrap();
             assert!(!parts.is_empty(), "{w}");

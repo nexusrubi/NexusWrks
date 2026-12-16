@@ -472,7 +472,12 @@ impl App {
     /// Handles queued MCP requests (called once per frame, before drawing).
     pub fn mcp_poll(&mut self) {
         let mut reqs = Vec::new();
-        if let Some(s) = self.hosted.shared.lock().unwrap().new_session.take() {
+        let (new_s, dirty) = {
+            let mut sh = self.hosted.shared.lock().unwrap();
+            sh.last_frame = Some(std::time::Instant::now());
+            (sh.new_session.take(), std::mem::take(&mut sh.snapshot_dirty))
+        };
+        if let Some(s) = new_s {
             self.hosted.session = s;
             self.save_prefs();
         }
@@ -528,6 +533,12 @@ impl App {
                 Err((c, m)) => rpc_error(id, c, &m),
             };
             let _ = r.reply.send(reply);
+        }
+        if dirty && self.hosted.on {
+            // Kept for answering the AI while the phone has the app in the background.
+            if let Ok(v) = self.mcp_inspect(&json!({})) {
+                self.hosted.shared.lock().unwrap().snapshot = Some(crate::rublender::inspect_to_rb(&v));
+            }
         }
     }
 

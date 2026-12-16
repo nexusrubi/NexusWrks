@@ -31,6 +31,20 @@ pub struct Shared {
     /// A new session the worker made (the app saves it).
     pub new_session: Option<Session>,
     pub jobs_done: u64,
+    /// When the app last ran a frame. Phones pause the app in the background:
+    /// then jobs are queued (they run when it comes back) instead of failing.
+    pub last_frame: Option<std::time::Instant>,
+    /// The scene as RuBlender sees it, kept for answering inspect while paused.
+    pub snapshot: Option<Value>,
+    pub snapshot_dirty: bool,
+    /// Names of things queued while the app was paused.
+    pub queued: Vec<String>,
+}
+
+impl Shared {
+    fn app_awake(&self) -> bool {
+        self.last_frame.map_or(false, |t| t.elapsed() < Duration::from_millis(1500))
+    }
 }
 
 pub struct Hosted {
@@ -91,6 +105,7 @@ impl Hosted {
             let mut s = shared.lock().unwrap();
             s.status = "Connecting...".into();
             s.online = false;
+            s.snapshot_dirty = true;
         }
         let st = stop.clone();
         std::thread::spawn(move || worker(base, session, shared, tx, st));
@@ -167,7 +182,7 @@ fn worker(base: String, mut session: Session, shared: Arc<Mutex<Shared>>, tx: Se
                 set(&shared, "Connected - AI apps can reach this device", true);
                 if let Some(job) = v.get("pending").filter(|j| !j.is_null()) {
                     let id = job["id"].clone();
-                    let result = run_job(&job["args"], &tx);
+                    let result = run_job(&job["args"], &tx, &shared);
                     let _ = post(&format!("{base}/resolve/{}", session.token), Some(&session.owner), &json!({"id": id, "result": result}));
                     shared.lock().unwrap().jobs_done += 1;
                     // Busy: look again straight away (AIs send bursts of commands).
@@ -213,10 +228,26 @@ fn sleep_unless(stop: &AtomicBool, d: Duration) {
 // ------------------------------------------------------------------ running a job
 
 /// Calls a NexusWorks MCP tool on the main thread and returns its text/image result.
-fn call(tx: &Sender<Request>, tool: &str, args: Value) -> Result<Value, String> {
+/// If the app is paused (phone in the background), edits stay queued and run
+/// when it comes back; the AI gets `queued: true` instead of a time-out.
+fn call(tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>, tool: &str, args: Value) -> Result<Value, String> {
     let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}});
-    let reply = crate::mcp::dispatch(&msg, tx).map_err(|_| "NexusWorks is closing".to_string())?.ok_or("no reply")?;
-    let v: Value = serde_json::from_str(&reply).map_err(|e| e.to_string())?;
+    let (rtx, rrx) = std::sync::mpsc::channel();
+    tx.send(Request { msg, reply: rtx }).map_err(|_| "NexusWorks is closing".to_string())?;
+    let start = std::time::Instant::now();
+    let v = loop {
+        match rrx.recv_timeout(Duration::from_millis(200)) {
+            Ok(v) => break v,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err("NexusWorks is closing".into()),
+            Err(_) => {
+                let awake = shared.lock().unwrap().app_awake();
+                if (!awake && start.elapsed() > Duration::from_millis(800)) || start.elapsed() > Duration::from_secs(120) {
+                    // The request stays in the app's queue and runs when it is opened again.
+                    return Ok(json!({"ok": true, "queued": true}));
+                }
+            }
+        }
+    };
     if let Some(e) = v.get("error") {
         return Err(e["message"].as_str().unwrap_or("error").to_string());
     }
@@ -233,8 +264,20 @@ fn call(tx: &Sender<Request>, tool: &str, args: Value) -> Result<Value, String> 
     Ok(serde_json::from_str(text).unwrap_or_else(|_| json!(text)))
 }
 
-fn screenshot(tx: &Sender<Request>) -> Result<Value, String> {
-    let v = call(tx, "scene_screenshot", json!({"max_width": 640}))?;
+const PAUSED: &str = "NexusWorks is in the background on the phone, so this was queued: it is saved and appears in the scene as soon as the app is opened. Keep building; nothing needs to be sent again.";
+
+fn awake(shared: &Arc<Mutex<Shared>>) -> bool {
+    shared.lock().unwrap().app_awake()
+}
+
+fn screenshot(tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>) -> Result<Value, String> {
+    if !awake(shared) {
+        return Ok(json!({"ok": true, "paused": true, "note": "NexusWorks is in the background, so no picture can be taken right now. Use inspect to check the scene; queued edits appear when the app is opened."}));
+    }
+    let v = call(tx, shared, "scene_screenshot", json!({"max_width": 640}))?;
+    if v.get("queued").is_some() {
+        return Ok(json!({"ok": true, "paused": true, "note": "NexusWorks went to the background before the picture was taken."}));
+    }
     let b64 = v["image"].as_str().ok_or("no image")?;
     // The relay passes results on as text, so keep it small: JPEG.
     let png = crate::mcp::unbase64(b64).ok_or("bad image")?;
@@ -244,31 +287,64 @@ fn screenshot(tx: &Sender<Request>) -> Result<Value, String> {
     Ok(json!({"ok": true, "width": img.width(), "height": img.height(), "image": format!("data:image/jpeg;base64,{}", crate::mcp::base64(&jpg))}))
 }
 
-fn inspect(tx: &Sender<Request>, op: &Value) -> Result<Value, String> {
+fn inspect(tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>, op: &Value) -> Result<Value, String> {
+    if !awake(shared) {
+        // Answer from the last picture of the scene, plus what is waiting.
+        let sh = shared.lock().unwrap();
+        let mut snap = sh.snapshot.clone().unwrap_or_else(|| json!({"objects": []}));
+        if let Some(n) = op.get("name").and_then(|v| v.as_str()) {
+            let hit = snap["objects"].as_array().and_then(|a| a.iter().find(|o| o["name"] == n).cloned());
+            let gh = snap["groups"].as_array().and_then(|a| a.iter().find(|o| o["name"] == n).cloned());
+            if let Some(o) = hit.or(gh) {
+                return Ok(o);
+            }
+            if sh.queued.iter().any(|q| q == n) {
+                return Ok(json!({"name": n, "queued": true, "note": PAUSED}));
+            }
+            return Err(format!("No object named \"{n}\" (NexusWorks is in the background; queued: {})", sh.queued.join(", ")));
+        }
+        snap["paused"] = json!(true);
+        snap["queued"] = json!(sh.queued);
+        snap["note"] = json!(PAUSED);
+        return Ok(snap);
+    }
     if let Some(n) = op.get("name").and_then(|v| v.as_str()) {
-        let o = call(tx, "scene_inspect", json!({"name": n}))?;
+        let o = call(tx, shared, "scene_inspect", json!({"name": n}))?;
         if o.get("group").is_some() {
             return Ok(o);
         }
         let r = rublender::inspect_to_rb(&json!({"objects": [o]}));
         return Ok(r["objects"][0].clone());
     }
-    Ok(rublender::inspect_to_rb(&call(tx, "scene_inspect", json!({}))?))
+    Ok(rublender::inspect_to_rb(&call(tx, shared, "scene_inspect", json!({}))?))
 }
 
-fn run_cmds(tx: &Sender<Request>, cmds: Vec<Value>) -> Result<Value, String> {
+fn run_cmds(tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>, cmds: Vec<Value>) -> Result<Value, String> {
     if cmds.is_empty() {
         return Ok(json!({"ok": true}));
     }
-    call(tx, "scene_batch", json!({"commands": cmds}))
+    let names: Vec<String> = cmds.iter().filter_map(|c| c.get("name").and_then(|n| n.as_str()).map(String::from)).collect();
+    let r = call(tx, shared, "scene_batch", json!({"commands": cmds}))?;
+    let mut sh = shared.lock().unwrap();
+    if r.get("queued").is_some() {
+        for n in names {
+            if !sh.queued.contains(&n) {
+                sh.queued.push(n);
+            }
+        }
+    } else {
+        sh.queued.clear();
+    }
+    sh.snapshot_dirty = true;
+    Ok(r)
 }
 
 /// One relay job: a scene_command (or `action: batch`) in RuBlender terms.
-pub fn run_job(args: &Value, tx: &Sender<Request>) -> Value {
+pub fn run_job(args: &Value, tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>) -> Value {
     let res = if args["action"] == "batch" {
-        run_batch(args["operations"].as_array().cloned().unwrap_or_default(), tx)
+        run_batch(args["operations"].as_array().cloned().unwrap_or_default(), tx, shared)
     } else {
-        run_one(args, tx)
+        run_one(args, tx, shared)
     };
     match res {
         Ok(v) => v,
@@ -276,18 +352,27 @@ pub fn run_job(args: &Value, tx: &Sender<Request>) -> Value {
     }
 }
 
-fn run_one(op: &Value, tx: &Sender<Request>) -> Result<Value, String> {
+fn run_one(op: &Value, tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>) -> Result<Value, String> {
     match rublender::translate(op)? {
-        Step::Inspect => inspect(tx, op),
-        Step::Screenshot => screenshot(tx),
+        Step::Inspect => inspect(tx, shared, op),
+        Step::Screenshot => screenshot(tx, shared),
         Step::Cmds(c) => {
-            let r = run_cmds(tx, c)?;
+            let first = c.iter().find_map(|v| v.get("name").cloned());
+            let r = run_cmds(tx, shared, c)?;
+            if r.get("queued").is_some() {
+                return Ok(json!({"ok": true, "name": first, "queued": true, "note": PAUSED}));
+            }
             let mut results = r["results"].as_array().cloned().unwrap_or_default();
             let name = results.iter().find_map(|v| ["created", "name", "object"].iter().find_map(|k| v.get(*k).filter(|n| n.is_string()).cloned()));
             for v in &mut results {
                 slim(v);
             }
-            Ok(json!({"ok": true, "name": name, "results": results}))
+            let mut out = json!({"ok": true, "name": name, "results": results});
+            if matches!(op["action"].as_str(), Some("create" | "transform" | "material" | "duplicate" | "mesh")) {
+                // Each call costs over a second on the relay: a car part by part takes minutes.
+                out["tip"] = json!("Faster: send all the remaining parts in ONE scene_batch (up to 500 operations); NexusWorks adds 300 parts in well under a second. Ready-made detailed models: prefab Sports Car, Car, House, Castle... (one operation each).");
+            }
+            Ok(out)
         }
     }
 }
@@ -301,13 +386,18 @@ fn slim(v: &mut Value) {
 
 /// Runs the operations in order; edits between inspect/screenshot steps go in
 /// one NexusWorks batch, so a failure rolls that part back.
-fn run_batch(ops: Vec<Value>, tx: &Sender<Request>) -> Result<Value, String> {
+fn run_batch(ops: Vec<Value>, tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>) -> Result<Value, String> {
     let mut results = Vec::new();
     let mut pending: Vec<Value> = Vec::new();
     let flush = |pending: &mut Vec<Value>, results: &mut Vec<Value>| -> Result<(), String> {
         if !pending.is_empty() {
-            let r = run_cmds(tx, std::mem::take(pending))?;
-            results.push(json!({"ok": true, "applied": r["results"].as_array().map_or(0, |a| a.len())}));
+            let n = pending.len();
+            let r = run_cmds(tx, shared, std::mem::take(pending))?;
+            if r.get("queued").is_some() {
+                results.push(json!({"ok": true, "queued": n, "note": PAUSED}));
+            } else {
+                results.push(json!({"ok": true, "applied": r["results"].as_array().map_or(0, |a| a.len())}));
+            }
         }
         Ok(())
     };
@@ -317,14 +407,37 @@ fn run_batch(ops: Vec<Value>, tx: &Sender<Request>) -> Result<Value, String> {
             Step::Cmds(c) => pending.extend(c),
             Step::Inspect => {
                 flush(&mut pending, &mut results)?;
-                results.push(inspect(tx, op)?);
+                results.push(inspect(tx, shared, op)?);
             }
             Step::Screenshot => {
                 flush(&mut pending, &mut results)?;
-                results.push(screenshot(tx)?);
+                results.push(screenshot(tx, shared)?);
             }
         }
     }
     flush(&mut pending, &mut results)?;
     Ok(json!({"ok": true, "operations": ops.len(), "results": results}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paused_app_queues_instead_of_failing() {
+        // The app never answers (as when a phone has it in the background).
+        let (tx, rx) = std::sync::mpsc::channel::<Request>();
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        shared.lock().unwrap().snapshot = Some(json!({"objects": [{"name": "Body"}]}));
+        let r = run_job(&json!({"action": "create", "shape": "Cube", "name": "Wheel"}), &tx, &shared);
+        assert_eq!(r["ok"], true);
+        assert_eq!(r["queued"], true);
+        // The edit is still waiting for the app, so it runs when the app comes back.
+        assert!(rx.try_recv().is_ok());
+        let i = run_job(&json!({"action": "inspect"}), &tx, &shared);
+        assert_eq!(i["paused"], true);
+        assert_eq!(i["queued"], json!(["Wheel"]));
+        assert_eq!(run_job(&json!({"action": "inspect", "name": "Body"}), &tx, &shared)["name"], "Body");
+        assert_eq!(run_job(&json!({"action": "screenshot"}), &tx, &shared)["paused"], true);
+    }
 }

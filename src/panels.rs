@@ -338,6 +338,7 @@ impl App {
                 Item("Tree", "", Action::AddBuild("tree", "{}")),
                 Item("Pine Tree", "", Action::AddBuild("pine", "{}")),
                 Item("Car", "", Action::AddBuild("car", "{}")),
+                Item("Sports Car", "", Action::AddBuild("sports_car", "{}")),
                 Item("Street Lamp", "", Action::AddBuild("street_lamp", "{}")),
                 Item("Fence", "", Action::AddBuild("fence", "{}")),
                 Item("Castle", "", Action::AddBuild("castle", "{}")),
