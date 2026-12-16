@@ -14,4 +14,8 @@ docker run --rm \
   notfl3/cargo-apk cargo quad-apk build --release
 mkdir -p dist
 cp target/android-artifacts/release/apk/nexusworks.apk dist/NexusWorks.apk
+# The Java side loads lib<last part of package_name>.so: make sure that's what the APK holds,
+# or the app closes the moment it opens.
+LIB="$(grep -m1 '^package_name' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/' | awk -F. '{print $NF}')"
+unzip -l dist/NexusWorks.apk | grep -q "lib/arm64-v8a/lib${LIB}.so" || { echo "APK has no lib${LIB}.so - fix package_name in Cargo.toml"; exit 1; }
 echo "Built dist/NexusWorks.apk"

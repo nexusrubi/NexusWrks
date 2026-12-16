@@ -81,8 +81,8 @@ pub fn docs_dir() -> PathBuf {
     }
     let mut candidates: Vec<PathBuf> = Vec::new();
     if cfg!(target_os = "android") {
-        candidates.push("/storage/emulated/0/Android/data/com.nexusworks.app/files".into());
-        candidates.push("/data/data/com.nexusworks.app/files".into());
+        candidates.push("/storage/emulated/0/Android/data/com.nexusworks.nexusworks/files".into());
+        candidates.push("/data/data/com.nexusworks.nexusworks/files".into());
     } else if cfg!(target_os = "ios") {
         if let Ok(h) = std::env::var("HOME") {
             candidates.push(PathBuf::from(h).join("Documents"));

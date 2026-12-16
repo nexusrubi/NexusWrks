@@ -1,6 +1,6 @@
 [package]
 name = "nexusworks"
-version = "0.8.0"
+version = "0.8.1"
 edition = "2021"
 rust-version = "1.79"
 description = "NexusWorks - a Blender-style 3D creation app for phones, tablets and desktops"
@@ -30,10 +30,11 @@ opt-level = 2
 
 # ---------------------------------------------------------------- Android (cargo quad-apk)
 [package.metadata.android]
-package_name = "com.nexusworks.app"
+# cargo quad-apk loads lib<last part of this ID>.so, so it must end in the crate name.
+package_name = "com.nexusworks.nexusworks"
 label = "NexusWorks"
-version_code = 9
-version_name = "0.8.0"
+version_code = 10
+version_name = "0.8.1"
 res = "android/res"
 icon = "@mipmap/ic_launcher"
 min_sdk_version = 21
