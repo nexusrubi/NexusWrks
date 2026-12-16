@@ -62,10 +62,15 @@ impl App {
         let group = [(Icon::Wire, Shading::Wire), (Icon::Solid, Shading::Solid), (Icon::Material, Shading::Material)];
         let gw = group.len() as f32 * bw;
         rx -= gw;
-        round_rect(Rect::new(rx, y, gw, bh), 7.0 * s, Theme::widget());
+        round_rect(Rect::new(rx, y, gw, bh), bh / 2.0, Theme::widget());
         for (i, (ic, mode)) in group.iter().enumerate() {
             let br = Rect::new(rx + i as f32 * bw, y, bw, bh);
-            if self.pbtn(br, *ic, self.shading == *mode) {
+            let on = self.shading == *mode;
+            if on {
+                round_rect(Rect::new(br.x + 2.0 * s, br.y + 2.0 * s, br.w - 4.0 * s, br.h - 4.0 * s), (bh - 4.0 * s) / 2.0, Theme::accent());
+            }
+            icon(*ic, br.center(), bh * 0.5, if on { Theme::on_accent() } else { Theme::text_dim() });
+            if self.click(br) {
                 self.act(Action::Shade(*mode));
             }
         }
@@ -92,8 +97,16 @@ impl App {
         let mw = if room > full + 4.0 * bw { full } else { bh * 1.6 };
         let mr = Rect::new(x, y, mw, bh);
         let open = matches!(self.menu, Some((MenuId::Mode, _)));
-        round_rect(mr, 7.0 * s, if open { Theme::accent() } else if self.hover(mr) { Theme::widget_hover() } else { Theme::widget() });
-        icon(mode_icon, vec2(mr.x + bh * 0.55, mr.center().y), bh * 0.5, Theme::text());
+        round_rect(mr, bh / 2.0, if open { Theme::accent() } else if self.hover(mr) { Theme::widget_hover() } else { Theme::widget() });
+        let dot = match mode {
+            Mode::Object => hex(0xe8743b),
+            Mode::Edit => hex(0x3d8bfd),
+            Mode::Sculpt => hex(0xd94fbf),
+            Mode::Paint => hex(0x2bb673),
+            Mode::Pose => hex(0x40c4d8),
+        };
+        draw_circle(mr.x + bh * 0.5, mr.center().y, bh * 0.34, with_alpha(dot, 0.3));
+        icon(mode_icon, vec2(mr.x + bh * 0.5, mr.center().y), bh * 0.42, dot);
         if mw >= full {
             self.fonts.draw(label, mr.x + bh, mr.center().y, fs, Theme::text());
         }
@@ -146,12 +159,12 @@ impl App {
         let (_, ai_on) = self.hosted.status();
         let ai_live = ai_on && self.hosted.running();
         let items: [(Icon, &str, u8); 6] = [
+            (if playing { Icon::Stop } else { Icon::Play }, if playing { "Stop" } else { "Play" }, 5),
             (Icon::List, "Outliner", 0),
             (Icon::Sliders, "Properties", 1),
             (Icon::Plus, "Add", 2),
             (Icon::Tools, "Tools", 3),
             (Icon::Sparkle, "AI", 4),
-            (if playing { Icon::Stop } else { Icon::Play }, if playing { "Stop" } else { "Play" }, 5),
         ];
         let ih = ((r.h - 16.0 * s) / items.len() as f32).min(58.0 * s);
         let mut y = r.y + (r.h - ih * items.len() as f32) / 2.0;
@@ -166,16 +179,23 @@ impl App {
                 _ => playing,
             };
             let hov = self.hover(br);
-            if active || hov {
-                round_rect(br, 8.0 * s, if active { with_alpha(Theme::accent(), 0.85) } else { Theme::widget() });
+            if id == 5 {
+                // Play: a round green (red while playing) button.
+                let c = vec2(br.center().x, br.y + br.h * 0.4);
+                let rad = br.h * 0.3;
+                draw_circle(c.x, c.y, rad, if playing { hex(0xc0392b) } else if hov { hex(0x3cb868) } else { hex(0x2f9e55) });
+                icon(ic, c, rad * 1.1, WHITE);
+            } else {
+                // Rounded tile; the open one gets an accent strip on its left.
+                let tile = Rect::new(br.center().x - br.h * 0.32, br.y + br.h * 0.08, br.h * 0.64, br.h * 0.64);
+                round_rect(tile, 9.0 * s, if active { with_alpha(Theme::accent(), 0.9) } else if hov { Theme::widget_hover() } else { Theme::widget() });
+                if active {
+                    round_rect(Rect::new(r.x + 1.0 * s, tile.y + tile.h * 0.2, 3.0 * s, tile.h * 0.6), 1.5 * s, Theme::text());
+                }
+                let col = if id == 4 && !active { hex(0xb39dff) } else { Theme::text() };
+                icon(ic, tile.center(), tile.h * 0.55, col);
             }
-            let col = match id {
-                4 if !active => hex(0xb39dff),
-                5 if !active => hex(0x5ccf7f),
-                _ => Theme::text(),
-            };
-            icon(ic, vec2(br.center().x, br.y + br.h * 0.38), ih * 0.36, col);
-            self.fonts.draw_centered(label, br.center().x, br.y + br.h * 0.8, fs, if active { Theme::text() } else { Theme::text_dim() });
+            self.fonts.draw_centered(label, br.center().x, br.y + br.h * 0.86, fs, if active { Theme::text() } else { Theme::text_dim() });
             if self.click(br) {
                 let anchor = vec2(r.x, y);
                 match id {

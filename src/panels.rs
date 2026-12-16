@@ -1202,7 +1202,19 @@ impl App {
                 _ => self.view.ortho,
             };
             let hov = self.hover(r);
-            draw_circle(r.center().x, r.center().y, bs / 2.0, if active { Theme::accent() } else if hov { Color::new(1.0, 1.0, 1.0, 0.25) } else { Color::new(0.0, 0.0, 0.0, 0.25) });
+            if self.lay.phone {
+                // One joined bar: a dark pill behind all the buttons.
+                if id == items[0].1 {
+                    let n = items.iter().filter(|it| it.1 >= id).count() as f32;
+                    let full = (n * (bs + 6.0 * s) - 6.0 * s).min(vp.y + vp.h - 4.0 * s - y);
+                    round_rect(Rect::new(r.x - 3.0 * s, y - 3.0 * s, bs + 6.0 * s, full + 6.0 * s), (bs + 6.0 * s) / 2.0, Color::new(0.0, 0.0, 0.0, 0.32));
+                }
+                if active || hov {
+                    draw_circle(r.center().x, r.center().y, bs / 2.0, if active { Theme::accent() } else { Color::new(1.0, 1.0, 1.0, 0.18) });
+                }
+            } else {
+                draw_circle(r.center().x, r.center().y, bs / 2.0, if active { Theme::accent() } else if hov { Color::new(1.0, 1.0, 1.0, 0.25) } else { Color::new(0.0, 0.0, 0.0, 0.25) });
+            }
             icon(ic, r.center(), bs * 0.5, Theme::text());
             if self.press_in(r) && matches!(self.drag, Drag::None) {
                 self.drag = Drag::Pending { origin: PanelId::Other, hit_selected: false };
