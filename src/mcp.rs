@@ -857,6 +857,26 @@ impl App {
             "add_game_part" | "game_part" => return self.mcp_add_game_part(c, undo),
             "new_game" => return self.mcp_new_game(undo),
             "team" | "multiplayer" => return self.mcp_team(c),
+            "window" => {
+                // Shows a window to the person using the app.
+                match c.get("name").and_then(|v| v.as_str()).unwrap_or("") {
+                    "multiplayer" | "team" => self.modal = Modal::Team,
+                    "ai" | "hosted_mcp" => self.act(Action::Ai),
+                    "preferences" | "prefs" => {
+                        self.pref_tab = crate::app::PrefTab::Display;
+                        self.modal = Modal::Prefs;
+                    }
+                    "local_mcp" => {
+                        self.pref_tab = crate::app::PrefTab::Local;
+                        self.modal = Modal::Prefs;
+                    }
+                    "start" | "splash" => self.modal = Modal::Splash,
+                    "none" | "close" => self.modal = Modal::None,
+                    o => return Err(format!("unknown window \"{o}\" (multiplayer, ai, preferences, local_mcp, start, close)")),
+                }
+                self.modal_scroll = 0.0;
+                return Ok(json!({"window": c.get("name")}));
+            }
             "discord" => return self.mcp_discord(c),
             "account" | "login" => return self.mcp_account(c),
             "add_part" | "part" => return self.mcp_add_part(c, undo),

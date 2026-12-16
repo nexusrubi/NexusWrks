@@ -134,8 +134,8 @@ impl App {
         *y += pr.h + 6.0 * s;
         let tr = Rect::new(x, *y, w, rh);
         let label = match &self.net {
-            Some(n) => format!("Team Create: {} here - open", n.peers.len() + 1),
-            None => "Team Create & Multiplayer...".to_string(),
+            Some(n) => format!("Multiplayer: {} playing - open", n.peers.len() + 1),
+            None => "Multiplayer...".to_string(),
         };
         if self.button(tr, &label, self.net.is_some()) {
             self.modal = Modal::Team;

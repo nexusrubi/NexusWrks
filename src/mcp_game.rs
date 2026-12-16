@@ -229,7 +229,7 @@ impl App {
         let text = match s(c, "text") {
             Some(t) => t.to_string(),
             None if self.net.is_some() => self.discord_invite_text(),
-            None => return Err("give \"text\", or host a Team session first to post its invite".into()),
+            None => return Err("give \"text\", or host a multiplayer game first to post its invite".into()),
         };
         if self.discord_webhook.is_empty() {
             return Err("no Discord webhook set (pass \"webhook\")".into());

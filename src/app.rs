@@ -124,6 +124,8 @@ pub enum Action {
     InsertKey,
     ClearKeys,
     Render,
+    /// Preferences > AI: connect ChatGPT, Claude...
+    Ai,
     Ws(Workspace),
     ToggleSide,
     UiBigger,
@@ -531,6 +533,8 @@ pub struct App {
     pub safe: [f32; 4],
     /// Scroll offset and last content height of the open window (modal).
     pub modal_scroll: f32,
+    /// Multiplayer window: show the advanced options.
+    pub mp_more: bool,
     pub modal_content_h: f32,
     pub quit: bool,
     pub nav_press: u8,
@@ -624,6 +628,7 @@ impl App {
             ui_zoom: 1.0,
             safe: [0.0; 4],
             modal_scroll: 0.0,
+            mp_more: false,
             modal_content_h: 0.0,
             quit: false,
             nav_press: 0,
@@ -1170,6 +1175,11 @@ impl App {
                 }
             }
             Action::Prefs => self.modal = Modal::Prefs,
+            Action::Ai => {
+                self.pref_tab = PrefTab::Hosted;
+                self.modal_scroll = 0.0;
+                self.modal = Modal::Prefs;
+            }
             Action::New => {
                 if self.game.is_some() {
                     self.game_stop(true);

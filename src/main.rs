@@ -12,6 +12,7 @@ mod game;
 mod game_ui;
 mod mcp_game;
 mod net;
+mod wslink;
 mod script;
 mod team_ui;
 mod gfx;
@@ -37,10 +38,15 @@ fn window_conf() -> Conf {
     icon.small.copy_from_slice(include_bytes!("../assets/icon16.rgba"));
     icon.medium.copy_from_slice(include_bytes!("../assets/icon32.rgba"));
     icon.big.copy_from_slice(include_bytes!("../assets/icon64.rgba"));
+    // NEXUS_WINDOW=WxH previews a phone-sized window on desktop.
+    let (ww, wh) = std::env::var("NEXUS_WINDOW")
+        .ok()
+        .and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
+        .unwrap_or((1280, 760));
     Conf {
         window_title: "NexusWorks".to_owned(),
-        window_width: 1280,
-        window_height: 760,
+        window_width: ww,
+        window_height: wh,
         high_dpi: true,
         sample_count: 4,
         window_resizable: true,

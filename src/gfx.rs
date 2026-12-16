@@ -315,6 +315,7 @@ pub enum Icon {
     Stop,
     Sparkle,
     Sound,
+    People,
 }
 
 /// Draws a vector icon centred at `c`, roughly `s` pixels across.
@@ -668,6 +669,14 @@ pub fn icon(ic: Icon, c: Vec2, s: f32, color: Color) {
             l(p(-0.25, -0.3), p(0.25, -0.3));
             l(p(-0.35, -0.1), p(-0.1, 0.35));
             l(p(0.35, -0.1), p(0.1, 0.35));
+        }
+        Icon::People => {
+            // Two people: heads and shoulders.
+            let dim = Color::new(color.r, color.g, color.b, color.a * 0.75);
+            draw_circle(c.x + 0.38 * h, c.y - 0.38 * h, 0.27 * h, dim);
+            draw_circle(c.x + 0.38 * h, c.y + 0.62 * h, 0.5 * h, dim);
+            draw_circle(c.x - 0.25 * h, c.y - 0.3 * h, 0.33 * h, color);
+            draw_circle(c.x - 0.25 * h, c.y + 0.78 * h, 0.62 * h, color);
         }
     }
 }

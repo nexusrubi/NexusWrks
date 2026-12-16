@@ -681,7 +681,7 @@ impl App {
         let bw = (tw - 8.0 * s) / 2.0;
         // Tabs stay put; the page under them scrolls when the screen is short.
         let tabs_y = r.y + 44.0 * s;
-        for (i, (tab, label)) in [(PrefTab::Display, "Display"), (PrefTab::Local, "Local MCP"), (PrefTab::Hosted, "Hosted MCP")].into_iter().enumerate() {
+        for (i, (tab, label)) in [(PrefTab::Display, "Display"), (PrefTab::Hosted, "Connect AI"), (PrefTab::Local, "Local server")].into_iter().enumerate() {
             let rect = Rect::new(x + i as f32 * (tab_w + 4.0 * s), tabs_y, tab_w, rh);
             if self.button(rect, label, self.pref_tab == tab) {
                 self.pref_tab = tab;

@@ -241,7 +241,7 @@ impl App {
                     Item("Save As...", "Shift Ctrl S", Action::SaveAs),
                     Item("Export OBJ", "Ctrl E", Action::ExportObj),
                     Sep,
-                    Item("Team Create & Multiplayer...", "", Action::Team),
+                    Item("Multiplayer...", "", Action::Team),
                     Item("Preferences...", "", Action::Prefs),
                 ];
                 if !IS_MOBILE {
@@ -569,7 +569,7 @@ impl App {
         let mut x = r.x + pad + ls + 6.0 * s;
         let bs = r.h - 6.0 * s;
         let play_w = bs * 1.6;
-        let right_reserved = 3.0 * bs + 2.0 * s + pad + 8.0 * s + play_w + 14.0 * s;
+        let right_reserved = 3.0 * bs + 2.0 * s + pad + 8.0 * s + play_w + 14.0 * s + bs * 0.9 + 40.0 * s;
         let all = [("File", MenuId::File), ("Edit", MenuId::Edit), ("Render", MenuId::Render), ("Window", MenuId::Window), ("Help", MenuId::Help)];
         let all_w: f32 = all.iter().map(|(l, _)| self.fonts.width(l, fs) + 14.0 * s).sum();
         let compact = x + all_w > r.x + r.w - right_reserved;
@@ -621,15 +621,27 @@ impl App {
                 self.act(Action::GamePlay);
             }
         }
-        // Team Create / multiplayer.
+        // Multiplayer.
         rx -= bs + 6.0 * s;
         let tr = Rect::new(rx, r.y + 3.0 * s, bs, bs);
         let online = self.net.is_some();
-        if self.icon_button(tr, Icon::Collection, online, true) {
+        if self.icon_button(tr, Icon::People, online, true) {
             self.act(Action::Team);
         }
         if let Some(n) = &self.net {
             draw_circle(tr.x + tr.w - 4.0 * s, tr.y + 5.0 * s, 4.0 * s, if n.ready { hex(0x6cc070) } else { hex(0xe0b050) });
+        }
+        // AI: connect ChatGPT, Claude, Gemini... (glows while an AI link is live).
+        let aw = self.fonts.width("AI", fs) + bs * 0.9 + 8.0 * s;
+        rx -= aw + 4.0 * s;
+        let ar = Rect::new(rx, r.y + 3.0 * s, aw, bs);
+        let (_, ai_on) = self.hosted.status();
+        let ai_live = ai_on && self.hosted.running();
+        round_rect(ar, 6.0 * s, if ai_live { hex(0x6a4fd0) } else if self.hover(ar) { Theme::widget_hover() } else { Theme::widget() });
+        icon(Icon::Sparkle, vec2(ar.x + bs * 0.5, ar.center().y), bs * 0.5, if ai_live { WHITE } else { hex(0xb39dff) });
+        self.fonts.draw("AI", ar.x + bs * 0.9, ar.center().y, fs, WHITE);
+        if self.click(ar) {
+            self.act(Action::Ai);
         }
         // Workspace tabs (when there's room)
         x += 12.0 * s;

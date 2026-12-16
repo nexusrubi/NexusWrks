@@ -252,7 +252,7 @@ impl App {
             return if s.starts_with("http://") || s.starts_with("https://") { s.to_string() } else { format!("http://{s}") };
         }
         let relay = self.relay_addr.trim();
-        if relay.is_empty() {
+        if relay.is_empty() || crate::wslink::is_ws(relay) {
             return String::new();
         }
         let host = match relay.rsplit_once(':') {
@@ -269,7 +269,7 @@ impl App {
     pub fn account_login(&mut self) -> Result<String, String> {
         let server = self.login_server();
         if server.is_empty() {
-            return Err("Set a relay or login server first (Team > Relay)".into());
+            return Err("Set a relay or login server first (Multiplayer > More options > Relay)".into());
         }
         self.account_cancel();
         let mut raw = [0u8; 16];

@@ -380,28 +380,24 @@ fn with_port(addr: &str, port: u16) -> String {
     }
 }
 
-/// Splits an invite code: `ROOM@relay:port` → relay, else a direct address.
-pub fn parse_invite(code: &str) -> (Option<String>, String) {
+/// The built-in internet relay (a Cloudflare Worker, see `relay-worker/`).
+pub const DEFAULT_RELAY: &str = "nexusworks-relay.roblenderstudio.workers.dev";
+
+pub fn default_relay() -> &'static str {
+    DEFAULT_RELAY
+}
+
+/// Splits an invite code: `ROOM` → a room on the default relay, `ROOM@relay` → a
+/// room on that relay, anything else → a direct (same Wi-Fi) address.
+pub fn parse_invite(code: &str) -> (Option<String>, Option<String>) {
     let c = code.trim().trim_start_matches("nexus://").trim_end_matches('/');
     match c.split_once('@') {
-        Some((room, relay)) => (Some(room.trim().to_ascii_uppercase()), with_port(relay, RELAY_PORT)),
-        None => (None, with_port(c, PORT)),
+        Some((room, relay)) => (Some(room.trim().to_ascii_uppercase()), Some(relay.trim().to_string())),
+        None if (4..=8).contains(&c.len()) && c.chars().all(|ch| ch.is_ascii_alphanumeric()) => (Some(c.to_ascii_uppercase()), None),
+        None => (None, Some(with_port(c, PORT))),
     }
 }
 
-fn relay_handshake(s: &mut TcpStream, role: &str, room: &str) -> Result<(), String> {
-    let hello = serde_json::json!({ "relay": role, "room": room, "app": "nexusworks" });
-    write_frame(s, hello.to_string().as_bytes()).map_err(|e| e.to_string())?;
-    s.set_read_timeout(Some(Duration::from_secs(8))).ok();
-    let r = read_frame(s).map_err(|e| format!("Relay didn't answer: {e}"))?;
-    s.set_read_timeout(None).ok();
-    let v: Value = serde_json::from_slice(&r).map_err(|e| e.to_string())?;
-    if v["ok"].as_bool() == Some(true) {
-        Ok(())
-    } else {
-        Err(v["error"].as_str().unwrap_or("relay refused").to_string())
-    }
-}
 
 // ------------------------------------------------------------------ sync helpers
 
@@ -528,52 +524,50 @@ impl App {
                 (Out::Direct(conns), ip.clone(), format!("Hosting on {ip} (port {PORT})"))
             }
             Some(relay) => {
-                let addr = with_port(&relay, RELAY_PORT);
                 let room = room_code();
-                let mut s = connect(&addr)?;
-                relay_handshake(&mut s, "host", &room)?;
-                let _ = s.set_nodelay(true);
+                let (otx, irx) = crate::wslink::open(&relay, "host", &room)?;
                 let (wtx, wrx) = channel::<(u32, Arc<Vec<u8>>)>();
-                let mut ws = s.try_clone().map_err(|e| e.to_string())?;
                 std::thread::spawn(move || {
-                    // Relay frames: [len][to u32][payload frame].
+                    // Relay messages: [to u32][payload]; to = 0 → everyone.
                     while let Ok((to, f)) = wrx.recv() {
-                        let mut b = Vec::with_capacity(f.len() + 4);
+                        let mut b = Vec::with_capacity(f.len());
                         b.extend_from_slice(&to.to_le_bytes());
                         b.extend_from_slice(&f[4..]);
-                        if write_frame(&mut ws, &b).is_err() {
+                        if otx.send(b).is_err() {
                             break;
                         }
                     }
                 });
                 let tx2 = tx.clone();
-                let mut rs = s;
-                std::thread::spawn(move || loop {
-                    match read_frame(&mut rs) {
-                        Ok(b) if b.len() >= 4 => {
-                            let id = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-                            let payload = b[4..].to_vec();
-                            if id == 0 {
-                                // Control: {"joined": id} / {"left": id}
-                                let v: Value = serde_json::from_slice(&payload).unwrap_or(Value::Null);
-                                if let Some(j) = v["joined"].as_u64() {
-                                    let _ = tx2.send(Inbound::Joined(j as u32));
-                                } else if let Some(l) = v["left"].as_u64() {
-                                    let _ = tx2.send(Inbound::Left(l as u32));
+                std::thread::spawn(move || {
+                    while let Ok(m) = irx.recv() {
+                        match m {
+                            crate::wslink::In::Msg(b) if b.len() >= 4 => {
+                                let id = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+                                let payload = b[4..].to_vec();
+                                if id == 0 {
+                                    // Control: {"joined": id} / {"left": id}
+                                    let v: Value = serde_json::from_slice(&payload).unwrap_or(Value::Null);
+                                    if let Some(j) = v["joined"].as_u64() {
+                                        let _ = tx2.send(Inbound::Joined(j as u32));
+                                    } else if let Some(l) = v["left"].as_u64() {
+                                        let _ = tx2.send(Inbound::Left(l as u32));
+                                    }
+                                } else if tx2.send(Inbound::Data(id, payload)).is_err() {
+                                    break;
                                 }
-                            } else if tx2.send(Inbound::Data(id, payload)).is_err() {
+                            }
+                            crate::wslink::In::Msg(_) => {}
+                            crate::wslink::In::Closed(e) => {
+                                let _ = tx2.send(Inbound::Error(format!("Relay connection lost: {e}")));
                                 break;
                             }
                         }
-                        Ok(_) => {}
-                        Err(e) => {
-                            let _ = tx2.send(Inbound::Error(format!("Relay connection lost: {e}")));
-                            break;
-                        }
                     }
                 });
-                let code = format!("{room}@{relay}");
-                (Out::Relay(wtx), code.clone(), format!("Hosting room {room} on the relay"))
+                // On the built-in relay the code is just the room.
+                let code = if relay.trim() == default_relay() { room.clone() } else { format!("{room}@{}", relay.trim()) };
+                (Out::Relay(wtx), code.clone(), format!("Hosting game {room}"))
             }
         };
         let mut n = Net {
@@ -619,52 +613,41 @@ impl App {
         let (wtx, wrx) = channel::<Arc<Vec<u8>>>();
         let name = self.player_name_or_default();
         let token = Some(self.account.token.clone()).filter(|t| !t.is_empty() && self.account.user.is_some());
+        let relay = self.relay_or_default();
         std::thread::spawn(move || {
-            let s = match connect(&addr) {
-                Ok(s) => s,
+            let link = match &room {
+                Some(room) => crate::wslink::open(addr.as_deref().unwrap_or(&relay), "join", room),
+                None => connect(addr.as_deref().unwrap_or("")).and_then(crate::wslink::tcp_link),
+            };
+            let (otx, irx) = match link {
+                Ok(l) => l,
                 Err(e) => {
                     let _ = tx.send(Inbound::Error(e));
                     return;
                 }
             };
-            let mut s = s;
-            if let Some(room) = &room {
-                if let Err(e) = relay_handshake(&mut s, "join", room) {
-                    let _ = tx.send(Inbound::Error(e));
-                    return;
-                }
-            }
             let hello = Msg::Hello { name, version: PROTOCOL, token };
-            if write_frame(&mut s, &serde_json::to_vec(&hello).unwrap()).is_err() {
+            if otx.send(serde_json::to_vec(&hello).unwrap()).is_err() {
                 let _ = tx.send(Inbound::Error("Connection closed".into()));
                 return;
             }
             let _ = tx.send(Inbound::Ready);
-            let _ = s.set_nodelay(true);
-            let mut ws = match s.try_clone() {
-                Ok(w) => w,
-                Err(e) => {
-                    let _ = tx.send(Inbound::Error(e.to_string()));
-                    return;
-                }
-            };
             std::thread::spawn(move || {
+                // Queued frames carry a length prefix; links frame messages themselves.
                 while let Ok(f) = wrx.recv() {
-                    if ws.write_all(&f).is_err() {
+                    if otx.send(f[4..].to_vec()).is_err() {
                         break;
                     }
                 }
-                let _ = ws.shutdown(std::net::Shutdown::Both);
             });
-            let mut rs = s;
-            loop {
-                match read_frame(&mut rs) {
-                    Ok(b) => {
+            while let Ok(m) = irx.recv() {
+                match m {
+                    crate::wslink::In::Msg(b) => {
                         if tx.send(Inbound::Data(1, b)).is_err() {
                             break;
                         }
                     }
-                    Err(_) => {
+                    crate::wslink::In::Closed(_) => {
                         let _ = tx.send(Inbound::Left(1));
                         break;
                     }
@@ -707,6 +690,16 @@ impl App {
             }
             drop(n);
             self.toast("Left the session");
+        }
+    }
+
+    /// The relay for internet games: the one in Advanced, else the built-in one.
+    pub fn relay_or_default(&self) -> String {
+        let r = self.relay_addr.trim();
+        if r.is_empty() {
+            default_relay().to_string()
+        } else {
+            r.to_string()
         }
     }
 
@@ -876,9 +869,9 @@ impl App {
                 if discord.is_none() && self.account.require_login {
                     let n = self.net.as_mut().unwrap();
                     let reason = if token.is_some() {
-                        "Your Discord login couldn't be checked - log in again with the same server as the host (Team > Log in with Discord)"
+                        "Your Discord login couldn't be checked - log in again with the same server as the host (Multiplayer > More options > Log in with Discord)"
                     } else {
-                        "This session needs a Discord login: Team > Log in with Discord, then join again"
+                        "This session needs a Discord login: Multiplayer > More options > Log in with Discord, then join again"
                     };
                     n.send_to(conn, &Msg::Reject { reason: reason.into() });
                     return;
@@ -1459,7 +1452,7 @@ impl App {
     pub fn discord_post(&mut self, text: String) {
         let url = self.discord_webhook.trim().to_string();
         if url.is_empty() {
-            self.toast("Add a Discord webhook in Team > Discord first");
+            self.toast("Add a Discord webhook in Multiplayer > More options first");
             return;
         }
         if !(url.starts_with("https://discord.com/api/webhooks/") || url.starts_with("https://discordapp.com/api/webhooks/") || url.starts_with("https://ptb.discord.com/api/webhooks/") || url.starts_with("https://canary.discord.com/api/webhooks/")) {
@@ -1490,7 +1483,7 @@ impl App {
         let code = self.net.as_ref().map(|n| n.invite.clone()).unwrap_or_default();
         let lan = !code.contains('@');
         format!(
-            "🎮 **{}** is hosting **{}** in NexusWorks!\nJoin: open NexusWorks → **Team** → **Join** and enter `{}`{}",
+            "🎮 **{}** is hosting **{}** in NexusWorks!\nJoin: open NexusWorks → **Multiplayer** → enter the game code `{}`{}",
             match &self.net {
                 Some(n) if n.role == Role::Client => n.peer_name(1),
                 _ => self.player_name_or_default(),
@@ -1508,10 +1501,11 @@ mod tests {
 
     #[test]
     fn invites_parse() {
-        assert_eq!(parse_invite("192.168.1.5"), (None, "192.168.1.5:9880".into()));
-        assert_eq!(parse_invite("10.0.0.2:1234"), (None, "10.0.0.2:1234".into()));
-        assert_eq!(parse_invite("abc123@relay.example.com"), (Some("ABC123".into()), "relay.example.com:9881".into()));
-        assert_eq!(parse_invite("nexus://ROOM@1.2.3.4:7000/"), (Some("ROOM".into()), "1.2.3.4:7000".into()));
+        assert_eq!(parse_invite("192.168.1.5"), (None, Some("192.168.1.5:9880".into())));
+        assert_eq!(parse_invite("10.0.0.2:1234"), (None, Some("10.0.0.2:1234".into())));
+        assert_eq!(parse_invite("abc123@relay.example.com"), (Some("ABC123".into()), Some("relay.example.com".into())));
+        assert_eq!(parse_invite("nexus://ROOM@1.2.3.4:7000/"), (Some("ROOM".into()), Some("1.2.3.4:7000".into())));
+        assert_eq!(parse_invite(" k7m2qx "), (Some("K7M2QX".into()), None));
     }
 
     #[test]

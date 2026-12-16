@@ -500,7 +500,8 @@ impl App {
         let spawn = spawn + vec3(0.0, ((id % 3) as f32 - 1.0) * 0.8, 0.0);
         let mut me = Player::new(id, name, color, spawn, true);
         me.yaw = self.view.yaw.to_radians() + std::f32::consts::PI;
-        let cam_yaw = me.yaw;
+        // Start behind the player, looking where they look.
+        let cam_yaw = me.yaw - std::f32::consts::PI;
         let mut g = GameRun {
             players: vec![me],
             time: 0.0,
@@ -869,8 +870,8 @@ impl App {
         if p.dead > 0.0 || p.won {
             return;
         }
+        // The camera sits at +dir(cam_yaw) and looks the other way: that's forward.
         let fwd = vec2(-cam_yaw.cos(), -cam_yaw.sin());
-        let fwd = vec2(-fwd.x, -fwd.y);
         let right = vec2(fwd.y, -fwd.x);
         let mut dir = fwd * mv.y + right * mv.x;
         if dir.length() > 1.0 {
@@ -886,7 +887,7 @@ impl App {
         p.vel.x = nv.x;
         p.vel.y = nv.y;
         if first {
-            p.yaw = cam_yaw;
+            p.yaw = cam_yaw + std::f32::consts::PI;
         } else if dir.length() > 0.1 {
             let target = dir.y.atan2(dir.x);
             let mut d = target - p.yaw;
@@ -1374,7 +1375,7 @@ impl App {
 
     pub fn game_team_button(&self) -> Rect {
         let s = self.s();
-        Rect::new(self.safe[0] + 108.0 * s, self.safe[1] + 12.0 * s, 88.0 * s, 34.0 * s)
+        Rect::new(self.safe[0] + 108.0 * s, self.safe[1] + 12.0 * s, 112.0 * s, 34.0 * s)
     }
 
     fn over_game_ui(&self, p: Vec2) -> bool {
@@ -1436,7 +1437,7 @@ impl App {
         let tb = self.game_team_button();
         let peers = self.net.as_ref().map_or(0, |n| n.peers.len());
         round_rect(tb, 8.0 * s, Color::new(0.0, 0.0, 0.0, 0.5));
-        self.fonts.draw_centered(&if peers > 0 { format!("Team {}", peers + 1) } else { "Team".to_string() }, tb.center().x, tb.center().y, fs, WHITE);
+        self.fonts.draw_centered(&if peers > 0 { format!("Players {}", peers + 1) } else { "Multiplayer".to_string() }, tb.center().x, tb.center().y, fs, WHITE);
         // Score / time.
         let mut y = self.safe[1] + 14.0 * s;
         let me = g.local().cloned();
