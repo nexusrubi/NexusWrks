@@ -196,7 +196,7 @@ fn handle_conn(stream: TcpStream, tx: Sender<Request>, token: Option<String>) ->
 
 /// Hands one JSON-RPC message (or batch) to the app and waits for the answers.
 /// `Ok(None)`: only notifications, nothing to send back (HTTP 202).
-fn dispatch(msg: &Value, tx: &Sender<Request>) -> Result<Option<String>, ()> {
+pub fn dispatch(msg: &Value, tx: &Sender<Request>) -> Result<Option<String>, ()> {
     let msgs: Vec<Value> = match msg {
         Value::Array(a) => a.clone(),
         _ => vec![msg.clone()],
@@ -464,7 +464,11 @@ impl App {
     /// Handles queued MCP requests (called once per frame, before drawing).
     pub fn mcp_poll(&mut self) {
         let mut reqs = Vec::new();
-        for rx in [self.mcp.as_ref().and_then(|m| m.rx.as_ref())].into_iter().flatten() {
+        if let Some(s) = self.hosted.shared.lock().unwrap().new_session.take() {
+            self.hosted.session = s;
+            self.save_prefs();
+        }
+        for rx in [self.mcp.as_ref().and_then(|m| m.rx.as_ref()), self.hosted.rx.as_ref()].into_iter().flatten() {
             while let Ok(r) = rx.try_recv() {
                 reqs.push(r);
                 if reqs.len() > 64 {

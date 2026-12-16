@@ -1,0 +1,642 @@
+//! Translates RuBlender MCP commands into NexusWorks ones.
+//!
+//! The AI relay at rublender-mcp (a Cloudflare Worker) speaks RuBlender's tool
+//! schema: Y is up, rotations are radians (three.js Euler XYZ), primitives are
+//! 1 m, and shapes have RuBlender names. NexusWorks is Z-up with Blender-style
+//! Euler XYZ degrees and 2 m primitives. Everything is converted here, both
+//! ways, so an AI driving the relay builds the same scene in NexusWorks.
+
+use glam::{EulerRot, Quat, Vec3};
+use serde_json::{json, Map, Value};
+
+/// One piece of work for the app.
+#[derive(Debug, PartialEq)]
+pub enum Step {
+    /// NexusWorks scene_command objects, run as one batch (one undo step).
+    Cmds(Vec<Value>),
+    Inspect,
+    Screenshot,
+}
+
+// ------------------------------------------------------------------ axes
+
+/// RuBlender (Y up) to NexusWorks (Z up): a +90° turn about X.
+fn axis_quat() -> Quat {
+    Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)
+}
+
+pub fn pos_to_nw(p: Vec3) -> Vec3 {
+    Vec3::new(p.x, -p.z, p.y)
+}
+
+pub fn pos_to_rb(p: Vec3) -> Vec3 {
+    Vec3::new(p.x, p.z, -p.y)
+}
+
+pub fn scale_to_nw(s: Vec3) -> Vec3 {
+    Vec3::new(s.x, s.z, s.y)
+}
+
+pub fn scale_to_rb(s: Vec3) -> Vec3 {
+    Vec3::new(s.x, s.z, s.y)
+}
+
+/// Radians, three.js order XYZ -> degrees, Blender extrinsic XYZ, Z up.
+pub fn rot_to_nw(r: Vec3) -> Vec3 {
+    let q_rb = Quat::from_euler(EulerRot::XYZ, r.x, r.y, r.z);
+    let c = axis_quat();
+    let q = c * q_rb * c.inverse();
+    let (z, y, x) = q.to_euler(EulerRot::ZYX);
+    Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees())
+}
+
+pub fn rot_to_rb(d: Vec3) -> Vec3 {
+    let q_nw = Quat::from_euler(EulerRot::ZYX, d.z.to_radians(), d.y.to_radians(), d.x.to_radians());
+    let c = axis_quat();
+    let q = c.inverse() * q_nw * c;
+    let (x, y, z) = q.to_euler(EulerRot::XYZ);
+    Vec3::new(x, y, z)
+}
+
+fn v3(v: &Value) -> Option<Vec3> {
+    if let Some(f) = v.as_f64() {
+        return Some(Vec3::splat(f as f32));
+    }
+    let a = v.as_array()?;
+    if a.len() != 3 {
+        return None;
+    }
+    Some(Vec3::new(a[0].as_f64()? as f32, a[1].as_f64()? as f32, a[2].as_f64()? as f32))
+}
+
+fn j(v: Vec3) -> Value {
+    let r = |x: f32| (x as f64 * 10000.0).round() / 10000.0;
+    json!([r(v.x), r(v.y), r(v.z)])
+}
+
+fn arg_v3(op: &Value, k: &str) -> Result<Option<Vec3>, String> {
+    match op.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v3(v).map(Some).ok_or_else(|| format!("{k} must be [x,y,z]")),
+    }
+}
+
+/// Copies position / rotation / scale into a NexusWorks command.
+fn put_transform(op: &Value, out: &mut Map<String, Value>) -> Result<(), String> {
+    if let Some(p) = arg_v3(op, "position")? {
+        out.insert("location".into(), j(pos_to_nw(p)));
+    }
+    if let Some(r) = arg_v3(op, "rotation")? {
+        out.insert("rotation".into(), j(rot_to_nw(r)));
+    }
+    if let Some(s) = arg_v3(op, "scale")? {
+        out.insert("scale".into(), j(scale_to_nw(s)));
+    }
+    Ok(())
+}
+
+/// Copies material fields; returns the ones NexusWorks can't show.
+fn put_material(op: &Value, out: &mut Map<String, Value>) -> Vec<&'static str> {
+    let mut skipped = Vec::new();
+    if let Some(c) = op.get("color").and_then(|v| v.as_str()) {
+        out.insert("color".into(), json!(c));
+    }
+    if let Some(r) = op.get("roughness").and_then(|v| v.as_f64()) {
+        out.insert("roughness".into(), json!(r));
+    }
+    if let Some(m) = op.get("metalness").and_then(|v| v.as_f64()) {
+        out.insert("metallic".into(), json!(m));
+    }
+    let strength = op.get("emissive_strength").and_then(|v| v.as_f64());
+    if let Some(e) = op.get("emissive").and_then(|v| v.as_str()) {
+        let black = e.trim_start_matches('#').eq_ignore_ascii_case("000000");
+        out.insert("emission".into(), json!(if black { 0.0 } else { strength.unwrap_or(1.0) }));
+        if !black && op.get("color").is_none() {
+            out.insert("color".into(), json!(e));
+        }
+    } else if let Some(s) = strength {
+        out.insert("emission".into(), json!(s));
+    }
+    if op.get("material_type").and_then(|v| v.as_str()) == Some("Neon") && !out.contains_key("emission") {
+        out.insert("emission".into(), json!(1.5));
+    }
+    if op.get("flat").and_then(|v| v.as_bool()) == Some(true) {
+        out.insert("smooth".into(), json!(false));
+    }
+    for (k, label) in [("opacity", "opacity"), ("texture", "texture"), ("wireframe", "wireframe"), ("bump", "bump")] {
+        if op.get(k).is_some() {
+            skipped.push(label);
+        }
+    }
+    skipped
+}
+
+fn name_of(op: &Value) -> Option<String> {
+    op.get("name").and_then(|v| v.as_str()).map(|s| s.to_string())
+}
+
+fn need_name(op: &Value) -> Result<String, String> {
+    name_of(op).ok_or_else(|| "this action needs \"name\"".to_string())
+}
+
+fn ease(e: Option<&str>) -> &'static str {
+    match e.unwrap_or("smooth") {
+        "linear" => "linear",
+        "in" => "ease_in",
+        "out" => "ease_out",
+        "step" => "constant",
+        "bounce" => "bounce",
+        "elastic" => "elastic",
+        "back" => "back",
+        _ => "bezier",
+    }
+}
+
+/// RuBlender shape -> (NexusWorks type, size factor to make it 1 m).
+fn shape(s: &str) -> Option<(&'static str, f32)> {
+    Some(match s.to_ascii_lowercase().as_str() {
+        "cube" | "box" | "rounded cube" | "rounded box" => ("cube", 0.5),
+        "uv sphere" | "sphere" => ("uv_sphere", 0.5),
+        "ico sphere" | "low-poly sphere" => ("ico_sphere", 0.5),
+        "cylinder" => ("cylinder", 0.5),
+        "cone" | "pyramid" => ("cone", 0.5),
+        "torus" => ("torus", 0.5),
+        "plane" => ("plane", 0.5),
+        "circle" => ("circle", 0.5),
+        "grid" => ("grid", 0.5),
+        "capsule" => ("capsule", 0.5),
+        _ => return None,
+    })
+}
+
+/// A 1 m wedge (ramp rising towards -Z in RuBlender space, like Roblox).
+fn wedge_mesh() -> (Vec<Value>, Vec<Value>) {
+    let rb = [
+        [-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, -0.5, 0.5], [-0.5, -0.5, 0.5],
+        [-0.5, 0.5, -0.5], [0.5, 0.5, -0.5],
+    ];
+    let verts = rb.iter().map(|p| j(pos_to_nw(Vec3::new(p[0], p[1], p[2])))).collect();
+    let faces = vec![json!([0, 3, 2, 1]), json!([0, 1, 5, 4]), json!([3, 4, 5, 2]), json!([0, 4, 3]), json!([1, 2, 5])];
+    (verts, faces)
+}
+
+fn modifier_kind(t: &str) -> Option<&'static str> {
+    Some(match t {
+        "subsurf" | "subdivide" => "subsurf",
+        "mirror" => "mirror",
+        "array" => "array",
+        "solidify" => "solidify",
+        "smooth" => "smooth",
+        "twist" => "twist",
+        _ => return None,
+    })
+}
+
+fn modifier_cmd(name: String, op: &Value, kind: &str) -> Value {
+    let p = op.get("params").cloned().unwrap_or(json!({}));
+    let num = |k: &str| p.get(k).and_then(|v| v.as_f64()).or_else(|| op.get(k).and_then(|v| v.as_f64()));
+    let amount = op.get("amount").and_then(|v| v.as_f64());
+    let mut c = json!({"action": "modifier", "name": name, "op": "add", "type": kind});
+    match kind {
+        "subsurf" => c["levels"] = json!(num("levels").or(amount).unwrap_or(2.0).clamp(1.0, 4.0) as i64),
+        "mirror" => {
+            let axis = op.get("axis").and_then(|v| v.as_str()).or_else(|| p.get("axis").and_then(|v| v.as_str())).unwrap_or("x");
+            // RuBlender Y (up) is NexusWorks Z, and Z is Y.
+            let nw = match axis {
+                "y" => "z",
+                "z" => "y",
+                _ => "x",
+            };
+            c[nw] = json!(true);
+        }
+        "array" => {
+            c["count"] = json!(op.get("count").and_then(|v| v.as_u64()).or_else(|| p.get("count").and_then(|v| v.as_u64())).unwrap_or(3));
+            let off = op.get("offset").or_else(|| p.get("offset")).and_then(v3).unwrap_or(Vec3::new(1.2, 0.0, 0.0));
+            c["offset"] = j(pos_to_nw(off));
+        }
+        "solidify" => c["thickness"] = json!(num("thickness").or(amount).unwrap_or(0.05)),
+        "smooth" => {
+            c["factor"] = json!(num("factor").or(amount).unwrap_or(0.5));
+            c["repeat"] = json!(op.get("count").and_then(|v| v.as_u64()).unwrap_or(3));
+        }
+        "twist" => c["angle"] = json!(num("angle").or(amount).map(|r| r.to_degrees()).unwrap_or(90.0)),
+        _ => {}
+    }
+    c
+}
+
+fn keyframe_cmd(name: &str, k: &Value, fallback_ease: Option<&str>) -> Result<Value, String> {
+    let mut m = Map::new();
+    m.insert("action".into(), json!("keyframe"));
+    m.insert("name".into(), json!(name));
+    if let Some(f) = k.get("frame").and_then(|v| v.as_u64()) {
+        m.insert("frame".into(), json!(f));
+    }
+    put_transform(k, &mut m)?;
+    let e = k.get("ease").and_then(|v| v.as_str()).or(fallback_ease);
+    m.insert("interpolation".into(), json!(ease(e)));
+    Ok(Value::Object(m))
+}
+
+/// What NexusWorks should do for one RuBlender operation.
+pub fn translate(op: &Value) -> Result<Step, String> {
+    let action = op.get("action").and_then(|v| v.as_str()).ok_or("missing \"action\"")?;
+    let one = |c: Value| Ok(Step::Cmds(vec![c]));
+    match action {
+        "inspect" => Ok(Step::Inspect),
+        "screenshot" => Ok(Step::Screenshot),
+        "create" => {
+            let kind = op.get("kind").and_then(|v| v.as_str()).unwrap_or("mesh");
+            match kind {
+                "vfx" => return translate(&with_action(op, "vfx")),
+                "sound" => return translate(&with_action(op, "sfx")),
+                "prefab" => return translate(&with_action(op, "prefab")),
+                "rig" => return Err("Roblox R6 rigs aren't available in NexusWorks yet. Build the character from parts, or use an armature in NexusWorks itself.".into()),
+                _ => {}
+            }
+            let mut m = Map::new();
+            m.insert("action".into(), json!("create"));
+            if let Some(n) = name_of(op) {
+                m.insert("name".into(), json!(n));
+            }
+            put_transform(op, &mut m)?;
+            let mut fit = None;
+            match kind {
+                "light" => {
+                    m.insert("type".into(), json!("light"));
+                    let i = op.get("intensity").and_then(|v| v.as_f64()).unwrap_or(1.0);
+                    let sun = op.get("light").and_then(|v| v.as_str()) == Some("sun") || op.get("type").and_then(|v| v.as_str()) == Some("sun");
+                    m.insert("power".into(), json!(if sun { i * 2000.0 } else { i * 500.0 }));
+                    if let Some(c) = op.get("color") {
+                        m.insert("color".into(), c.clone());
+                    }
+                }
+                "camera" => {
+                    m.insert("type".into(), json!("camera"));
+                }
+                "empty" => {
+                    m.insert("type".into(), json!("empty"));
+                }
+                _ => {
+                    let s = op.get("shape").and_then(|v| v.as_str()).unwrap_or("Cube");
+                    if matches!(s.to_ascii_lowercase().as_str(), "wedge" | "triangle") {
+                        let (verts, faces) = wedge_mesh();
+                        let mut c = Map::new();
+                        c.insert("action".into(), json!("mesh"));
+                        c.insert("name".into(), json!(name_of(op).unwrap_or_else(|| "Wedge".into())));
+                        c.insert("vertices".into(), json!(verts));
+                        c.insert("faces".into(), json!(faces));
+                        put_transform(op, &mut c)?;
+                        let mut mat = Map::new();
+                        put_material(op, &mut mat);
+                        let mut cmds = vec![Value::Object(c)];
+                        if !mat.is_empty() {
+                            mat.insert("action".into(), json!("material"));
+                            mat.insert("name".into(), json!(name_of(op).unwrap_or_else(|| "Wedge".into())));
+                            cmds.push(Value::Object(mat));
+                        }
+                        return Ok(Step::Cmds(cmds));
+                    }
+                    let (t, f) = shape(s).ok_or_else(|| format!("unknown shape \"{s}\""))?;
+                    m.insert("type".into(), json!(t));
+                    put_material(op, &mut m);
+                    fit = Some(f);
+                }
+            }
+            let mut cmds = vec![Value::Object(m)];
+            if let Some(f) = fit {
+                // NexusWorks primitives are 2 m; RuBlender's are 1 m. Shrink the mesh
+                // itself (not the object scale) so scales mean the same in both.
+                cmds.push(json!({"action": "edit", "op": "transform", "select": "all", "scale": f}));
+            }
+            Ok(Step::Cmds(cmds))
+        }
+        "transform" => {
+            let mut m = Map::new();
+            m.insert("action".into(), json!("transform"));
+            m.insert("name".into(), json!(need_name(op)?));
+            put_transform(op, &mut m)?;
+            one(Value::Object(m))
+        }
+        "material" => {
+            let mut m = Map::new();
+            m.insert("action".into(), json!("material"));
+            m.insert("name".into(), json!(need_name(op)?));
+            put_material(op, &mut m);
+            one(Value::Object(m))
+        }
+        "keyframe" => one(keyframe_cmd(&need_name(op)?, op, op.get("ease").and_then(|v| v.as_str()))?),
+        "animate" => {
+            let name = need_name(op)?;
+            let keys = op.get("keys").and_then(|v| v.as_array()).ok_or("animate needs keys")?;
+            let e = op.get("ease").and_then(|v| v.as_str());
+            Ok(Step::Cmds(keys.iter().map(|k| keyframe_cmd(&name, k, e)).collect::<Result<_, _>>()?))
+        }
+        "delete" => {
+            if let Some(ns) = op.get("names") {
+                one(json!({"action": "delete", "names": ns}))
+            } else {
+                one(json!({"action": "delete", "name": need_name(op)?}))
+            }
+        }
+        "rename" => one(json!({"action": "rename", "name": need_name(op)?, "new_name": op.get("new_name").cloned().ok_or("rename needs new_name")?})),
+        "duplicate" => {
+            let mut c = json!({"action": "duplicate", "name": need_name(op)?});
+            if let Some(n) = op.get("new_name") {
+                c["new_name"] = n.clone();
+            }
+            if let Some(o) = arg_v3(op, "offset")? {
+                c["offset"] = j(pos_to_nw(o));
+            }
+            if let Some(p) = arg_v3(op, "position")? {
+                // Position after duplicating: a follow-up transform on the copy.
+                let copy = op.get("new_name").and_then(|v| v.as_str()).map(|s| s.to_string());
+                if let Some(copy) = copy {
+                    return Ok(Step::Cmds(vec![c, json!({"action": "transform", "name": copy, "location": j(pos_to_nw(p))})]));
+                }
+            }
+            one(c)
+        }
+        "select" => {
+            let mut c = json!({"action": "select"});
+            if let Some(ns) = op.get("names") {
+                c["names"] = ns.clone();
+            } else if let Some(n) = name_of(op) {
+                c["names"] = json!([n]);
+            } else {
+                c["none"] = json!(true);
+            }
+            one(c)
+        }
+        "visibility" => one(json!({"action": "visibility", "name": need_name(op)?, "visible": op.get("visible").and_then(|v| v.as_bool()).unwrap_or(true)})),
+        "parent" => Err("NexusWorks has no object parenting (only binding meshes to an armature). Move the parts together instead.".into()),
+        "mesh" => {
+            let verts = op.get("vertices").and_then(|v| v.as_array()).ok_or("mesh needs vertices")?;
+            let mut out = Vec::with_capacity(verts.len());
+            for v in verts {
+                out.push(j(pos_to_nw(v3(v).ok_or("vertices must be [x,y,z]")?)));
+            }
+            let mut m = Map::new();
+            m.insert("action".into(), json!("mesh"));
+            m.insert("name".into(), json!(need_name(op)?));
+            m.insert("vertices".into(), Value::Array(out));
+            m.insert("faces".into(), op.get("faces").cloned().unwrap_or(json!([])));
+            put_transform(op, &mut m)?;
+            let mut mat = Map::new();
+            put_material(op, &mut mat);
+            let mut cmds = vec![Value::Object(m)];
+            if !mat.is_empty() {
+                mat.insert("action".into(), json!("material"));
+                mat.insert("name".into(), json!(need_name(op)?));
+                cmds.push(Value::Object(mat));
+            }
+            Ok(Step::Cmds(cmds))
+        }
+        "modifier" | "mesh_edit" => {
+            let name = need_name(op)?;
+            let operation = op.get("operation").and_then(|v| v.as_str()).unwrap_or("add");
+            let t = op.get("type").and_then(|v| v.as_str());
+            match (action, operation) {
+                ("mesh_edit", "subdivide") => one(json!({"action": "edit", "name": name, "op": "subdivide", "select": "all"})),
+                ("mesh_edit", o) => match modifier_kind(o) {
+                    Some(k) => one(modifier_cmd(name, op, k)),
+                    None => Err(format!("mesh_edit {o} isn't available in NexusWorks")),
+                },
+                (_, "add") => {
+                    let t = t.ok_or("modifier add needs type")?;
+                    let k = modifier_kind(t).ok_or_else(|| format!("the {t} modifier isn't available in NexusWorks (it has subsurf, mirror, array, solidify, smooth, twist)"))?;
+                    one(modifier_cmd(name, op, k))
+                }
+                (_, "clear") => one(json!({"action": "modifier", "name": name, "op": "clear"})),
+                (_, o @ ("remove" | "apply")) => one(json!({"action": "modifier", "name": name, "op": o})),
+                (_, o) => Err(format!("unknown modifier operation {o}")),
+            }
+        }
+        "timeline" => {
+            let mut c = json!({"action": "timeline"});
+            for k in ["start", "end", "fps", "frame", "play"] {
+                if let Some(v) = op.get(k) {
+                    c[k] = v.clone();
+                }
+            }
+            one(c)
+        }
+        "world" => {
+            let mut cmds = Vec::new();
+            let mut w = json!({"action": "world"});
+            if let Some(b) = op.get("background") {
+                w["color"] = b.clone();
+            }
+            if let Some(a) = op.get("ambient") {
+                w["strength"] = a.clone();
+            }
+            if w.as_object().map_or(0, |o| o.len()) > 1 {
+                cmds.push(w);
+            }
+            if let Some(s) = op.get("shading").and_then(|v| v.as_str()) {
+                let nw = match s {
+                    "wireframe" => "wire",
+                    "solid" => "solid",
+                    _ => "material",
+                };
+                cmds.push(json!({"action": "view", "shading": nw}));
+            }
+            Ok(Step::Cmds(cmds))
+        }
+        "view" => {
+            let mut cmds = Vec::new();
+            if let Some(d) = op.get("direction").and_then(|v| v.as_str()) {
+                let p = match d {
+                    "front" => "front",
+                    "back" => "back",
+                    "left" => "left",
+                    "right" => "right",
+                    "top" => "top",
+                    "bottom" => "bottom",
+                    "camera" => "camera",
+                    _ => "perspective",
+                };
+                cmds.push(json!({"action": "view", "preset": p}));
+            }
+            if let Some(t) = op.get("target").and_then(|v| v.as_str()) {
+                cmds.push(json!({"action": "select", "names": [t]}));
+                cmds.push(json!({"action": "view", "preset": "frame_selected"}));
+            } else if op.get("frame_all").and_then(|v| v.as_bool()) == Some(true) {
+                cmds.push(json!({"action": "view", "preset": "frame_all"}));
+            }
+            if let Some(s) = op.get("shading").and_then(|v| v.as_str()) {
+                cmds.push(json!({"action": "view", "shading": if s == "wireframe" { "wire" } else if s == "solid" { "solid" } else { "material" }}));
+            }
+            Ok(Step::Cmds(cmds))
+        }
+        "clear_scene" => one(json!({"action": "clear_scene"})),
+        "undo" => one(json!({"action": "undo"})),
+        "vfx" => {
+            let p = op.get("preset").and_then(|v| v.as_str()).unwrap_or("Fire");
+            let part = match p {
+                "Fire" | "Smoke" => "campfire",
+                "Magic" | "Portal" | "Sparkles" => "portal",
+                "Fountain" | "Bubbles" | "Rain" => "fountain",
+                _ => return Err(format!("the {p} effect isn't in NexusWorks yet (try Fire, Magic, Portal or Fountain)")),
+            };
+            let mut c = json!({"action": "add_game_part", "part": part});
+            if let Some(n) = name_of(op) {
+                c["name"] = json!(n);
+            }
+            if let Some(pos) = arg_v3(op, "position")? {
+                c["location"] = j(pos_to_nw(pos));
+            }
+            one(c)
+        }
+        "prefab" => {
+            let p = op.get("preset").and_then(|v| v.as_str()).unwrap_or("");
+            let part = match p {
+                "Campfire" => "campfire",
+                "Torch" => "torch",
+                "Coin" => "coin",
+                "Spawn Pad" => "spawn point",
+                _ => return Err(format!("the {p} prefab isn't in NexusWorks yet. Build it from shapes instead.")),
+            };
+            let mut c = json!({"action": "add_game_part", "part": part});
+            if let Some(n) = name_of(op) {
+                c["name"] = json!(n);
+            }
+            if let Some(pos) = arg_v3(op, "position")? {
+                c["location"] = j(pos_to_nw(pos));
+            }
+            one(c)
+        }
+        "sfx" => Err("Timeline sound effects aren't in NexusWorks yet.".into()),
+        "export_roblox" => Err("Exporting .rbxm isn't in NexusWorks yet (it can save scenes and export OBJ).".into()),
+        "rig" => Err("Roblox R6 rigs aren't available in NexusWorks yet.".into()),
+        a => Err(format!("unknown action \"{a}\"")),
+    }
+}
+
+fn with_action(op: &Value, a: &str) -> Value {
+    let mut o = op.clone();
+    o["action"] = json!(a);
+    o
+}
+
+/// Turns NexusWorks' scene_inspect answer into RuBlender's terms (Y up, radians).
+pub fn inspect_to_rb(nw: &Value) -> Value {
+    let objs = nw.get("objects").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let out: Vec<Value> = objs
+        .iter()
+        .map(|o| {
+            let t = o.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            let (kind, shape) = match t {
+                "light" => ("light", None),
+                "camera" => ("camera", None),
+                "empty" => ("empty", None),
+                "armature" => ("armature", None),
+                "cube" => ("mesh", Some("Cube")),
+                "uv_sphere" => ("mesh", Some("UV Sphere")),
+                "ico_sphere" => ("mesh", Some("Ico Sphere")),
+                "cylinder" => ("mesh", Some("Cylinder")),
+                "cone" => ("mesh", Some("Cone")),
+                "torus" => ("mesh", Some("Torus")),
+                "plane" => ("mesh", Some("Plane")),
+                "circle" => ("mesh", Some("Circle")),
+                "grid" => ("mesh", Some("Grid")),
+                "capsule" => ("mesh", Some("Capsule")),
+                _ => ("mesh", None),
+            };
+            let mut m = Map::new();
+            m.insert("name".into(), o.get("name").cloned().unwrap_or(Value::Null));
+            m.insert("kind".into(), json!(kind));
+            if let Some(s) = shape {
+                m.insert("shape".into(), json!(s));
+            }
+            if let Some(p) = o.get("location").and_then(v3) {
+                m.insert("position".into(), j(pos_to_rb(p)));
+            }
+            if let Some(r) = o.get("rotation").and_then(v3) {
+                m.insert("rotation".into(), j(rot_to_rb(r)));
+            }
+            if let Some(s) = o.get("scale").and_then(v3) {
+                m.insert("scale".into(), j(scale_to_rb(s)));
+            }
+            for k in ["color", "visible", "selected", "active", "roughness", "vertices", "faces", "modifiers", "behaviors"] {
+                if let Some(v) = o.get(k) {
+                    m.insert(k.into(), v.clone());
+                }
+            }
+            if let Some(v) = o.get("metallic") {
+                m.insert("metalness".into(), v.clone());
+            }
+            if let Some(v) = o.get("emission") {
+                m.insert("emissive_strength".into(), v.clone());
+            }
+            Value::Object(m)
+        })
+        .collect();
+    let mut r = json!({
+        "app": "NexusWorks",
+        "note": "Y is up, metres, rotations in radians. Unnamed: NexusWorks objects keep their own names.",
+        "objects": out,
+    });
+    for k in ["frame", "frame_start", "frame_end", "fps", "timeline", "world"] {
+        if let Some(v) = nw.get(k) {
+            r[k] = v.clone();
+        }
+    }
+    r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: Vec3, b: Vec3) -> bool {
+        (a - b).length() < 1e-3
+    }
+
+    #[test]
+    fn axes_round_trip() {
+        let p = Vec3::new(1.0, 2.0, 3.0);
+        assert_eq!(pos_to_nw(p), Vec3::new(1.0, -3.0, 2.0));
+        assert!(close(pos_to_rb(pos_to_nw(p)), p));
+        assert!(close(scale_to_rb(scale_to_nw(Vec3::new(1.0, 2.0, 3.0))), Vec3::new(1.0, 2.0, 3.0)));
+        for r in [Vec3::new(0.3, -1.1, 0.7), Vec3::new(0.0, 1.57, 0.0), Vec3::new(-2.0, 0.2, 2.9)] {
+            assert!(close(rot_to_rb(rot_to_nw(r)), r) || {
+                // Different Euler triples can describe the same turn: compare rotations.
+                let a = Quat::from_euler(EulerRot::XYZ, r.x, r.y, r.z);
+                let b = rot_to_rb(rot_to_nw(r));
+                let b = Quat::from_euler(EulerRot::XYZ, b.x, b.y, b.z);
+                a.dot(b).abs() > 0.9999
+            });
+        }
+        // Turning about RuBlender's up axis (Y) is turning about NexusWorks' up axis (Z).
+        assert!(close(rot_to_nw(Vec3::new(0.0, std::f32::consts::FRAC_PI_2, 0.0)), Vec3::new(0.0, 0.0, 90.0)));
+        // A point carried by the same rotation lands in the same place in both worlds.
+        let r = Vec3::new(0.4, 0.9, -0.3);
+        let q_rb = Quat::from_euler(EulerRot::XYZ, r.x, r.y, r.z);
+        let d = rot_to_nw(r);
+        let q_nw = Quat::from_euler(EulerRot::ZYX, d.z.to_radians(), d.y.to_radians(), d.x.to_radians());
+        let v = Vec3::new(0.2, 0.5, -0.7);
+        assert!(close(pos_to_nw(q_rb * v), q_nw * pos_to_nw(v)));
+    }
+
+    #[test]
+    fn translates_commands() {
+        let Step::Cmds(c) = translate(&json!({"action": "create", "shape": "UV Sphere", "name": "Ball", "position": [0, 2, 0], "color": "#ff0000", "metalness": 0.5})).unwrap() else { panic!() };
+        assert_eq!(c[0]["type"], "uv_sphere");
+        assert_eq!(c[0]["location"], json!([0.0, 0.0, 2.0]));
+        assert_eq!(c[0]["metallic"], json!(0.5));
+        assert_eq!(c[1]["scale"], json!(0.5));
+        let Step::Cmds(c) = translate(&json!({"action": "animate", "name": "Ball", "keys": [{"frame": 1, "position": [0, 0, 0]}, {"frame": 30, "position": [0, 3, 0], "ease": "bounce"}]})).unwrap() else { panic!() };
+        assert_eq!(c.len(), 2);
+        assert_eq!(c[1]["location"], json!([0.0, 0.0, 3.0]));
+        assert_eq!(c[1]["interpolation"], "bounce");
+        assert_eq!(translate(&json!({"action": "inspect"})).unwrap(), Step::Inspect);
+        assert!(translate(&json!({"action": "export_roblox"})).is_err());
+        let Step::Cmds(c) = translate(&json!({"action": "modifier", "name": "A", "operation": "add", "type": "mirror", "axis": "y"})).unwrap() else { panic!() };
+        assert_eq!(c[0]["z"], json!(true));
+        let i = inspect_to_rb(&json!({"objects": [{"name": "Cube", "type": "cube", "location": [1, -3, 2], "rotation": [0, 0, 90], "scale": [1, 2, 3]}]}));
+        assert_eq!(i["objects"][0]["position"], json!([1.0, 2.0, 3.0]));
+        assert_eq!(i["objects"][0]["scale"], json!([1.0, 3.0, 2.0]));
+        assert_eq!(i["objects"][0]["shape"], "Cube");
+    }
+}

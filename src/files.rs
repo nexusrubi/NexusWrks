@@ -211,6 +211,16 @@ struct Prefs {
     login_iss: String,
     #[serde(default)]
     require_login: bool,
+    #[serde(default)]
+    hosted_on: bool,
+    #[serde(default)]
+    hosted_relay: String,
+    #[serde(default)]
+    hosted_token: String,
+    #[serde(default)]
+    hosted_owner: String,
+    #[serde(default)]
+    hosted_link: String,
 }
 
 impl App {
@@ -230,6 +240,9 @@ impl App {
         self.account.key = p.login_key;
         self.account.key_iss = p.login_iss;
         self.account.require_login = p.require_login;
+        self.hosted.on = p.hosted_on;
+        self.hosted.relay = p.hosted_relay;
+        self.hosted.session = crate::hosted::Session { token: p.hosted_token, owner: p.hosted_owner, link: p.hosted_link };
         if !p.discord_token.is_empty() {
             self.account.token = p.discord_token;
             self.account.user = p.discord_user;
@@ -251,6 +264,11 @@ impl App {
             login_key: self.account.key.clone(),
             login_iss: self.account.key_iss.clone(),
             require_login: self.account.require_login,
+            hosted_on: self.hosted.on,
+            hosted_relay: self.hosted.relay.clone(),
+            hosted_token: self.hosted.session.token.clone(),
+            hosted_owner: self.hosted.session.owner.clone(),
+            hosted_link: self.hosted.session.link.clone(),
         };
         if let Ok(t) = serde_json::to_string(&p) {
             let _ = std::fs::write(docs_dir().join(".prefs.json"), t);
@@ -676,17 +694,54 @@ impl App {
         let mut y = y_top - sc;
         match self.pref_tab {
             PrefTab::Hosted => {
-                const URL: &str = "https://nexusworks.roblenderstudio.workers.dev/mcp";
-                self.fonts.draw("Cloudflare gateway", x, y, fs, Theme::text());
-                self.fonts.draw_fit(URL, x, y + 26.0 * s, fs * 0.88, tw, Theme::active());
-                if self.button(Rect::new(x, y + 46.0 * s, tw, 38.0 * s), "Copy hosted URL", false) {
-                    crate::clip::copy(URL);
-                    self.toast("Hosted URL copied");
+                let (status, online) = self.hosted.status();
+                let col = if online { hex(0x6cc070) } else if self.hosted.running() { hex(0xe0b050) } else { Theme::text_dim() };
+                let status = if self.hosted.running() { status } else { "Off".to_string() };
+                draw_circle(x + 5.0 * s, y, 4.0 * s, col);
+                self.fonts.draw_fit(&status, x + 16.0 * s, y, fs, tw - 16.0 * s, Theme::text());
+                y += 24.0 * s;
+                let on = self.hosted.on;
+                if self.checkbox(Rect::new(x, y, tw, rh), "Let AI apps control NexusWorks", on) {
+                    self.hosted.on = !on;
+                    if self.hosted.on {
+                        self.hosted.start();
+                    } else {
+                        self.hosted.stop_worker();
+                    }
+                    self.save_prefs();
                 }
-                for (i, line) in ["Controls the PC running NexusWorks.", "Requires a configured Worker and tunnel.", "Set the Bearer key in your MCP client."].iter().enumerate() {
-                    self.fonts.draw_fit(line, x, y + (110.0 + 22.0 * i as f32) * s, fs, tw, Theme::text_dim());
+                y += rh + 14.0 * s;
+                self.fonts.draw("Your private AI link", x, y, fs * 0.85, Theme::text_dim());
+                y += 18.0 * s;
+                let link = self.hosted.session.link.clone();
+                let shown = if link.is_empty() { "Turn it on to get a link".to_string() } else { link.clone() };
+                self.fonts.draw_fit(&shown, x, y, fs * 0.82, tw, Theme::active());
+                y += 12.0 * s;
+                if self.button(Rect::new(x, y, bw, 38.0 * s), "Copy link", false) && !link.is_empty() {
+                    crate::clip::copy(&link);
+                    self.toast("AI link copied - keep it private");
                 }
-                y += 170.0 * s;
+                if self.button(Rect::new(x + bw + 8.0 * s, y, bw, 38.0 * s), "New link", false) {
+                    // Forget the old link so anyone holding it loses access.
+                    self.hosted.session = Default::default();
+                    self.hosted.on = true;
+                    self.hosted.start();
+                    self.save_prefs();
+                    self.toast("Making a new link - the old one stops working");
+                }
+                y += 50.0 * s;
+                for (i, line) in [
+                    "Paste the link into ChatGPT, Claude, Gemini, Grok",
+                    "or Claude Code as a custom MCP connector.",
+                    "Works from anywhere while NexusWorks is open.",
+                    "Anyone with the link can edit your scene.",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    self.fonts.draw_fit(line, x, y + 22.0 * i as f32 * s, fs * 0.9, tw, Theme::text_dim());
+                }
+                y += 100.0 * s;
             }
             PrefTab::Local => {
                 let (status, col) = match &self.mcp {

@@ -16,6 +16,8 @@ mod script;
 mod team_ui;
 mod gfx;
 mod mcp;
+mod hosted;
+mod rublender;
 mod mcp_physics;
 mod mesh;
 mod panels;

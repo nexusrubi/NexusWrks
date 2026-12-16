@@ -551,6 +551,7 @@ pub struct App {
     pub pt_job: Option<crate::pathtrace::Job>,
     // AI control
     pub mcp: Option<crate::mcp::McpServer>,
+    pub hosted: crate::hosted::Hosted,
     pub mcp_lan: bool,
     /// Modal shown in the previous frame (a modal opened by this frame's click must not close on the same release).
     pub prev_modal: Modal,
@@ -638,6 +639,7 @@ impl App {
             res_pct: 50.0,
             pt_job: None,
             mcp: None,
+            hosted: Default::default(),
             mcp_lan: false,
             pref_tab: PrefTab::Display,
             pending_shots: Vec::new(),
@@ -675,6 +677,9 @@ impl App {
             key_drag_undo: false,
         };
         app.load_prefs();
+        if app.hosted.on {
+            app.hosted.start();
+        }
         // The AI (MCP) server is on by default on desktop; phones turn it on in Preferences.
         let mcp_env = std::env::var("NEXUS_MCP").ok();
         if mcp_env.as_deref() == Some("lan") {
