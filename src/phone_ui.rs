@@ -174,7 +174,7 @@ impl App {
                 0 => self.phone_panel == Some(PanelId::Outliner),
                 1 => self.phone_panel == Some(PanelId::Props),
                 2 => matches!(self.menu, Some((MenuId::Add, _))),
-                3 => matches!(self.menu, Some((MenuId::Object | MenuId::Mesh | MenuId::Sculpt | MenuId::Paint | MenuId::Pose | MenuId::Armature, _))),
+                3 => self.modal == crate::app::Modal::Tools,
                 4 => ai_live,
                 _ => playing,
             };
@@ -204,17 +204,7 @@ impl App {
                         self.phone_panel = if self.phone_panel == Some(p) { None } else { Some(p) };
                     }
                     2 => self.open_menu(MenuId::Add, anchor),
-                    3 => {
-                        let m = match self.mode() {
-                            Mode::Edit if self.in_rig() => MenuId::Armature,
-                            Mode::Edit => MenuId::Mesh,
-                            Mode::Sculpt => MenuId::Sculpt,
-                            Mode::Paint => MenuId::Paint,
-                            Mode::Pose => MenuId::Pose,
-                            Mode::Object => MenuId::Object,
-                        };
-                        self.open_menu(m, anchor);
-                    }
+                    3 => self.act(Action::Tools),
                     4 => self.act(Action::Ai),
                     _ => {
                         if self.phys.is_some() {

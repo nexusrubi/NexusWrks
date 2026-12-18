@@ -113,6 +113,10 @@ pub enum Modal {
     Team,
     /// Script editor (game scripts).
     Script,
+    /// Every tool, searchable (toolbox.rs).
+    Tools,
+    ImportImage,
+    MeshGen,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -200,6 +204,19 @@ pub enum Action {
     ParentArmature,
     ClearParent,
     ClearPose,
+    /// Opens a menu (from the Tools window).
+    OpenMenu(MenuId),
+    /// The Tools window (F3).
+    Tools,
+    ImportImage,
+    /// Import window with a role picked (index into its role buttons).
+    ImportAs(u8),
+    MeshGen,
+    /// Makes one generated mesh (index into meshgen::KINDS).
+    Generate(u8),
+    RobloxMesh,
+    JoinMeshes,
+    CopyCrashReport,
 }
 
 pub enum MenuItem {
@@ -540,6 +557,23 @@ pub struct App {
     /// Built triangles per object for the scene shader (see gpu.rs).
     pub gpu_cache: RefCell<HashMap<u64, crate::gpu::GpuMesh>>,
     pub scene_mat: Option<Material>,
+    /// Frames in a row that panicked (see `frame`).
+    pub panic_streak: u32,
+    /// Image downloads in progress (see image_import.rs).
+    pub image_jobs: Vec<crate::image_import::Job>,
+    /// Recent failed image imports (for the AI).
+    pub image_errors: Vec<String>,
+    /// Picture-to-mesh detail (1-5) and thickness/height for the next import.
+    pub import_detail: u32,
+    pub import_role: crate::image_import::Role,
+    pub import_proj: crate::image_import::Projection,
+    /// Tools window search text.
+    pub tool_query: String,
+    pub gen_detail: u32,
+    pub gen_seed: u32,
+    pub import_depth: f32,
+    /// The last caught error, for the AI's status and bug reports.
+    pub last_crash: Option<String>,
     pub frame_no: u64,
     pub edit: Option<EditState>,
     /// Armature Edit / Pose Mode.
@@ -671,6 +705,17 @@ impl App {
             collapsed: HashSet::new(),
             eval_cache: RefCell::new(HashMap::new()),
             gpu_cache: RefCell::new(HashMap::new()),
+            panic_streak: 0,
+            image_jobs: Vec::new(),
+            image_errors: Vec::new(),
+            import_detail: 3,
+            import_role: crate::image_import::Role::Plane,
+            import_proj: crate::image_import::Projection::Front,
+            tool_query: String::new(),
+            gen_detail: 3,
+            gen_seed: (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1) | 1),
+            import_depth: 0.0,
+            last_crash: crate::crash::previous(),
             scene_mat: if std::env::var("NEXUS_CPU_SHADE").is_ok() { None } else { crate::gpu::scene_material() },
             frame_no: 0,
             edit: None,
@@ -753,13 +798,55 @@ impl App {
 
     pub fn frame(&mut self) {
         let t0 = std::time::Instant::now();
-        self.frame_inner();
+        // A bug in one frame must never close the app (on phones a panic
+        // otherwise kills it): catch it, log it, reset what was in progress
+        // and keep going.
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.frame_inner()));
+        match r {
+            Ok(()) => self.panic_streak = 0,
+            Err(_) => self.recover_from_panic(),
+        }
         perf_log("frame", t0.elapsed().as_secs_f64());
+    }
+
+    fn recover_from_panic(&mut self) {
+        let msg = crate::crash::take_last().unwrap_or_else(|| "unknown error".into());
+        self.panic_streak += 1;
+        // Undo half-done drawing state.
+        clip(None);
+        gl_use_default_material();
+        set_default_camera();
+        // Drop whatever was in progress.
+        self.drag = Drag::None;
+        self.menu = None;
+        if self.panic_streak >= 3 {
+            // The same thing keeps failing: get back to a plain editor.
+            self.modal = Modal::None;
+            self.game = None;
+            self.phys = None;
+            self.gpu_cache.borrow_mut().clear();
+            if self.panic_streak >= 6 {
+                // Fall back to the CPU viewport, the oldest and safest path.
+                self.scene_mat = None;
+            }
+        }
+        self.last_crash = Some(msg);
+        if self.panic_streak == 1 || self.panic_streak == 3 {
+            self.toast("Something went wrong; NexusWorks caught it and kept going (Help > Copy crash report)");
+        }
     }
 
     fn frame_inner(&mut self) {
         self.frame_no += 1;
         self.mcp_poll();
+        self.image_poll();
+        self.take_dropped_files();
+        if self.frame_no == 30 {
+            if let Some(e) = crate::crash::take_new() {
+                let short: String = e.chars().take(90).collect();
+                self.toast(format!("NexusWorks hit an error last time: {short} (Help > Copy crash report to send it)"));
+            }
+        }
         self.net_poll();
         self.discord_poll();
         self.account_poll();
@@ -1092,6 +1179,14 @@ impl App {
         while self.undo.len() > cap {
             self.undo.remove(0);
         }
+        // Phones close apps that use too much memory: keep undo within a budget
+        // (each step is a full copy of the scene), dropping the oldest steps.
+        let budget: usize = if self.mobile { 96 << 20 } else { 512 << 20 };
+        let mut total: usize = self.undo.iter().map(|s| s.approx_bytes()).sum();
+        while total > budget && self.undo.len() > 2 {
+            total -= self.undo[0].approx_bytes();
+            self.undo.remove(0);
+        }
         self.redo.clear();
     }
 
@@ -1276,6 +1371,39 @@ impl App {
                 }
             }
             Action::Prefs => self.modal = Modal::Prefs,
+            Action::OpenMenu(id) => {
+                let anchor = vec2(self.lay.viewport.x + 8.0 * self.s(), self.lay.viewport.y + 8.0 * self.s());
+                self.open_menu(id, anchor);
+            }
+            Action::Tools => {
+                while get_char_pressed().is_some() {}
+                self.tool_query.clear();
+                self.modal_scroll = 0.0;
+                self.modal = Modal::Tools;
+            }
+            Action::ImportImage => {
+                self.modal_scroll = 0.0;
+                self.modal = Modal::ImportImage;
+            }
+            Action::ImportAs(k) => {
+                self.import_role = [crate::image_import::Role::Plane, crate::image_import::Role::Reference, crate::image_import::Role::Texture, crate::image_import::Role::Extrude, crate::image_import::Role::Heightmap][k as usize % 5];
+                self.modal_scroll = 0.0;
+                self.modal = Modal::ImportImage;
+            }
+            Action::MeshGen => {
+                self.modal_scroll = 0.0;
+                self.modal = Modal::MeshGen;
+            }
+            Action::Generate(_) => {
+                self.modal = Modal::MeshGen;
+            }
+            Action::RobloxMesh => self.roblox_mesh_ui(false),
+            Action::JoinMeshes => self.roblox_mesh_ui(true),
+            Action::CopyCrashReport => {
+                let r = crate::crash::report();
+                crate::clip::copy(&r);
+                self.toast("Crash report copied - paste it in a message to the developer");
+            }
             Action::Ai => {
                 self.pref_tab = PrefTab::Hosted;
                 self.modal_scroll = 0.0;
@@ -1888,7 +2016,7 @@ impl App {
     fn keyboard(&mut self) {
         if self.modal != Modal::None {
             // The name prompt handles its own keys.
-            if !matches!(self.modal, Modal::TextInput | Modal::Script) && (is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::Enter)) {
+            if !matches!(self.modal, Modal::TextInput | Modal::Script) && (is_key_pressed(KeyCode::Escape) || (is_key_pressed(KeyCode::Enter) && self.modal != Modal::Tools)) {
                 self.close_modal();
             }
             return;
@@ -1905,6 +2033,10 @@ impl App {
         }
         if is_key_pressed(KeyCode::F8) {
             self.act(Action::PhysPlay);
+        }
+        if is_key_pressed(KeyCode::F3) {
+            self.act(Action::Tools);
+            return;
         }
         let ctrl = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl) || is_key_down(KeyCode::LeftSuper);
         let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);

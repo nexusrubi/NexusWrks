@@ -294,8 +294,10 @@ impl App {
                 v
             }
             MenuId::Help => vec![
+                Item("Find a Tool", "F3", Action::Tools),
                 Item("Splash Screen", "", Action::Splash),
                 Item("Shortcuts & Gestures", "", Action::Shortcuts),
+                Item("Copy Crash Report", "", Action::CopyCrashReport),
             ],
             MenuId::Main => {
                 let mut v = vec![Header("File")];
@@ -340,6 +342,9 @@ impl App {
                 Item("Invert", "Ctrl I", Action::SelInvert),
             ],
             MenuId::Add => vec![
+                Header("New"),
+                Item("Mesh Generator (rocks, trees, swords...)", "", Action::MeshGen),
+                Item("Image (picture, logo, terrain)", "", Action::ImportImage),
                 Header("Mesh"),
                 Item("Plane", "", Action::Add(Kind::Plane)),
                 Item("Cube", "", Action::Add(Kind::Cube)),
@@ -2345,6 +2350,10 @@ impl App {
     // ------------------------------------------------------------------ modals
 
     pub fn draw_modal(&mut self) {
+        // The tap that opened a window must not also press a button inside it.
+        if self.prev_modal != self.modal && self.ptr.released {
+            self.ptr.cancel = true;
+        }
         match self.modal {
             Modal::None => {}
             Modal::Splash => self.draw_splash(),
@@ -2355,6 +2364,9 @@ impl App {
             Modal::Prefs => self.draw_prefs(),
             Modal::Team => self.draw_team(),
             Modal::Script => self.draw_script_editor(),
+            Modal::Tools => self.draw_tools(),
+            Modal::ImportImage => self.draw_import_image(),
+            Modal::MeshGen => self.draw_meshgen(),
         }
     }
 

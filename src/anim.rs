@@ -110,7 +110,7 @@ impl App {
         self.fonts.draw_centered(&label, px, body.y + ruler_h / 2.0, fs * 0.9, WHITE);
         if matches!(self.drag, Drag::Scrub) {
             let f = fm.f(self.ptr.pos.x).round() as i32;
-            self.set_frame(f.clamp(fm.a as i32, fm.b as i32));
+            self.set_frame(f.max(fm.a as i32).min(fm.b as i32));
         }
     }
 

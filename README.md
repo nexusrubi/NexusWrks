@@ -10,6 +10,10 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
 
 * **Blender-style layout.** The top bar has the File, Edit, Render, Window and Help menus plus workspace tabs (Layout, Modeling, Shading, Animation). The 3D viewport has a header (View, Select, Add, Object), a tool shelf, a navigation gizmo, an Outliner, a Properties editor with Render, World, Object and Material/Data tabs, a Timeline and a status bar.
 * **Phone layout:** on phones held sideways and on tablets, one icon bar on top (☰ menu, undo, redo, mode, workspace, snap, shading, view options), a side rail (Outliner, Properties, Add, Tools, AI, Play), and the Outliner / Properties as a panel floating over the 3D view only when opened.
+* **Image importing:** Add → Image (or the AI's `import_image`): a picture from a web link, the documents folder or a dropped file, used as a picture plane, a reference board, a texture (front / box / wrap projection), a 3D logo (extruded cut-out) or a heightmap terrain.
+* **Mesh Generator:** Add → Mesh Generator (or `generate_mesh`): rocks, crystals, trees, swords, terrain, islands and more as single meshes with baked colours. `roblox_mesh` exports any selection or build as a Roblox-ready .obj + .mtl + .png under 20,000 triangles, or joins it into one mesh.
+* **Tools window:** every tool by name, in sections, with search (Tools rail button, F3).
+* **Crash safety:** a panic in a frame is caught and logged to `crash_log.txt`; Help → Copy Crash Report.
 * **Fast viewport:** lighting runs in a GPU shader and each object's triangles are kept between frames (`NEXUS_CPU_SHADE=1` uses the old CPU shading; `NEXUS_PERF=1` prints frame timings).
 * **Themes:** Blender Dark, Blender Light, Midnight, Nexus, Forest and High Contrast (Window menu or File → Preferences; the choice is remembered). Rounded panels, collapsible property panels, and number fields you drag to change.
 * **3D viewport:**

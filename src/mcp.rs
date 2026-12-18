@@ -267,7 +267,7 @@ const ACTIONS: &[&str] = &[
     "render_status", "save", "open", "list_files", "export_obj", "new_scene", "clear_scene", "demo", "undo", "redo", "rename", "look_at", "shade", "visibility",
     "mode", "sculpt", "sculpt_detail", "paint", "texture", "anim_editor", "theme",
     "behavior", "script", "game", "add_game_part", "new_game", "team", "discord", "account", "place", "window",
-    "build", "group", "guide", "rig", "sound", "sfx", "export_roblox",
+    "build", "group", "guide", "rig", "sound", "sfx", "export_roblox", "import_image", "generate_mesh", "roblox_mesh",
 ];
 
 const COMMAND_HELP: &str = "Run one command in NexusWorks (a Blender-like 3D editor; Z is up, units are metres, rotations are Euler XYZ degrees, colours are [r,g,b] 0-1 or \"#rrggbb\"). Objects are addressed by \"name\" (default: the active object). Actions:\n\
@@ -292,6 +292,9 @@ const COMMAND_HELP: &str = "Run one command in NexusWorks (a Blender-like 3D edi
 - sculpt: name, brush draw|inflate|smooth|grab|flatten|pinch, points [[x,y,z],...] world space (a stroke; points are snapped onto the surface toward the mesh centre and resampled), radius (world, default 12% of object size), strength 0-1, invert (bool: dig/deflate/sharpen), symmetry (bool, mirror across local X), repeat (n passes), move [x,y,z] (grab only). Sculpting needs many vertices: run sculpt_detail first.\n\
 - sculpt_detail: name, levels (1-3) - Catmull-Clark subdivide the mesh itself for more sculpt detail.\n\
 - paint: name, points [[x,y,z],...] world space, color, radius (world), strength 0-1, brush draw|soften|erase|fill (fill paints the whole texture). Creates an image texture on first use; it shows in Solid/Material views, renders and saved files.\n\
+- generate_mesh: one-piece model with colours baked in (a single Roblox MeshPart). type: rock|crystal|tree|pine|bush|mushroom|sword|axe|terrain|island|cloud|gem|vase|barrel|coin|heart|star, seed (new seed = new variation), detail 1-5, size (m = studs), color, color2, name, location, rotation, scale.\n\
+- roblox_mesh: make Roblox-ready meshes from anything. op export (default: writes .obj + .mtl + .png texture to Documents/roblox_meshes, reduced to max_triangles, default 20000 = Roblox's limit) | join (replace the parts with one mesh object in the scene) | info (triangle count). Pick objects with names [..] (objects or groups), group, or the selection (default: selected, else every mesh). file = output name. Use it to turn a build (house, car, castle) into one MeshPart for Studio's 3D Importer.\n\
+- import_image: put a real picture in the scene. url (a DIRECT image link: search Google Images / the web yourself, then pass the image's own address ending in .jpg/.png/.webp, not the search page), or file (a picture in the documents folder), or data (data:image/png;base64,...). role plane (default: a standing picture/poster/sign/decal sized to the picture; size = longest side in m, location, rotation) | reference (a big board behind the model to build over: a blueprint, a car's side view, a character sheet) | texture (on: object name; projection front|box|wrap|top) | extrude (the picture's shape cut out as a thick coloured 3D mesh: logos, signs, emblems, pixel art; picture on a plain or transparent background; depth, detail 1-5) | heightmap (terrain/relief, brighter = higher; size, height, detail 1-5). Downloads in the background: take a screenshot a moment later. Use it for logos, signs, paintings, posters, game thumbnails, references to copy shapes from.\n\
 - texture: name, op create|clear (blank in the object colour; optional color, size 128-4096)|remove|save (PNG in Documents/textures).\n\
 - create type armature: preset (human = 1.8 m biped with hips/spine/chest/neck/head, shoulder/upper_arm/forearm/hand/thigh/shin/foot .L/.R) or bones [{name, head [x,y,z], tail [x,y,z], parent (name), connected (bool), roll}] in armature space (parents listed before children). Bones point from head to tail; their local Y axis runs along the bone.\n\
 - bone: name (armature), op list|add|set|remove, bone (bone name), new_name, head, tail, roll, parent (name or null), connected, deform. add: bone name + head/tail (or extrude_from: parent bone name and tail).\n\
@@ -844,6 +847,9 @@ impl App {
             "view": {"shading": format!("{:?}", self.shading).to_lowercase(), "camera_view": self.view.cam_view, "orthographic": self.view.ortho},
             "file": self.current_file,
             "documents": crate::files::docs_dir().display().to_string(),
+            "app_version": env!("CARGO_PKG_VERSION"),
+            "last_caught_error": self.last_crash,
+            "image_imports": {"downloading": self.image_jobs.len(), "recent_errors": self.image_errors.iter().rev().take(3).collect::<Vec<_>>()},
             "physics": {"playtest": self.phys.is_some(), "paused": self.phys.as_ref().map(|s| s.paused), "time": self.phys.as_ref().map(|s| (s.time * 1000.0).round() / 1000.0), "world": self.phys_world_json()},
         }))
     }
@@ -1005,7 +1011,7 @@ impl App {
         Ok(changed)
     }
 
-    fn select_only(&mut self, i: usize) {
+    pub(crate) fn select_only(&mut self, i: usize) {
         self.scene.deselect_all();
         self.scene.objects[i].selected = true;
         self.scene.active = Some(i);
@@ -1592,6 +1598,9 @@ impl App {
                 let ty = str_arg(c, "type").or_else(|| str_arg(c, "what")).unwrap_or("scene").to_ascii_lowercase();
                 let mut format = str_arg(c, "format").unwrap_or("rbxm").to_ascii_lowercase().trim_start_matches('.').to_string();
                 let n = str_arg(c, "name").or_else(|| str_arg(c, "file")).map(String::from).or_else(|| self.current_file.clone()).unwrap_or_else(|| "NexusWorks".into());
+                if ty == "mesh" || ty == "meshpart" {
+                    return self.mcp_roblox_mesh(c, undo);
+                }
                 if ty == "obj" || format == "obj" {
                     let p = self.export_obj_named(&n)?;
                     return Ok(json!({"exported": p.display().to_string(), "format": "obj"}));
@@ -1752,6 +1761,9 @@ impl App {
             }
             "paint" => self.mcp_paint(c, undo),
             "texture" => self.mcp_texture(c, undo),
+            "import_image" | "image" => self.mcp_import_image(c, undo),
+            "generate_mesh" | "meshgen" | "mesh_generator" => self.mcp_generate_mesh(c, undo),
+            "roblox_mesh" | "join" | "join_meshes" => self.mcp_roblox_mesh(c, undo),
             "keyframe_edit" | "keyframes" => self.mcp_keyframe_edit(c, undo),
             "anim_editor" | "editor" => {
                 let v = str_arg(c, "editor").or_else(|| str_arg(c, "view")).ok_or("editor: timeline|dope_sheet|graph")?;
@@ -2102,6 +2114,128 @@ impl App {
         }
         let o = &self.scene.objects[i];
         Ok(json!({"object": o.name, "brush": brush.label(), "dabs": dabs, "radius": radius_w, "color": hex_of(color), "texture_created": created, "texture_size": o.texture.as_ref().map(|t| t.size)}))
+    }
+
+    pub(crate) fn mcp_generate_mesh_pub(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
+        self.mcp_generate_mesh(c, undo)
+    }
+
+    fn mcp_generate_mesh(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
+        use crate::meshgen::{names, Opts};
+        let kind = ["type", "kind", "what", "generator", "shape", "preset"].iter().find_map(|k| str_arg(c, k)).ok_or_else(|| format!("generate_mesh needs type: {}", names()))?;
+        let p = c.get("params").cloned().unwrap_or(json!({}));
+        let get = |k: &str| c.get(k).or_else(|| p.get(k));
+        let opts = Opts {
+            seed: get("seed").and_then(|v| v.as_u64()).map(|v| v as u32).unwrap_or_else(|| (crate::scene::next_id() as u32).wrapping_mul(7919)),
+            detail: get("detail").and_then(|v| v.as_u64()).unwrap_or(3).clamp(1, 5) as u32,
+            size: get("size").or_else(|| get("height")).and_then(|v| v.as_f64()).unwrap_or(0.0).max(0.0) as f32,
+            color: get("color").map(color_of).transpose()?,
+            color2: get("color2").or_else(|| get("secondary_color")).map(color_of).transpose()?,
+        };
+        let at = c.get("location").or_else(|| c.get("position")).map(vec3_of).transpose()?;
+        self.undo_point(undo);
+        let i = self.generate_mesh(kind, &opts, str_arg(c, "name"), at)?;
+        let mut c2 = c.clone();
+        if let Some(m) = c2.as_object_mut() {
+            for k in ["name", "color", "size", "type", "kind", "shape", "location", "position"] {
+                m.remove(k);
+            }
+        }
+        self.apply_props(i, &c2)?;
+        self.select_only(i);
+        let o = &self.scene.objects[i];
+        let m = o.mesh.as_ref().unwrap();
+        Ok(json!({"object": o.name, "seed": opts.seed, "triangles": crate::meshgen::tri_count(m), "note": "One mesh with its colours baked into a texture (a single Roblox MeshPart). Same seed = same shape; change seed for a new variation. Export with roblox_mesh op export."}))
+    }
+
+    fn mcp_roblox_mesh(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
+        let op = str_arg(c, "op").or(str_arg(c, "operation")).unwrap_or("export").to_ascii_lowercase();
+        let max = c.get("max_triangles").and_then(|v| v.as_u64()).map(|v| v as usize).unwrap_or(crate::meshgen::ROBLOX_MAX_TRIS).clamp(100, crate::meshgen::ROBLOX_MAX_TRIS);
+        let mut idx: Vec<usize> = Vec::new();
+        if let Some(ns) = c.get("names").and_then(|v| v.as_array()) {
+            for n in ns.iter().filter_map(|v| v.as_str()) {
+                let g = self.group_parts(n);
+                if g.is_empty() {
+                    idx.push(self.scene.find(n).ok_or(format!("no object or group named \"{n}\""))?);
+                } else {
+                    idx.extend(g);
+                }
+            }
+        } else if let Some(n) = str_arg(c, "group").or(str_arg(c, "object")).or(if op == "join" { None } else { str_arg(c, "name") }) {
+            let g = self.group_parts(n);
+            idx = if g.is_empty() { vec![self.scene.find(n).ok_or(format!("no object or group named \"{n}\""))?] } else { g };
+        } else {
+            idx = (0..self.scene.objects.len()).filter(|&i| self.scene.objects[i].selected).collect();
+            if idx.is_empty() {
+                idx = (0..self.scene.objects.len()).filter(|&i| self.scene.objects[i].mesh.is_some() && self.scene.objects[i].visible).collect();
+            }
+        }
+        let file = str_arg(c, "file").or(str_arg(c, "new_name")).or(str_arg(c, "name")).map(|s| s.to_string()).unwrap_or_else(|| {
+            idx.first().map(|&i| self.scene.objects[i].name.split('/').next().unwrap_or("Mesh").to_string()).unwrap_or_else(|| "Mesh".into())
+        });
+        match op.as_str() {
+            "join" | "merge" | "combine" => {
+                self.undo_point(undo);
+                let (i, j) = self.join_into_one(&idx, &file, max)?;
+                self.select_only(i);
+                Ok(json!({"object": self.scene.objects[i].name, "joined": idx.len(), "triangles": j.tris, "reduced": j.reduced}))
+            }
+            "export" | "save" => {
+                let j = self.join_meshes(&idx, max)?;
+                let path = self.write_roblox_mesh(&j, &file)?;
+                self.toast(format!("Roblox mesh saved: {} ({} triangles)", path.display(), j.tris));
+                Ok(json!({"path": path.display().to_string(), "triangles": j.tris, "reduced_to_fit_roblox": j.reduced, "objects": idx.len(), "files": ["obj", "mtl", "png"], "note": "In Roblox Studio: Avatar/Home tab > Import 3D, pick the .obj (the .png texture next to it is applied). 1 m = 1 stud."}))
+            }
+            "info" | "check" => {
+                let j = self.join_meshes(&idx, usize::MAX)?;
+                Ok(json!({"objects": idx.len(), "triangles": j.tris, "roblox_limit": crate::meshgen::ROBLOX_MAX_TRIS, "fits": j.tris <= crate::meshgen::ROBLOX_MAX_TRIS}))
+            }
+            _ => Err("roblox_mesh op must be export, join or info".into()),
+        }
+    }
+
+    fn mcp_import_image(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
+        use crate::image_import::{projection_of, role_of, Projection, Role, ROLES};
+        let src = ["url", "source", "src", "image", "path", "file", "data"].iter().find_map(|k| str_arg(c, k)).ok_or("import_image needs \"url\" (a direct image link, e.g. from Google Images), \"file\" (a picture in the documents folder) or \"data\" (data:image/png;base64,...)")?;
+        let on = ["on", "object", "target"].iter().find_map(|k| str_arg(c, k));
+        let role = match str_arg(c, "role").or(str_arg(c, "as")) {
+            Some(r) => role_of(r).ok_or(format!("role must be one of: {ROLES}"))?,
+            None if on.is_some() => Role::Texture,
+            None => Role::Plane,
+        };
+        let projection = match str_arg(c, "projection") {
+            Some(p) => projection_of(p).ok_or("projection must be front, box or wrap")?,
+            None => Projection::Front,
+        };
+        let size = c.get("size").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let target = match role {
+            Role::Texture => {
+                let n = on.or(str_arg(c, "name")).ok_or("role texture needs \"on\": the object to put the picture on")?;
+                Some(self.scene.find(n).ok_or(format!("no object named \"{n}\""))?)
+            }
+            _ => None,
+        };
+        self.import_detail = c.get("detail").and_then(|v| v.as_u64()).unwrap_or(3).clamp(1, 5) as u32;
+        self.import_depth = ["depth", "thickness", "height"].iter().find_map(|k| c.get(*k).and_then(|v| v.as_f64())).unwrap_or(0.0).max(0.0) as f32;
+        self.undo_point(undo);
+        let name = if role == Role::Texture { None } else { str_arg(c, "name") };
+        let obj = self.import_image(src, role, projection, target, name, size)?;
+        if role != Role::Texture {
+            let i = self.scene.find(&obj).ok_or("import failed")?;
+            let mut c2 = c.clone();
+            if let Some(m) = c2.as_object_mut() {
+                for k in ["name", "size", "color"] {
+                    m.remove(k);
+                }
+            }
+            self.apply_props(i, &c2)?;
+        }
+        Ok(json!({
+            "object": obj,
+            "role": format!("{role:?}").to_lowercase(),
+            "downloading": true,
+            "note": "The picture is downloading; it appears on the object in a moment (planes get the picture's shape). Take a screenshot after a second or two to check. If the link was a web page instead of an image, the import fails: use the image's own address."
+        }))
     }
 
     fn mcp_texture(&mut self, c: &Value, undo: bool) -> Result<Value, String> {

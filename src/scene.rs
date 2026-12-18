@@ -528,6 +528,19 @@ impl Scene {
         self.objects.iter().position(|o| o.name == name)
     }
 
+    /// Rough memory a copy of the scene takes (meshes and UVs; texture pixels
+    /// are shared between copies).
+    pub fn approx_bytes(&self) -> usize {
+        self.objects
+            .iter()
+            .map(|o| {
+                let m = o.mesh.as_ref().map_or(0, |m| m.verts.len() * 12 + m.faces.iter().map(|f| f.len() * 4 + 24).sum::<usize>() + m.edges.len() * 8);
+                let t = o.texture.as_ref().map_or(0, |t| t.uv.len() * 8);
+                600 + m + t
+            })
+            .sum()
+    }
+
     /// Moves children along with their parents (parents first). A child that was
     /// moved by itself since the last update keeps its new place relative to the parent.
     pub fn update_parents(&mut self) {

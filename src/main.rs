@@ -3,6 +3,7 @@
 mod anim;
 mod app;
 mod clip;
+mod crash;
 mod edit;
 mod files;
 mod fx;
@@ -25,6 +26,9 @@ mod shapes;
 mod blueprints;
 mod mcp_build;
 mod gpu;
+mod image_import;
+mod meshgen;
+mod toolbox;
 mod phone_ui;
 mod r6;
 mod rbx_export;
@@ -64,6 +68,7 @@ fn window_conf() -> Conf {
 
 #[macroquad::main(window_conf)]
 async fn main() {
+    crash::install();
     let mut app = app::App::new();
     app.sounds = Some(sfx::SoundBank::load().await);
     loop {

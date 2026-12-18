@@ -1,6 +1,6 @@
 [package]
 name = "nexusworks"
-version = "0.10.6"
+version = "0.11.0"
 edition = "2021"
 rust-version = "1.79"
 description = "NexusWorks - a Blender-style 3D creation app for phones, tablets and desktops"
@@ -8,7 +8,7 @@ license = "MIT"
 
 [dependencies]
 glam = { version = "0.27", features = ["serde"] }
-image = { version = "0.24", default-features = false, features = ["png", "jpeg"] }
+image = { version = "0.24", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
 macroquad = { version = "0.4", features = ["audio"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
@@ -37,8 +37,8 @@ opt-level = 2
 # cargo quad-apk loads lib<last part of this ID>.so, so it must end in the crate name.
 package_name = "com.nexusworks.nexusworks"
 label = "NexusWorks"
-version_code = 18
-version_name = "0.10.6"
+version_code = 19
+version_name = "0.11.0"
 res = "android/res"
 icon = "@mipmap/ic_launcher"
 min_sdk_version = 21

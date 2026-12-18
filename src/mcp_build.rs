@@ -80,6 +80,18 @@ impl App {
 
     pub fn mcp_build(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
         let what = ["what", "build", "blueprint", "preset", "type", "kind", "model"].iter().find_map(|k| c.get(*k).and_then(|v| v.as_str())).ok_or_else(|| format!("build needs what. Builds: {}", blueprints::CATALOG))?;
+        // One-piece generated meshes: "Mesh Rock", "crystal", "sword"... (also
+        // through the RuBlender relay's prefab action).
+        let wants_mesh = what.to_ascii_lowercase().starts_with("mesh") || c.get("params").and_then(|p| p.get("single_mesh")).and_then(|v| v.as_bool()) == Some(true);
+        if crate::meshgen::kind_of(what).is_some() && (wants_mesh || !blueprints::exists(what)) {
+            let mut g = c.clone();
+            g["type"] = json!(what);
+            if let Some(m) = g.as_object_mut() {
+                m.remove("what");
+                m.remove("preset");
+            }
+            return self.mcp_generate_mesh_pub(&g, undo);
+        }
         if !blueprints::exists(what) {
             // Game parts (campfire, torch, coin...) also come as prefabs.
             if c.get("action").and_then(|v| v.as_str()) == Some("prefab") {

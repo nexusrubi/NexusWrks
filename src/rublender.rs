@@ -322,9 +322,73 @@ fn keyframe_cmd(name: &str, k: &Value, fallback_ease: Option<&str>) -> Result<Va
     Ok(Value::Object(m))
 }
 
+/// A picture link given with an operation (texture, image or params.image).
+fn image_src(op: &Value) -> Option<String> {
+    let looks = |s: &str| {
+        let t = s.trim();
+        t.starts_with("http://") || t.starts_with("https://") || t.starts_with("data:image")
+    };
+    for k in ["image", "image_url", "url", "texture"] {
+        if let Some(s) = op.get(k).and_then(|v| v.as_str()).filter(|s| looks(s)) {
+            return Some(s.trim().to_string());
+        }
+    }
+    op.get("params").and_then(|p| p.get("image").or_else(|| p.get("url"))).and_then(|v| v.as_str()).filter(|s| looks(s)).map(|s| s.trim().to_string())
+}
+
+fn import_cmd(op: &Value) -> Result<Value, String> {
+    let mut c = json!({"action": "import_image"});
+    for k in ["url", "source", "file", "data", "role", "as", "projection", "size", "on", "object", "name"] {
+        if let Some(v) = op.get(k) {
+            c[k] = v.clone();
+        }
+    }
+    if let Some(src) = image_src(op) {
+        c["url"] = json!(src);
+    }
+    if let Some(p) = arg_v3(op, "position")? {
+        c["location"] = j(pos_to_nw(p));
+    }
+    if let Some(r) = arg_v3(op, "rotation")? {
+        c["rotation"] = j(rot_to_nw(r));
+    }
+    Ok(c)
+}
+
 /// What NexusWorks should do for one RuBlender operation.
 pub fn translate(op: &Value) -> Result<Step, String> {
     let action = op.get("action").and_then(|v| v.as_str()).ok_or("missing \"action\"")?;
+    // Pictures from the web (the AI finds them on Google): on a material, a new
+    // object or a Plane, the link becomes an imported image.
+    if let Some(src) = image_src(op).filter(|_| action == "create" || action == "material") {
+        let shape = op.get("shape").and_then(|v| v.as_str()).unwrap_or("Cube");
+        let name = name_of(op).unwrap_or_else(|| "Image".to_string());
+        if action == "create" && shape.eq_ignore_ascii_case("plane") {
+            let mut c = import_cmd(op)?;
+            c["role"] = json!(op.get("role").and_then(|v| v.as_str()).unwrap_or("plane"));
+            c["name"] = json!(name);
+            if let Some(sz) = arg_v3(op, "scale")? {
+                c["size"] = json!(2.0 * sz.x.max(sz.z).max(sz.y));
+            }
+            c.as_object_mut().map(|m| m.remove("rotation"));
+            return Ok(Step::Cmds(vec![c]));
+        }
+        let mut base = op.clone();
+        if let Some(m) = base.as_object_mut() {
+            for k in ["image", "image_url", "url", "texture"] {
+                m.remove(k);
+            }
+            if let Some(p) = m.get_mut("params").and_then(|p| p.as_object_mut()) {
+                p.remove("image");
+                p.remove("url");
+            }
+            m.insert("name".into(), json!(name));
+        }
+        let Step::Cmds(mut cmds) = translate(&base)? else { return Err("unexpected".into()) };
+        let proj = op.get("projection").and_then(|v| v.as_str()).unwrap_or(if action == "create" { "box" } else { "front" });
+        cmds.push(json!({"action": "import_image", "url": src, "on": name, "role": "texture", "projection": proj}));
+        return Ok(Step::Cmds(cmds));
+    }
     let one = |c: Value| Ok(Step::Cmds(vec![c]));
     match action {
         "inspect" => Ok(Step::Inspect),
@@ -618,6 +682,27 @@ pub fn translate(op: &Value) -> Result<Step, String> {
             if crate::blueprints::exists(p) {
                 return one(build_cmd(op, p)?);
             }
+            if p.to_ascii_lowercase().starts_with("mesh") || (crate::meshgen::kind_of(p).is_some() && !matches!(p, "Campfire" | "Torch" | "Coin" | "Spawn Pad")) {
+                // A one-piece generated mesh (rock, crystal, sword...): one MeshPart.
+                let mut c = json!({"action": "generate_mesh", "type": p});
+                if let Some(n) = name_of(op) {
+                    c["name"] = json!(n);
+                }
+                if let Some(pr) = op.get("params").and_then(|v| v.as_object()) {
+                    for k in ["seed", "detail", "size", "color", "color2"] {
+                        if let Some(v) = pr.get(k) {
+                            c[k] = v.clone();
+                        }
+                    }
+                }
+                if let Some(pos) = arg_v3(op, "position")? {
+                    c["location"] = j(pos_to_nw(pos));
+                }
+                if let Some(r) = arg_v3(op, "rotation")? {
+                    c["rotation"] = j(rot_to_nw(r));
+                }
+                return one(c);
+            }
             let part = match p {
                 "Campfire" => "campfire",
                 "Torch" => "torch",
@@ -646,6 +731,16 @@ pub fn translate(op: &Value) -> Result<Step, String> {
             }
             if let Some(pos) = arg_v3(op, "position")? {
                 c["location"] = j(pos_to_nw(pos));
+            }
+            one(c)
+        }
+        "import_image" | "image" => one(import_cmd(op)?),
+        "export_roblox" if op.get("type").and_then(|v| v.as_str()) == Some("mesh") => {
+            let mut c = json!({"action": "roblox_mesh", "op": "export"});
+            for k in ["name", "names", "group", "file"] {
+                if let Some(v) = op.get(k) {
+                    c[k] = v.clone();
+                }
             }
             one(c)
         }
@@ -915,6 +1010,21 @@ mod tests {
         assert_eq!(c[1]["location"], json!([0.0, 0.0, 3.0]));
         assert_eq!(c[1]["interpolation"], "bounce");
         assert_eq!(translate(&json!({"action": "inspect"})).unwrap(), Step::Inspect);
+        let Step::Cmds(c) = translate(&json!({"action": "prefab", "preset": "Mesh Rock", "position": [1, 0, 0], "params": {"seed": 4}})).unwrap() else { panic!() };
+        assert_eq!(c[0]["action"], "generate_mesh");
+        assert_eq!(c[0]["seed"], 4);
+        let Step::Cmds(c) = translate(&json!({"action": "prefab", "preset": "Crystal"})).unwrap() else { panic!() };
+        assert_eq!(c[0]["action"], "generate_mesh");
+        let Step::Cmds(c) = translate(&json!({"action": "export_roblox", "type": "mesh", "group": "House"})).unwrap() else { panic!() };
+        assert_eq!(c[0]["action"], "roblox_mesh");
+        let Step::Cmds(c) = translate(&json!({"action": "material", "name": "Crate", "texture": "https://example.com/wood.jpg"})).unwrap() else { panic!() };
+        assert_eq!(c.len(), 2);
+        assert_eq!(c[1]["action"], "import_image");
+        assert_eq!(c[1]["on"], "Crate");
+        let Step::Cmds(c) = translate(&json!({"action": "create", "shape": "Plane", "name": "Poster", "image": "https://example.com/p.png", "position": [0, 1, 2]})).unwrap() else { panic!() };
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0]["role"], "plane");
+        assert_eq!(c[0]["location"], json!([0.0, -2.0, 1.0]));
         let Step::Cmds(c) = translate(&json!({"action": "export_roblox", "type": "rig"})).unwrap() else { panic!() };
         assert_eq!(c[0]["action"], "export_roblox");
         let Step::Cmds(c) = translate(&json!({"action": "sfx", "preset": "Coin", "frame": 12, "position": [0, 1, 0]})).unwrap() else { panic!() };

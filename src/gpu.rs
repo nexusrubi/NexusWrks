@@ -238,6 +238,12 @@ impl App {
         let now = self.frame_no;
         if now % 120 == 0 {
             self.gpu_cache.borrow_mut().retain(|_, g| now.saturating_sub(g.used) < 600);
+            // Pictures of deleted objects: free their GPU textures.
+            let mut tc = self.tex_cache.borrow_mut();
+            if !tc.is_empty() {
+                let live: std::collections::HashSet<u64> = self.scene.objects.iter().filter(|o| o.texture.is_some()).map(|o| o.uid).collect();
+                tc.retain(|k, _| live.contains(k));
+            }
         }
     }
 }
