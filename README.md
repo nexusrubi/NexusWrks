@@ -10,12 +10,17 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
 
 * **Blender-style layout.** The top bar has the File, Edit, Render, Window and Help menus plus workspace tabs (Layout, Modeling, Shading, Animation). The 3D viewport has a header (View, Select, Add, Object), a tool shelf, a navigation gizmo, an Outliner, a Properties editor with Render, World, Object and Material/Data tabs, a Timeline and a status bar.
 * **Phone layout:** on phones held sideways and on tablets, one icon bar on top (☰ menu, undo, redo, mode, workspace, snap, shading, view options), a side rail (Outliner, Properties, Add, Tools, AI, Play), and the Outliner / Properties as a panel floating over the 3D view only when opened.
+* **Split screen:** Android split screen / pop-up view and iPad Split View / Slide Over keep the app running (the APK build patches cargo-quad-apk's `configChanges`, see `scripts/quad_apk_patch.sh`; the iOS build allows every iPad orientation without `UIRequiresFullScreen`).
+* **Exports you can find:** Android exports go to `Download/NexusWorks` (falling back to the app folder); iOS and desktop use the Documents folder. Roblox exports keep part counts down: flat rectangles become single Parts and detailed meshes share a triangle budget.
+* **Roblox characters:** R6 and R15 rigs (Add → Roblox R6 / R15 Character, or the AI's `rig` with `type: "r15"`), 9 animation presets on both, exported with Humanoid, Motor6Ds and KeyframeSequences.
+* **Model import:** File → Import Model (or `import_model`): Roblox `.rbxm` (LZ4 / Zstandard chunks) and `.rbxmx`, glTF `.glb` / `.gltf` with colours and textures, and `.obj`. **Export `.glb`** (`export_glb`).
+* **Roblox tools:** Wedge, Corner Wedge, Spawn Location, Seat and Truss parts that export as their real classes, Snap to Studs, and Roblox Check (`roblox_check`).
 * **Image importing:** Add → Image (or the AI's `import_image`): a picture from a web link, the documents folder or a dropped file, used as a picture plane, a reference board, a texture (front / box / wrap projection), a 3D logo (extruded cut-out) or a heightmap terrain.
 * **Mesh Generator:** Add → Mesh Generator (or `generate_mesh`): rocks, crystals, trees, swords, terrain, islands and more as single meshes with baked colours. `roblox_mesh` exports any selection or build as a Roblox-ready .obj + .mtl + .png under 20,000 triangles, or joins it into one mesh.
 * **Tools window:** every tool by name, in sections, with search (Tools rail button, F3).
 * **Crash safety:** a panic in a frame is caught and logged to `crash_log.txt`; Help → Copy Crash Report.
 * **Fast viewport:** lighting runs in a GPU shader and each object's triangles are kept between frames (`NEXUS_CPU_SHADE=1` uses the old CPU shading; `NEXUS_PERF=1` prints frame timings).
-* **Themes:** Blender Dark, Blender Light, Midnight, Nexus, Forest and High Contrast (Window menu or File → Preferences; the choice is remembered). Rounded panels, collapsible property panels, and number fields you drag to change.
+* **Themes:** Blocky (the default: square bevelled widgets and a pixel font, `assets/Minecraft.ttf`), Blender Dark, Blender Light, Midnight, Nexus, Forest and High Contrast (Window menu or File → Preferences; the choice is remembered). Rounded panels, collapsible property panels, and number fields you drag to change.
 * **3D viewport:**
   * Z-up world with a floor grid, coloured axes and a 3D cursor.
   * Wireframe, Solid and Material Preview shading.

@@ -1,4 +1,4 @@
-//! Roblox-style R6 character rigs: six parts (Torso, Head, arms, legs) hanging
+//! Roblox-style R6 and R15 character rigs. R6: six parts (Torso, Head, arms, legs) hanging
 //! from joints at the standard Motor6D pivots, so poses match Roblox's.
 //!
 //! In the scene a rig is a root empty ("R6 Rig"), a joint empty per part
@@ -14,6 +14,78 @@ use macroquad::prelude::*;
 use serde_json::{json, Value};
 
 pub const PARTS: [&str; 6] = ["Torso", "Head", "Right Arm", "Left Arm", "Right Leg", "Left Leg"];
+
+/// R15 parts, parents before children. A rig is R15 when it has a "<rig>/UpperTorso" joint.
+pub const R15_PARTS: [&str; 15] = [
+    "LowerTorso", "UpperTorso", "Head",
+    "RightUpperArm", "RightLowerArm", "RightHand", "LeftUpperArm", "LeftLowerArm", "LeftHand",
+    "RightUpperLeg", "RightLowerLeg", "RightFoot", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
+];
+
+pub fn parts(r15: bool) -> &'static [&'static str] {
+    if r15 { &R15_PARTS } else { &PARTS }
+}
+
+/// Roblox's Motor6D name for an R15 part (the joint lives in that part).
+pub fn r15_motor(part: &str) -> &'static str {
+    match part {
+        "LowerTorso" => "Root",
+        "UpperTorso" => "Waist",
+        "Head" => "Neck",
+        "RightUpperArm" => "RightShoulder",
+        "RightLowerArm" => "RightElbow",
+        "RightHand" => "RightWrist",
+        "LeftUpperArm" => "LeftShoulder",
+        "LeftLowerArm" => "LeftElbow",
+        "LeftHand" => "LeftWrist",
+        "RightUpperLeg" => "RightHip",
+        "RightLowerLeg" => "RightKnee",
+        "RightFoot" => "RightAnkle",
+        "LeftUpperLeg" => "LeftHip",
+        "LeftLowerLeg" => "LeftKnee",
+        _ => "LeftAnkle",
+    }
+}
+
+/// The R15 part that plays an R6 part's role in presets.
+fn to_r15(p: &str) -> &'static str {
+    match p {
+        "Torso" => "LowerTorso",
+        "Right Arm" => "RightUpperArm",
+        "Left Arm" => "LeftUpperArm",
+        "Right Leg" => "RightUpperLeg",
+        "Left Leg" => "LeftUpperLeg",
+        _ => "Head",
+    }
+}
+
+/// Blocky R15 with the same 5-stud height as R6: feet on the ground, joints at the
+/// shoulders, elbows, wrists, hips, knees and ankles.
+fn def15(part: &str) -> Def {
+    let d = |parent, size, pivot, offset, color| Def { parent, size, pivot, offset, color };
+    let (skin, shirt, pants) = (0xf5cd30, 0x0d69ac, 0xa4bd47);
+    let side = |n: &str| if n.starts_with("Right") { 1.0 } else { -1.0 };
+    let x = side(part);
+    match part {
+        "LowerTorso" => d(None, [2.0, 0.4, 1.0], [0.0, 2.2, 0.0], [0.0, 0.0, 0.0], shirt),
+        "UpperTorso" => d(Some("LowerTorso"), [2.0, 1.6, 1.0], [0.0, 0.2, 0.0], [0.0, 0.8, 0.0], shirt),
+        "Head" => d(Some("UpperTorso"), [2.0, 1.0, 1.0], [0.0, 1.6, 0.0], [0.0, 0.5, 0.0], skin),
+        "RightUpperArm" | "LeftUpperArm" => d(Some("UpperTorso"), [1.0, 0.85, 1.0], [1.5 * x, 1.2, 0.0], [0.0, -0.025, 0.0], skin),
+        "RightLowerArm" => d(Some("RightUpperArm"), [1.0, 0.85, 1.0], [0.0, -0.45, 0.0], [0.0, -0.425, 0.0], skin),
+        "LeftLowerArm" => d(Some("LeftUpperArm"), [1.0, 0.85, 1.0], [0.0, -0.45, 0.0], [0.0, -0.425, 0.0], skin),
+        "RightHand" => d(Some("RightLowerArm"), [1.0, 0.3, 1.0], [0.0, -0.85, 0.0], [0.0, -0.15, 0.0], skin),
+        "LeftHand" => d(Some("LeftLowerArm"), [1.0, 0.3, 1.0], [0.0, -0.85, 0.0], [0.0, -0.15, 0.0], skin),
+        "RightUpperLeg" | "LeftUpperLeg" => d(Some("LowerTorso"), [1.0, 0.85, 1.0], [0.5 * x, -0.2, 0.0], [0.0, -0.425, 0.0], pants),
+        "RightLowerLeg" => d(Some("RightUpperLeg"), [1.0, 0.85, 1.0], [0.0, -0.85, 0.0], [0.0, -0.425, 0.0], pants),
+        "LeftLowerLeg" => d(Some("LeftUpperLeg"), [1.0, 0.85, 1.0], [0.0, -0.85, 0.0], [0.0, -0.425, 0.0], pants),
+        "RightFoot" => d(Some("RightLowerLeg"), [1.0, 0.3, 1.0], [0.0, -0.85, 0.0], [0.0, -0.15, 0.0], pants),
+        _ => d(Some("LeftLowerLeg"), [1.0, 0.3, 1.0], [0.0, -0.85, 0.0], [0.0, -0.15, 0.0], pants),
+    }
+}
+
+fn def_in(r15: bool, part: &str) -> Def {
+    if r15 { def15(part) } else { def(part) }
+}
 
 struct Def {
     parent: Option<&'static str>,
@@ -43,10 +115,20 @@ fn rgb(c: u32) -> Color {
     Color::from_rgba((c >> 16) as u8, (c >> 8) as u8, c as u8, 255)
 }
 
-/// Canonical part name ("right_arm", "RightArm" -> "Right Arm").
-pub fn part_name(s: &str) -> Option<&'static str> {
+/// Canonical part name ("right_arm", "RightArm" -> "Right Arm"). On R15 rigs R6 names
+/// mean the matching R15 part ("Right Arm" -> "RightUpperArm", "Torso" -> "LowerTorso").
+pub fn part_name_in(r15: bool, s: &str) -> Option<&'static str> {
     let k: String = s.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
-    PARTS.iter().copied().find(|p| p.replace(' ', "").to_ascii_lowercase() == k)
+    let find = |list: &[&'static str]| list.iter().copied().find(|p| p.replace(' ', "").to_ascii_lowercase() == k);
+    if r15 {
+        find(&R15_PARTS).or_else(|| find(&PARTS).map(to_r15))
+    } else {
+        find(&PARTS)
+    }
+}
+
+pub fn part_name(s: &str) -> Option<&'static str> {
+    part_name_in(false, s)
 }
 
 pub const PRESETS: &str = "T-Pose, Idle, Walk, Run, Jump, Wave, Dance, Sit, Punch";
@@ -190,9 +272,15 @@ fn ease(e: &str) -> Interp {
 }
 
 impl App {
+    /// True for R15 rigs (they have an UpperTorso joint).
+    pub fn rig_is_r15(&self, rig: &str) -> bool {
+        self.scene.find(&format!("{rig}/UpperTorso")).is_some()
+    }
+
     /// The joint object of `part` in rig `rig`.
     fn r6_joint(&self, rig: &str, part: &str) -> Result<usize, String> {
-        let p = part_name(part).ok_or_else(|| format!("unknown R6 part \"{part}\" (parts: {})", PARTS.join(", ")))?;
+        let r15 = self.rig_is_r15(rig);
+        let p = part_name_in(r15, part).ok_or_else(|| format!("unknown {} part \"{part}\" (parts: {})", if r15 { "R15" } else { "R6" }, parts(r15).join(", ")))?;
         self.scene.find(&format!("{rig}/{p}")).ok_or_else(|| format!("no R6 rig \"{rig}\" (make one with rig operation create)"))
     }
 
@@ -200,13 +288,13 @@ impl App {
     fn r6_rig(&self, c: &Value) -> Result<String, String> {
         if let Some(n) = c.get("rig").or_else(|| c.get("name")).and_then(|v| v.as_str()) {
             let n = n.split('/').next().unwrap_or(n);
-            if self.scene.find(&format!("{n}/Torso")).is_some() {
+            if self.scene.find(&format!("{n}/Torso")).is_some() || self.scene.find(&format!("{n}/LowerTorso")).is_some() {
                 return Ok(n.to_string());
             }
         }
-        let rigs: Vec<String> = self.scene.objects.iter().filter_map(|o| o.name.strip_suffix("/Torso").filter(|_| o.kind == Kind::Empty).map(String::from)).collect();
+        let rigs: Vec<String> = self.scene.objects.iter().filter_map(|o| o.name.strip_suffix("/Torso").or_else(|| o.name.strip_suffix("/LowerTorso")).filter(|_| o.kind == Kind::Empty).map(String::from)).collect();
         match rigs.len() {
-            0 => Err("No R6 rig in the scene. Make one with {action:'rig', operation:'create'}".into()),
+            0 => Err("No rig in the scene. Make one with {action:'rig', operation:'create'}".into()),
             1 => Ok(rigs[0].clone()),
             _ => Err(format!("Several rigs ({}): pass rig", rigs.join(", "))),
         }
@@ -216,9 +304,10 @@ impl App {
     /// and offset from its rest pivot.
     fn r6_pose(&mut self, rig: &str, part: &str, rot: Vec3, off: Vec3) -> Result<usize, String> {
         let i = self.r6_joint(rig, part)?;
-        let p = part_name(part).unwrap();
+        let r15 = self.rig_is_r15(rig);
+        let p = part_name_in(r15, part).unwrap();
         let o = &mut self.scene.objects[i];
-        o.local = Some([nw(def(p).pivot) + off, rot, Vec3::ONE]);
+        o.local = Some([nw(def_in(r15, p).pivot) + off, rot, Vec3::ONE]);
         o.synced = Some(o.trs());
         Ok(i)
     }
@@ -230,7 +319,8 @@ impl App {
         match op {
             "create" => {
                 self.undo_point(undo);
-                let name = self.scene.unique_name(c.get("name").and_then(|v| v.as_str()).unwrap_or("R6 Rig"));
+                let r15 = c.get("type").or_else(|| c.get("rig_type")).and_then(|v| v.as_str()).is_some_and(|t| t.eq_ignore_ascii_case("r15"));
+                let name = self.scene.unique_name(c.get("name").and_then(|v| v.as_str()).unwrap_or(if r15 { "R15 Rig" } else { "R6 Rig" }));
                 let mut root = Object::new(name.clone(), Kind::Empty);
                 root.pos = v3("location").unwrap_or(Vec3::ZERO);
                 // Faces -Y (towards the default view), like RuBlender's rig.
@@ -240,8 +330,8 @@ impl App {
                 let root_i = self.scene.objects.len() - 1;
                 let mut joint_m = std::collections::HashMap::new();
                 let mut created = vec![name.clone()];
-                for part in PARTS {
-                    let d = def(part);
+                for &part in parts(r15) {
+                    let d = def_in(r15, part);
                     let pm = d.parent.map(|p| joint_m[p]).unwrap_or(root_m);
                     let jm = pm * Mat4::from_translation(nw(d.pivot));
                     joint_m.insert(part, jm);
@@ -259,7 +349,7 @@ impl App {
                     self.scene.set_parent(ji, Some(pi))?;
                     // The visible part, hanging from the joint (limbs a hair thinner: no z-fighting).
                     let size = nw(d.size).abs();
-                    let (kind, scale) = if part == "Head" { (Kind::Cylinder, vec3(0.625, 0.625, 0.625)) } else if part == "Torso" { (Kind::Cube, size / 2.0) } else { (Kind::Cube, size * vec3(0.99, 0.99, 1.0) / 2.0) };
+                    let (kind, scale) = if part == "Head" { (Kind::Cylinder, vec3(0.625, 0.625, 0.625)) } else if part.contains("Torso") { (Kind::Cube, size / 2.0) } else { (Kind::Cube, size * vec3(0.99, 0.99, 1.0) / 2.0) };
                     let mut m = Object::new(format!("{jn} Mesh"), kind);
                     let mm = jm * Mat4::from_translation(nw(d.offset));
                     let (_, r, t) = mm.to_scale_rotation_translation();
@@ -296,7 +386,7 @@ impl App {
                     }
                 }
                 self.scene.update_parents();
-                Ok(json!({"rig": name, "parts": PARTS, "objects": created.len() + 3, "note": format!("R6 rig made of Roblox-sized parts, facing -Y. Its joints are named '{name}/<Part>'. Pose with operation pose (bone + rotation, or bones: {{part: {{rotation, offset}}}}; rotations in degrees), add frame to keyframe it, or play a preset: {PRESETS}. Move the whole rig by moving '{name}'.")}))
+                Ok(json!({"rig": name, "type": if r15 { "R15" } else { "R6" }, "parts": parts(r15), "objects": created.len() + 3, "note": format!("{} rig made of Roblox-sized parts, facing -Y. Its joints are named '{name}/<Part>'. Pose with operation pose (bone + rotation, or bones: {{part: {{rotation, offset}}}}; rotations in degrees), add frame to keyframe it, or play a preset: {PRESETS}. Move the whole rig by moving '{name}'.", if r15 { "R15" } else { "R6" })}))
             }
             "pose" | "key" => {
                 let rig = self.r6_rig(c)?;
@@ -335,9 +425,14 @@ impl App {
                 let (len, keys) = preset(pn).ok_or_else(|| format!("no preset \"{pn}\" ({PRESETS})"))?;
                 let start = c.get("frame").and_then(|v| v.as_i64()).unwrap_or(1) as i32;
                 self.undo_point(undo);
-                for part in PARTS {
+                let r15 = self.rig_is_r15(&rig);
+                for &part in parts(r15) {
                     let i = self.r6_joint(&rig, part)?;
                     self.scene.objects[i].keys.retain(|k| k.frame < start || k.frame > start + len);
+                }
+                let mut keys = keys;
+                if r15 {
+                    keys = r15_keys(keys);
                 }
                 for (f, part, r, d, e) in keys {
                     let rot = rot_to_nw(Vec3::from_array(r) * (std::f32::consts::PI / 180.0));
@@ -358,7 +453,7 @@ impl App {
             "reset" => {
                 let rig = self.r6_rig(c)?;
                 self.undo_point(undo);
-                for part in PARTS {
+                for &part in parts(self.rig_is_r15(&rig)) {
                     self.r6_pose(&rig, part, Vec3::ZERO, Vec3::ZERO)?;
                 }
                 self.scene.update_parents();
@@ -367,6 +462,39 @@ impl App {
             o => Err(format!("rig operation \"{o}\": create | pose | key | preset | reset")),
         }
     }
+}
+
+/// R6 preset keys moved onto an R15 rig: limbs drive the upper parts, and elbows and knees
+/// bend a little with them so walks and runs look natural.
+fn r15_keys(keys: Vec<PKey>) -> Vec<PKey> {
+    let mut out = Vec::new();
+    for (f, p, r, d, e) in keys {
+        let q = to_r15(p);
+        out.push((f, q, r, d, e));
+        let (lower, bend) = match q {
+            "RightUpperArm" => ("RightLowerArm", (r[0].abs() * 0.35).min(40.0)),
+            "LeftUpperArm" => ("LeftLowerArm", (r[0].abs() * 0.35).min(40.0)),
+            "RightUpperLeg" => ("RightLowerLeg", -(r[0].max(0.0) * 0.6).min(70.0)),
+            "LeftUpperLeg" => ("LeftLowerLeg", -(r[0].max(0.0) * 0.6).min(70.0)),
+            _ => continue,
+        };
+        out.push((f, lower, [bend, 0.0, 0.0], [0.0; 3], e));
+    }
+    out
+}
+
+/// Rig-space (Roblox axes) data for exporters, R15.
+pub fn pivot15(part: &str) -> [f32; 3] {
+    def15(part).pivot
+}
+pub fn offset15(part: &str) -> [f32; 3] {
+    def15(part).offset
+}
+pub fn size15(part: &str) -> [f32; 3] {
+    def15(part).size
+}
+pub fn parent15(part: &str) -> Option<&'static str> {
+    def15(part).parent
 }
 
 /// Rig-space (Roblox axes) data for exporters.

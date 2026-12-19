@@ -1,6 +1,6 @@
 [package]
 name = "nexusworks"
-version = "0.11.0"
+version = "0.12.0"
 edition = "2021"
 rust-version = "1.79"
 description = "NexusWorks - a Blender-style 3D creation app for phones, tablets and desktops"
@@ -21,6 +21,10 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "0.26"
+# Model import: Roblox .rbxm chunks (LZ4 / Zstandard) and glTF .glb files. All pure Rust.
+lz4_flex = { version = "0.11", default-features = false, features = ["safe-decode", "std"] }
+ruzstd = "0.7"
+gltf = { version = "1", default-features = false, features = ["utils", "names"] }
 
 [profile.release]
 opt-level = 3
@@ -37,8 +41,8 @@ opt-level = 2
 # cargo quad-apk loads lib<last part of this ID>.so, so it must end in the crate name.
 package_name = "com.nexusworks.nexusworks"
 label = "NexusWorks"
-version_code = 19
-version_name = "0.11.0"
+version_code = 20
+version_name = "0.12.0"
 res = "android/res"
 icon = "@mipmap/ic_launcher"
 min_sdk_version = 21
@@ -50,6 +54,13 @@ fullscreen = false
 # The built-in MCP server (AI control) listens on a local socket.
 [[package.metadata.android.permission]]
 name = "android.permission.INTERNET"
+
+[[package.metadata.android.permission]]
+name = "android.permission.WRITE_EXTERNAL_STORAGE"
+max_sdk_version = 28
+
+[package.metadata.android.application_attributes]
+"android:requestLegacyExternalStorage" = "true"
 
 [package.metadata.android.activity_attributes]
 "android:screenOrientation" = "sensorLandscape"

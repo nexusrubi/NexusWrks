@@ -434,9 +434,9 @@ impl App {
     }
 
     /// GPU texture and per-corner UVs for drawing object `o` (if its texture fits the evaluated mesh).
-    pub fn object_texture(&self, o: &Object, em: &mesh::EvalMesh) -> Option<(Texture2D, Vec<Vec2>)> {
+    pub fn object_texture<'o>(&self, o: &'o Object, em: &mesh::EvalMesh) -> Option<(Texture2D, &'o [[f32; 2]])> {
         let t = o.texture.as_ref()?;
-        if t.sig != em.sig || t.uv.len() < em.tri_corners.iter().map(|c| c[0].max(c[1]).max(c[2]) as usize + 1).max().unwrap_or(0) {
+        if t.sig != em.sig || t.uv.len() < em.corners {
             return None;
         }
         let mut cache = self.tex_cache.borrow_mut();
@@ -456,7 +456,7 @@ impl App {
                 tex
             }
         };
-        Some((tex, t.uv.iter().map(|u| vec2(u[0], u[1])).collect()))
+        Some((tex, &t.uv))
     }
 
     /// Paints one dab at `hit` (object space) with radius `r` (object space).

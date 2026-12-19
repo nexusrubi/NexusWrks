@@ -196,7 +196,7 @@ impl App {
     }
 
     /// Draws an object's surface with the scene shader. False: no shader (use the CPU path).
-    pub fn gpu_draw(&self, o: &Object, em: &Rc<EvalMesh>, m: Mat4, mode: Shading, tex: Option<&(Texture2D, Vec<Vec2>)>, cacheable: bool) -> bool {
+    pub fn gpu_draw(&self, o: &Object, em: &Rc<EvalMesh>, m: Mat4, mode: Shading, tex: Option<&(Texture2D, &[[f32; 2]])>, cacheable: bool) -> bool {
         let Some(mat) = &self.scene_mat else { return false };
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -218,7 +218,7 @@ impl App {
         if entry.key != key || !cacheable {
             entry.key = key;
             let t = std::time::Instant::now();
-            entry.chunks = build(o, em, m, mode, tex.map(|t| &t.1));
+            entry.chunks = build(o, em, m, mode, tex.map(|t| t.1));
             crate::app::perf_log("gpu_build", t.elapsed().as_secs_f64());
         }
         gl_use_material(mat);
@@ -248,7 +248,7 @@ impl App {
     }
 }
 
-fn build(o: &Object, em: &EvalMesh, m: Mat4, mode: Shading, uv: Option<&Vec<Vec2>>) -> Vec<(Vec<Vertex>, Vec<u16>)> {
+fn build(o: &Object, em: &EvalMesh, m: Mat4, mode: Shading, uv: Option<&[[f32; 2]]>) -> Vec<(Vec<Vertex>, Vec<u16>)> {
     let wp: Vec<Vec3> = em.pos.iter().map(|p| m.transform_point3(*p)).collect();
     let nm = Mat3::from_mat4(m.inverse().transpose());
     let wn: Vec<Vec3> = if o.smooth { em.vnormals.iter().map(|n| (nm * *n).normalize_or_zero()).collect() } else { Vec::new() };
@@ -268,7 +268,7 @@ fn build(o: &Object, em: &EvalMesh, m: Mat4, mode: Shading, uv: Option<&Vec<Vec2
         for k in 0..3 {
             let n = if o.smooth { wn[t[k] as usize] } else { fnrm };
             let tuv = match uv {
-                Some(uv) => uv[em.tri_corners[ti][k] as usize],
+                Some(uv) => Vec2::from_array(uv[em.tri_corners[ti][k] as usize]),
                 None => Vec2::ZERO,
             };
             verts.push(Vertex { position: p[k], uv: tuv, color: col, normal: n.extend(packed) });

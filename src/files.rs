@@ -105,6 +105,59 @@ pub fn docs_dir() -> PathBuf {
     candidates.pop().unwrap()
 }
 
+/// Where exports (.rbxm, .obj, .glb, meshes, renders) go: somewhere people can find them.
+/// On Android that is Download/NexusWorks, since the app's own folder is hidden on newer
+/// phones; when that can't be written the app folder is used instead.
+pub fn export_dir() -> PathBuf {
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        if std::env::var("NEXUS_DOCS").is_err() && cfg!(target_os = "android") {
+            for c in ["/storage/emulated/0/Download/NexusWorks", "/sdcard/Download/NexusWorks"] {
+                let p = PathBuf::from(c);
+                if writable(&p) {
+                    return p;
+                }
+            }
+        }
+        docs_dir()
+    })
+    .clone()
+}
+
+/// Writes an exported file, trying the shared export folder first and then the app folder.
+pub fn write_export(file: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let mut last = String::new();
+    let mut dirs = vec![export_dir()];
+    if dirs[0] != docs_dir() {
+        dirs.push(docs_dir());
+    }
+    for d in dirs {
+        let _ = std::fs::create_dir_all(&d);
+        let p = d.join(file);
+        match std::fs::write(&p, bytes) {
+            Ok(()) => return Ok(p),
+            Err(e) => last = format!("{}: {e}", p.display()),
+        }
+    }
+    Err(last)
+}
+
+/// A short, readable place for a toast: "Download/NexusWorks/house.rbxm".
+pub fn nice_path(p: &Path) -> String {
+    let s = p.display().to_string();
+    for pre in ["/storage/emulated/0/", "/sdcard/"] {
+        if let Some(r) = s.strip_prefix(pre) {
+            return r.to_string();
+        }
+    }
+    if let Ok(h) = std::env::var("HOME") {
+        if let Some(r) = s.strip_prefix(&h) {
+            return format!("~{r}");
+        }
+    }
+    s
+}
+
 /// Keeps a user-typed file name safe: no folders, no odd characters.
 pub fn clean_name(name: &str) -> String {
     let base = name.trim().trim_end_matches(&format!(".{EXT}")).trim_end_matches(".obj").trim_end_matches(".png");
@@ -224,13 +277,16 @@ struct Prefs {
     hosted_owner: String,
     #[serde(default)]
     hosted_link: String,
+    /// Bumped when the default look changes, so older saved themes move to it once.
+    #[serde(default)]
+    style_v: u32,
 }
 
 impl App {
     pub fn load_prefs(&mut self) {
         let Ok(t) = std::fs::read_to_string(docs_dir().join(".prefs.json")) else { return };
         let Ok(p) = serde_json::from_str::<Prefs>(&t) else { return };
-        crate::gfx::set_theme(p.theme);
+        crate::gfx::set_theme(if p.style_v < 1 { crate::gfx::BLOCKY } else { p.theme });
         if let Some(z) = p.ui_zoom {
             self.ui_zoom = z.clamp(0.6, 2.0);
         }
@@ -272,6 +328,7 @@ impl App {
             hosted_token: self.hosted.session.token.clone(),
             hosted_owner: self.hosted.session.owner.clone(),
             hosted_link: self.hosted.session.link.clone(),
+            style_v: 1,
         };
         if let Ok(t) = serde_json::to_string(&p) {
             let _ = std::fs::write(docs_dir().join(".prefs.json"), t);
@@ -352,15 +409,12 @@ impl App {
     /// Writes a Roblox file (see `rbx_export`) into the documents folder.
     pub fn export_roblox_named(&mut self, name: &str, what: crate::rbx_export::What, rig: Option<&str>, format: &str) -> Result<(PathBuf, crate::rbx_export::Export), String> {
         let mut e = self.roblox_export(what, rig, format, name)?;
-        let path = docs_dir().join(format!("{}.{}", clean_name(name), e.ext));
-        std::fs::write(&path, std::mem::take(&mut e.bytes)).map_err(|err| format!("{}: {err}", path.display()))?;
+        let path = write_export(&format!("{}.{}", clean_name(name), e.ext), &std::mem::take(&mut e.bytes))?;
         Ok((path, e))
     }
 
     pub fn export_obj_named(&mut self, name: &str) -> Result<PathBuf, String> {
-        let path = docs_dir().join(format!("{}.obj", clean_name(name)));
-        std::fs::write(&path, obj_text(self)).map_err(|e| format!("{}: {e}", path.display()))?;
-        Ok(path)
+        write_export(&format!("{}.obj", clean_name(name)), obj_text(self).as_bytes())
     }
 
     pub fn save_current(&mut self) {
@@ -443,11 +497,11 @@ impl App {
                 Err(e) => self.toast(e),
             },
             TextPurpose::ExportRoblox => match self.export_roblox_named(&t, crate::rbx_export::What::Scene, None, "rbxm") {
-                Ok((p, _)) => self.toast(format!("Exported {} - in Roblox Studio: right-click Workspace > Insert from File", p.file_name().and_then(|s| s.to_str()).unwrap_or(""))),
+                Ok((p, _)) => self.toast(format!("Saved to {} - in Roblox Studio: right-click Workspace > Insert from File", nice_path(&p))),
                 Err(e) => self.toast(format!("Export failed: {e}")),
             },
             TextPurpose::ExportObj => match self.export_obj_named(&t) {
-                Ok(p) => self.toast(format!("Exported {}", p.file_name().and_then(|s| s.to_str()).unwrap_or(""))),
+                Ok(p) => self.toast(format!("Saved to {}", nice_path(&p))),
                 Err(e) => self.toast(format!("Export failed: {e}")),
             },
             TextPurpose::PlayerName => {

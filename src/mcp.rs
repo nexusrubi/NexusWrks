@@ -267,14 +267,14 @@ const ACTIONS: &[&str] = &[
     "render_status", "save", "open", "list_files", "export_obj", "new_scene", "clear_scene", "demo", "undo", "redo", "rename", "look_at", "shade", "visibility",
     "mode", "sculpt", "sculpt_detail", "paint", "texture", "anim_editor", "theme",
     "behavior", "script", "game", "add_game_part", "new_game", "team", "discord", "account", "place", "window",
-    "build", "group", "guide", "rig", "sound", "sfx", "export_roblox", "import_image", "generate_mesh", "roblox_mesh",
+    "build", "group", "guide", "rig", "sound", "sfx", "export_roblox", "import_image", "generate_mesh", "roblox_mesh", "import_model", "export_glb", "roblox_check",
 ];
 
 const COMMAND_HELP: &str = "Run one command in NexusWorks (a Blender-like 3D editor; Z is up, units are metres, rotations are Euler XYZ degrees, colours are [r,g,b] 0-1 or \"#rrggbb\"). Objects are addressed by \"name\" (default: the active object). Actions:\n\
 - build: what, location [x,y,z] (default: a free spot), yaw (degrees), name (group name), plus the build's params. ONE command makes a whole detailed, furnished model out of named parts. Use it first whenever the prompt names one of these, then add your own details: house (interior true by default: living room with sofa/TV/rug/lamp, bedroom with bed/wardrobe, kitchen with counter/sink/hob/fridge and dining table + chairs, ceiling lights; floors 1-5 with stairs; width, depth, wall_height, roof gable|flat|none, wall_color, roof_color, trim_color, floor_color), room (type living_room|bedroom|kitchen|dining|office|bathroom, width, depth: open cutaway room), furniture (table, chair, sofa, armchair, bed, nightstand, wardrobe, bookshelf, desk, office_chair, tv, counter, fridge, lamp, ceiling_light, rug, plant, toilet, bathtub, sink), outdoor (tree, pine, bush, rock, fence length, street_lamp, bench, car, crate, chest, sword, well, tower, castle, bridge length, obby count, shop), blocks (stack count/size/rainbow/twist, block_pyramid levels, brick_wall length/height). Returns the group name and its parts.\n\
 - group: name (a build's group, e.g. \"House\"), op move (offset [x,y,z] or location [x,y,z] for its bottom centre)|rotate (yaw degrees, around its centre)|delete|duplicate (offset)|hide|show|color (color, part: only parts whose name contains this)|list. Parts are named Group/Room/Item/Part (\"House/Kitchen/Fridge/Body\") and can also be edited one by one.\n\
 - guide: the full list of builds, shapes and building tips.\n\
-- rig: operation create (name, location, yaw: a Roblox R6 character: Torso, Head, Right/Left Arm, Right/Left Leg on joints named '<rig>/<Part>', facing -Y) | pose (rig, bone + rotation [x,y,z] degrees + offset, or bones {part: {rotation, offset}}; frame keys it, ease) | key (as pose, keyed at frame) | preset (preset T-Pose|Idle|Walk|Run|Jump|Wave|Dance|Sit|Punch, frame = start) | reset.\n\
+- rig: operation create (type r6 (default) | r15, name, location, yaw: a Roblox character facing -Y. R6 parts: Torso, Head, Right/Left Arm, Right/Left Leg. R15 parts: LowerTorso, UpperTorso, Head, Right/LeftUpperArm, Right/LeftLowerArm, Right/LeftHand, Right/LeftUpperLeg, Right/LeftLowerLeg, Right/LeftFoot (R6 names also work on R15 and mean the upper part). Joints are named '<rig>/<Part>') | pose (rig, bone + rotation [x,y,z] degrees + offset, or bones {part: {rotation, offset}}; frame keys it, ease) | key (as pose, keyed at frame) | preset (preset T-Pose|Idle|Walk|Run|Jump|Wave|Dance|Sit|Punch, frame = start) | reset.\n\
 - create: type (plane|cube|circle|uv_sphere|ico_sphere|cylinder|cone|torus|grid|capsule|empty|light|camera, or a building shape: pyramid|wedge|stairs|tube|rounded_cube|arch|dome|prism), name, location, rotation, scale (number or [x,y,z]) or dimensions [x,y,z] (exact size in metres), plus any 'set' field. Shape options: sides (pyramid/prism/tube/cylinder/cone/sphere), radius_top (cylinder/cone taper, 0-1), steps (stairs), inner (tube hole / arch opening, 0-1), roundness (rounded_cube, 0-1). Primitives are 2 m across (radius 1) at scale 1; a wedge rises toward -X, stairs climb toward +X, a dome's flat base is at its origin. Returns the final name.\n\
 - place: name, on (another object's name, or \"ground\") - sets the object down exactly on top of the other one, centred on it (keep_xy=true keeps its x/y), plus gap and offset [x,y,z]. Use it to stack parts (a roof on walls, a lamp on a table) without working out heights. scene_inspect gives each mesh's world bounds [[min],[max]] and dimensions for lining things up.\n\
 - set / transform / material / rename / shade / visibility: name, location, rotation, scale, dimensions [x,y,z] (metres), delta (true = add to current transform), color, metallic, roughness, emission (glow strength), power (light watts), radius (light size, soft shadows), lens (camera mm), smooth (bool), visible (bool), new_name.\n\
@@ -294,6 +294,9 @@ const COMMAND_HELP: &str = "Run one command in NexusWorks (a Blender-like 3D edi
 - paint: name, points [[x,y,z],...] world space, color, radius (world), strength 0-1, brush draw|soften|erase|fill (fill paints the whole texture). Creates an image texture on first use; it shows in Solid/Material views, renders and saved files.\n\
 - generate_mesh: one-piece model with colours baked in (a single Roblox MeshPart). type: rock|crystal|tree|pine|bush|mushroom|sword|axe|terrain|island|cloud|gem|vase|barrel|coin|heart|star, seed (new seed = new variation), detail 1-5, size (m = studs), color, color2, name, location, rotation, scale.\n\
 - roblox_mesh: make Roblox-ready meshes from anything. op export (default: writes .obj + .mtl + .png texture to Documents/roblox_meshes, reduced to max_triangles, default 20000 = Roblox's limit) | join (replace the parts with one mesh object in the scene) | info (triangle count). Pick objects with names [..] (objects or groups), group, or the selection (default: selected, else every mesh). file = output name. Use it to turn a build (house, car, castle) into one MeshPart for Studio's 3D Importer.\n\
+- import_model: bring in a model file. file (a path, or a name in the documents/Download folder) or url (a direct link). Reads Roblox .rbxm / .rbxmx (Parts, WedgeParts, CornerWedges, balls, cylinders, Models become name groups; MeshParts/Unions come in as blocks), glTF .glb / .gltf (meshes, colours, base-colour textures) and .obj. The import is selected and placed beside the scene.\n\
+- export_glb: name, selected (true = only selected objects). Writes a .glb (Y up, textures embedded) for Blender, Roblox Studio's 3D Importer, Sketchfab and game engines.\n\
+- roblox_check: lists what may go wrong in Roblox Studio (part count, tiny or huge parts, dense meshes, unanchored parts, names) with fixes.\n\
 - import_image: put a real picture in the scene. url (a DIRECT image link: search Google Images / the web yourself, then pass the image's own address ending in .jpg/.png/.webp, not the search page), or file (a picture in the documents folder), or data (data:image/png;base64,...). role plane (default: a standing picture/poster/sign/decal sized to the picture; size = longest side in m, location, rotation) | reference (a big board behind the model to build over: a blueprint, a car's side view, a character sheet) | texture (on: object name; projection front|box|wrap|top) | extrude (the picture's shape cut out as a thick coloured 3D mesh: logos, signs, emblems, pixel art; picture on a plain or transparent background; depth, detail 1-5) | heightmap (terrain/relief, brighter = higher; size, height, detail 1-5). Downloads in the background: take a screenshot a moment later. Use it for logos, signs, paintings, posters, game thumbnails, references to copy shapes from.\n\
 - texture: name, op create|clear (blank in the object colour; optional color, size 128-4096)|remove|save (PNG in Documents/textures).\n\
 - create type armature: preset (human = 1.8 m biped with hips/spine/chest/neck/head, shoulder/upper_arm/forearm/hand/thigh/shin/foot .L/.R) or bones [{name, head [x,y,z], tail [x,y,z], parent (name), connected (bool), roll}] in armature space (parents listed before children). Bones point from head to tail; their local Y axis runs along the bone.\n\
@@ -304,7 +307,7 @@ const COMMAND_HELP: &str = "Run one command in NexusWorks (a Blender-like 3D edi
 - physics: name or names[], preset (part|ball|jelly|squishy_ball|metal|bomb|fireball|anchored), anchored (bool; unanchored parts fall), body (rigid|squishy), collision (auto|box|sphere), mass (kg), bounciness 0-1, friction 0-1.5, squishiness 0-1 (squishy bodies), gravity_scale, velocity [x,y,z] m/s and spin [x,y,z] deg/s at start, impact_fx (none|dust|sparks|confetti|stars|splash|explosion), trail_fx (none|fire|smoke|sparkles|bubbles|rainbow), sound (none|boing|thud|clink|pop|splat|squish|boom), explode (bool: blows up on a hard hit, pushing parts away), remove (bool). world {gravity, floor (ground plane at z=0), speed, sound, volume, vfx}. Meshes without physics are solid anchored colliders.\n\
 - simulate: op play|stop|pause|resume|step|status, seconds (step: run the playtest that long instantly, then pause so a screenshot shows the result), keep_playing. Returns every moving body (location, velocity, resting), recent impacts, removed (exploded/fallen) objects. stop puts everything back where it started. The user can also press F5 / the green Play button and drag parts to throw them.\n\
 - play_sound: sound (boing|thud|clink|pop|splat|squish|boom), volume. Plays once, now.\n\
-- export_roblox: type scene (default: every visible object as Parts; other meshes as WedgePart triangles; R6 rigs as real characters with Humanoid, Motor6Ds and their animation) | rig | animation (KeyframeSequence) | lua (animation as a Studio command-bar script) | obj, format rbxm (default) | rbxmx | rbxl | rbxlx, name (file name), rig. Saves into the documents folder; open in Roblox Studio with Insert from File.\n\
+- export_roblox: type scene (default: every visible object as Parts; other meshes as WedgePart triangles; R6 and R15 rigs as real characters with Humanoid, Motor6Ds and their animation) | rig | animation (KeyframeSequence) | lua (animation as a Studio command-bar script) | obj, format rbxm (default) | rbxmx | rbxl | rbxlx, name (file name), rig. Saves into the documents folder; open in Roblox Studio with Insert from File.\n\
 - sfx: a sound on the timeline that plays when playback reaches frame. preset (Jump|Coin|Laser|Explosion|Hit|Punch|Powerup|Whoosh|Click|Footstep|Magic|Heal|Hurt|Death|Sword|Bell|Blip|Error|Win|Splash|Rumble|Wind|Engine|Thunder) or layers [{wave sine|square|saw|triangle|noise, f0, f1, dur, vol, t0, attack, decay, filter{type,freq,f1,q}, vibrato{rate,depth}, arp[semitones], arp_rate}], frame, volume, pitch, loop, name, location, parent. Same name again edits it.\n\
 - window: name (multiplayer|ai|preferences|local_mcp|start|close) - shows that window to the person using the app.\n\
 - theme: theme (Blender Dark|Blender Light|Midnight|Nexus|Forest|High Contrast, or index 0-5). Without theme it lists them.\n\
@@ -1601,6 +1604,10 @@ impl App {
                 if ty == "mesh" || ty == "meshpart" {
                     return self.mcp_roblox_mesh(c, undo);
                 }
+                if format == "glb" || ty == "glb" {
+                    let p = self.export_glb_named(&n, false)?;
+                    return Ok(json!({"exported": p.display().to_string(), "format": "glb", "how": "Roblox Studio: Avatar/Home tab > Import 3D, pick the .glb."}));
+                }
                 if ty == "obj" || format == "obj" {
                     let p = self.export_obj_named(&n)?;
                     return Ok(json!({"exported": p.display().to_string(), "format": "obj"}));
@@ -1762,6 +1769,26 @@ impl App {
             "paint" => self.mcp_paint(c, undo),
             "texture" => self.mcp_texture(c, undo),
             "import_image" | "image" => self.mcp_import_image(c, undo),
+            "import_model" | "import" | "import_file" => {
+                let src = str_arg(c, "file").or_else(|| str_arg(c, "url")).or_else(|| str_arg(c, "path")).ok_or("import_model needs file or url")?.to_string();
+                let src = if src.starts_with("http") || std::path::Path::new(&src).is_absolute() || crate::files::docs_dir().join(&src).exists() {
+                    src
+                } else {
+                    crate::model_import::list_models().into_iter().find(|p| p.ends_with(&src)).unwrap_or(src)
+                };
+                self.undo_point(undo);
+                let r = self.import_model(&src)?;
+                self.act(Action::FrameSel);
+                let names: Vec<String> = self.scene.objects.iter().filter(|o| o.selected).take(30).map(|o| o.name.clone()).collect();
+                Ok(json!({"imported": r, "from": src, "objects": names}))
+            }
+            "export_glb" | "glb" => {
+                let n = str_arg(c, "name").map(String::from).or_else(|| self.current_file.clone()).unwrap_or_else(|| "NexusWorks".into());
+                let sel = c.get("selected").and_then(|v| v.as_bool()).unwrap_or(false);
+                let p = self.export_glb_named(&n, sel)?;
+                Ok(json!({"exported": p.display().to_string(), "format": "glb"}))
+            }
+            "roblox_check" | "check" => Ok(json!({"issues": self.roblox_check()})),
             "generate_mesh" | "meshgen" | "mesh_generator" => self.mcp_generate_mesh(c, undo),
             "roblox_mesh" | "join" | "join_meshes" => self.mcp_roblox_mesh(c, undo),
             "keyframe_edit" | "keyframes" => self.mcp_keyframe_edit(c, undo),

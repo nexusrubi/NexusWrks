@@ -756,13 +756,18 @@ pub fn translate(op: &Value) -> Result<Step, String> {
         "rig" => {
             // Same rig as RuBlender's; rotations come in radians around RuBlender's axes.
             let mut c = json!({"action": "rig"});
-            for k in ["operation", "name", "rig", "bone", "preset", "frame", "ease"] {
+            for k in ["operation", "name", "rig", "bone", "preset", "frame", "ease", "type"] {
                 if let Some(v) = op.get(k) {
                     c[k] = v.clone();
                 }
             }
-            if op.get("shape").and_then(|v| v.as_str()) == Some("R6 Rig") && op.get("operation").is_none() {
-                c["operation"] = json!("create");
+            if let Some(sh @ ("R6 Rig" | "R15 Rig")) = op.get("shape").and_then(|v| v.as_str()) {
+                if op.get("operation").is_none() {
+                    c["operation"] = json!("create");
+                }
+                if sh == "R15 Rig" && op.get("type").is_none() {
+                    c["type"] = json!("r15");
+                }
             }
             if let Some(p) = arg_v3(op, "position")? {
                 c["location"] = j(pos_to_nw(p));

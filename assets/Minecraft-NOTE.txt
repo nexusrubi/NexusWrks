@@ -1,0 +1,3 @@
+Minecraft.ttf: pixel font by Craftron Gaming (font name "Minecraft"), supplied by the
+project owner for the Blocky theme. To use another font, replace this file (keep the name)
+or change the path in src/gfx.rs (Fonts::load).

@@ -88,7 +88,7 @@ pub fn projection_of(s: &str) -> Option<Projection> {
 const MAX_BYTES: u64 = 25 * 1024 * 1024;
 
 /// Reads the image bytes (blocking; runs on the import thread).
-fn load_bytes(src: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn load_bytes(src: &str) -> Result<Vec<u8>, String> {
     let s = src.trim();
     if s.starts_with("http://") || s.starts_with("https://") {
         let r = ureq::get(s)

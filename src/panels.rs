@@ -250,6 +250,8 @@ impl App {
                     Item("Save As...", "Shift Ctrl S", Action::SaveAs),
                     Item("Export OBJ", "Ctrl E", Action::ExportObj),
                     Item("Export to Roblox (.rbxm)", "", Action::ExportRoblox),
+                    Item("Export glTF (.glb)", "", Action::ExportGlb),
+                    Item("Import Model (.rbxm .glb .obj)...", "", Action::ImportModel),
                     Sep,
                     Item("Multiplayer...", "", Action::Team),
                     Item("Preferences...", "", Action::Prefs),
@@ -391,6 +393,14 @@ impl App {
                 Header("Armature"),
                 Item("Single Bone", "", Action::Add(Kind::Armature)),
                 Item("Human Rig", "", Action::AddHumanRig),
+                Item("Roblox R6 Character", "", Action::AddRobloxRig(false)),
+                Item("Roblox R15 Character", "", Action::AddRobloxRig(true)),
+                Header("Roblox Parts"),
+                Item("Wedge", "", Action::AddRobloxPart(0)),
+                Item("Corner Wedge", "", Action::AddRobloxPart(1)),
+                Item("Spawn Location", "", Action::AddRobloxPart(2)),
+                Item("Seat", "", Action::AddRobloxPart(3)),
+                Item("Truss", "", Action::AddRobloxPart(4)),
                 Header("Physics (F5 to playtest)"),
                 Item("Part", "", Action::AddPart(Part::Part)),
                 Item("Bouncy Ball", "", Action::AddPart(Part::Ball)),
@@ -2367,6 +2377,8 @@ impl App {
             Modal::Tools => self.draw_tools(),
             Modal::ImportImage => self.draw_import_image(),
             Modal::MeshGen => self.draw_meshgen(),
+            Modal::ImportModel => self.draw_import_model(),
+            Modal::RobloxCheck => self.draw_roblox_check(),
         }
     }
 

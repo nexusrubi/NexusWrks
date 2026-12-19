@@ -13,6 +13,17 @@ use macroquad::prelude::*;
 fn hint(label: &str) -> &'static str {
     match label {
         "Select" => "Tap objects to pick them",
+        "R6 Character" | "Roblox R6 Character" => "Classic 6-part Roblox body",
+        "Wedge" => "Exports as a real WedgePart",
+        "Corner Wedge" => "Exports as a CornerWedgePart",
+        "Spawn Location" => "Where players appear",
+        "Seat" => "Players can sit on it",
+        "Truss" => "Players can climb it",
+        "Snap to Studs" => "Round to whole studs",
+        "Roblox Check" => "Find what lags or breaks",
+        "Import Model" | "Import Model (.rbxm .glb .obj)..." => ".rbxm .rbxmx .glb .obj",
+        "Export glTF (.glb)" => "For Blender, Studio, engines",
+        "R15 Character" | "Roblox R15 Character" => "15 parts with elbows and knees",
         "Move" => "Drag the arrows to move",
         "Rotate" => "Drag the rings to turn",
         "Scale" => "Drag to make bigger or smaller",
@@ -100,9 +111,20 @@ impl App {
     fn roblox_tools(&self) -> Vec<MenuItem> {
         use MenuItem::*;
         vec![
+            Item("R6 Character", "", Action::AddRobloxRig(false)),
+            Item("R15 Character", "", Action::AddRobloxRig(true)),
+            Item("Wedge", "", Action::AddRobloxPart(0)),
+            Item("Corner Wedge", "", Action::AddRobloxPart(1)),
+            Item("Spawn Location", "", Action::AddRobloxPart(2)),
+            Item("Seat", "", Action::AddRobloxPart(3)),
+            Item("Truss", "", Action::AddRobloxPart(4)),
+            Item("Snap to Studs", "", Action::SnapStuds),
+            Item("Roblox Check", "", Action::RobloxCheck),
+            Item("Import Model", "", Action::ImportModel),
             Item("Roblox Mesh (.obj)", "", Action::RobloxMesh),
             Item("Join into One Mesh", "", Action::JoinMeshes),
             Item("Export to Roblox (.rbxm)", "", Action::ExportRoblox),
+            Item("Export glTF (.glb)", "", Action::ExportGlb),
         ]
     }
 
@@ -436,6 +458,17 @@ impl App {
         for i in 0..n {
             let Some(p) = macroquad::miniquad::window::dropped_file_path(i) else { continue };
             let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            if crate::model_import::MODEL_EXTS.contains(&ext.as_str()) {
+                self.push_undo();
+                match self.import_model(&p.display().to_string()) {
+                    Ok(n) => self.toast(format!("Imported {n} from {}", p.file_name().and_then(|f| f.to_str()).unwrap_or("the file"))),
+                    Err(e) => {
+                        self.undo.pop();
+                        self.toast(format!("Import failed: {e}"));
+                    }
+                }
+                continue;
+            }
             if ["png", "jpg", "jpeg", "webp", "gif", "bmp"].contains(&ext.as_str()) {
                 let role = if self.import_role == Role::Texture && self.scene.active.is_none() { Role::Plane } else { self.import_role };
                 let target = if role == Role::Texture { self.scene.active } else { None };
@@ -446,6 +479,136 @@ impl App {
                 }
             }
         }
+    }
+
+    // ------------------------------------------------------------------ Import Model / Roblox Check
+
+    pub fn draw_import_model(&mut self) {
+        let s = self.s();
+        let fs = self.fs();
+        let w = (screen_width() - 24.0 * s).min(620.0 * s);
+        let h = screen_height() - 24.0 * s;
+        let r = self.modal_box(w, h);
+        icon(Icon::Plus, vec2(r.x + 22.0 * s, r.y + 22.0 * s), 18.0 * s, hex(0x5b9a35));
+        self.fonts.draw("Import Model", r.x + 40.0 * s, r.y + 22.0 * s, fs * 1.1, Theme::text());
+        let close = Rect::new(r.x + r.w - 40.0 * s, r.y + 6.0 * s, 32.0 * s, 32.0 * s);
+        if self.button(close, "X", false) {
+            self.modal = Modal::None;
+            return;
+        }
+        let x = r.x + 14.0 * s;
+        let tw = r.w - 28.0 * s;
+        let rh = 34.0 * s;
+        let sc = self.modal_scroll_begin(r, 44.0 * s);
+        let top = r.y + 48.0 * s;
+        let mut y = top - sc;
+        self.fonts.draw_fit("Roblox .rbxm / .rbxmx (parts, wedges, models), glTF .glb and .obj.", x, y + 10.0 * s, fs * 0.9, tw, Theme::text_dim());
+        y += 28.0 * s;
+        let big = 44.0 * s;
+        let pr = Rect::new(x, y, tw, big);
+        round_rect(pr, 8.0 * s, if self.hover(pr) { hex(0x6aae40) } else { hex(0x5b9a35) });
+        self.fonts.draw_centered("Paste a file link", pr.center().x, pr.center().y, fs * 1.05, WHITE);
+        if self.click(pr) {
+            match crate::clip::paste().map(|t| t.trim().to_string()).filter(|t| t.starts_with("http")) {
+                Some(link) => self.start_model_import(&link),
+                None => self.toast("Copy a direct link to a .rbxm, .glb or .obj file first"),
+            }
+            return;
+        }
+        y += big + 10.0 * s;
+        self.section("Files on this device", x, &mut y);
+        let files = crate::model_import::list_models();
+        if files.is_empty() {
+            let where_ = if cfg!(target_os = "ios") {
+                "Files app > On My iPhone > NexusWorks".to_string()
+            } else if cfg!(target_os = "android") {
+                "Download (or Download/NexusWorks)".to_string()
+            } else {
+                crate::files::nice_path(&crate::files::docs_dir())
+            };
+            self.fonts.draw_fit(&format!("None yet. Put model files in {where_}."), x, y + 10.0 * s, fs * 0.9, tw, Theme::text_dim());
+            y += 26.0 * s;
+        } else {
+            for f in files {
+                let fr = Rect::new(x, y, tw, rh);
+                let label = std::path::Path::new(&f).file_name().and_then(|n| n.to_str()).unwrap_or(&f).to_string();
+                if self.button(fr, &label, false) {
+                    self.start_model_import(&f);
+                    return;
+                }
+                y += rh + 4.0 * s;
+            }
+        }
+        if !self.mobile {
+            self.fonts.draw("Tip: you can also drop model files onto the window.", x, y + 12.0 * s, fs * 0.85, Theme::text_dim());
+            y += 28.0 * s;
+        }
+        self.modal_scroll_end(y + sc - top + 8.0 * s);
+    }
+
+    fn start_model_import(&mut self, src: &str) {
+        self.push_undo();
+        match self.import_model(src) {
+            Ok(n) => {
+                self.modal = Modal::None;
+                self.act(Action::FrameSel);
+                self.toast(format!("Imported {n}"));
+            }
+            Err(e) => {
+                self.undo.pop();
+                self.toast(format!("Import failed: {e}"));
+            }
+        }
+    }
+
+    pub fn draw_roblox_check(&mut self) {
+        let s = self.s();
+        let fs = self.fs();
+        let w = (screen_width() - 24.0 * s).min(620.0 * s);
+        let h = (screen_height() - 24.0 * s).min(520.0 * s);
+        let r = self.modal_box(w, h);
+        icon(Icon::Tools, vec2(r.x + 22.0 * s, r.y + 22.0 * s), 18.0 * s, hex(0x5b9a35));
+        self.fonts.draw("Roblox Check", r.x + 40.0 * s, r.y + 22.0 * s, fs * 1.1, Theme::text());
+        let close = Rect::new(r.x + r.w - 40.0 * s, r.y + 6.0 * s, 32.0 * s, 32.0 * s);
+        if self.button(close, "X", false) {
+            self.modal = Modal::None;
+            return;
+        }
+        let x = r.x + 14.0 * s;
+        let tw = r.w - 28.0 * s;
+        let sc = self.modal_scroll_begin(r, 44.0 * s);
+        let top = r.y + 48.0 * s;
+        let mut y = top - sc;
+        for line in self.roblox_check() {
+            // Wrap each note over as many lines as it needs.
+            let mut cur = String::new();
+            for word in line.split(' ') {
+                let next = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
+                if self.fonts.width(&next, fs * 0.95) > tw - 14.0 * s && !cur.is_empty() {
+                    self.fonts.draw(&cur, x + 14.0 * s, y + 10.0 * s, fs * 0.95, Theme::text());
+                    y += 22.0 * s;
+                    cur = word.to_string();
+                } else {
+                    cur = next;
+                }
+            }
+            draw_rectangle(x, y + 4.0 * s, 6.0 * s, 6.0 * s, Theme::accent());
+            self.fonts.draw(&cur, x + 14.0 * s, y + 10.0 * s, fs * 0.95, Theme::text());
+            y += 32.0 * s;
+        }
+        let bw = (tw - 8.0 * s) / 2.0;
+        if self.button(Rect::new(x, y, bw, 36.0 * s), "Export to Roblox (.rbxm)", false) {
+            self.modal = Modal::None;
+            self.act(Action::ExportRoblox);
+            return;
+        }
+        if self.button(Rect::new(x + bw + 8.0 * s, y, bw, 36.0 * s), "Roblox Mesh (.obj)", false) {
+            self.modal = Modal::None;
+            self.act(Action::RobloxMesh);
+            return;
+        }
+        y += 44.0 * s;
+        self.modal_scroll_end(y + sc - top + 8.0 * s);
     }
 
     // ------------------------------------------------------------------ Mesh Generator

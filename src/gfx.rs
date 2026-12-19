@@ -33,7 +33,7 @@ pub struct Palette {
     pub dark: bool,
 }
 
-pub const THEMES: [Palette; 6] = [
+pub const THEMES: [Palette; 7] = [
     Palette {
         name: "Blender Dark", gap: 0x161616, header: 0x303030, region: 0x2b2b2b, panel: 0x3a3a3a, panel_head: 0x424242, widget: 0x545454,
         widget_hover: 0x656565, field: 0x1d1d1d, accent: 0x4772b3, text: 0xe6e6e6, text_dim: 0x9a9a9a, viewport: 0x3d3d3d, grid: 0x545454,
@@ -64,9 +64,23 @@ pub const THEMES: [Palette; 6] = [
         widget_hover: 0x4d4d4d, field: 0x000000, accent: 0x0a84ff, text: 0xffffff, text_dim: 0xd0d0d0, viewport: 0x202020, grid: 0x5a5a5a,
         sel: 0xffcc00, active: 0xffff66, key: 0xffcc00, row: 0x0a0a0a, row_hover: 0x262626, outline: 0xbbbbbb, menu: 0x050505, dark: true,
     },
+    // Square, bevelled, pixel-font look inspired by voxel games.
+    Palette {
+        name: "Blocky", gap: 0x161616, header: 0x3a3a3a, region: 0x2c2c2c, panel: 0x474747, panel_head: 0x575757, widget: 0x6b6b6b,
+        widget_hover: 0x868686, field: 0x121212, accent: 0x5b9a35, text: 0xfcfcfc, text_dim: 0xb0b0b0, viewport: 0x34414f, grid: 0x56636f,
+        sel: 0xffaa00, active: 0xffff55, key: 0xffcc33, row: 0x242424, row_hover: 0x333333, outline: 0x0c0c0c, menu: 0x1c1c1c, dark: true,
+    },
 ];
 
-static THEME_IDX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// Index of the Blocky theme, the default look.
+pub const BLOCKY: usize = 6;
+
+/// True when widgets should be square and bevelled, with the pixel font.
+pub fn blocky() -> bool {
+    theme_index() == BLOCKY
+}
+
+static THEME_IDX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(BLOCKY);
 
 pub fn set_theme(i: usize) {
     THEME_IDX.store(i.min(THEMES.len() - 1), std::sync::atomic::Ordering::Relaxed);
@@ -85,6 +99,7 @@ pub fn theme_by_name(n: &str) -> Option<usize> {
         "orange" | "black" => Some(3),
         "green" => Some(4),
         "contrast" | "high" => Some(5),
+        "minecraft" | "pixel" | "voxel" | "block" | "blocks" => Some(BLOCKY),
         _ => None,
     })
 }
@@ -136,18 +151,31 @@ pub fn lighten(c: Color, f: f32) -> Color {
 /// Text drawn at physical resolution so it stays sharp on high-DPI phones.
 pub struct Fonts {
     pub font: Font,
+    /// Pixel font for the Blocky theme. It only has Latin glyphs, so other text keeps `font`.
+    pub pixel: Font,
 }
 
 impl Fonts {
     pub fn load() -> Self {
         let font = load_ttf_font_from_bytes(include_bytes!("../assets/DejaVuSans.ttf")).expect("font");
-        Fonts { font }
+        let mut pixel = load_ttf_font_from_bytes(include_bytes!("../assets/Minecraft.ttf")).unwrap_or_else(|_| font.clone());
+        pixel.set_filter(FilterMode::Nearest);
+        Fonts { font, pixel }
     }
 
-    fn params(&self, size: f32, color: Color) -> TextParams<'_> {
+    /// The font for this text: the pixel font in the Blocky theme when it can show every character.
+    fn pick(&self, text: &str) -> &Font {
+        if blocky() && text.bytes().all(|b| (32..127).contains(&b)) {
+            &self.pixel
+        } else {
+            &self.font
+        }
+    }
+
+    fn params(&self, text: &str, size: f32, color: Color) -> TextParams<'_> {
         let dpi = screen_dpi_scale().max(1.0);
         TextParams {
-            font: Some(&self.font),
+            font: Some(self.pick(text)),
             font_size: (size * dpi).round().max(1.0) as u16,
             font_scale: 1.0 / dpi,
             color,
@@ -157,12 +185,12 @@ impl Fonts {
 
     pub fn width(&self, text: &str, size: f32) -> f32 {
         let dpi = screen_dpi_scale().max(1.0);
-        measure_text(text, Some(&self.font), (size * dpi).round().max(1.0) as u16, 1.0 / dpi).width
+        measure_text(text, Some(self.pick(text)), (size * dpi).round().max(1.0) as u16, 1.0 / dpi).width
     }
 
     /// Draws text vertically centred on `cy`.
     pub fn draw(&self, text: &str, x: f32, cy: f32, size: f32, color: Color) {
-        draw_text_ex(text, x.round(), (cy + size * 0.36).round(), self.params(size, color));
+        draw_text_ex(text, x.round(), (cy + size * 0.36).round(), self.params(text, size, color));
     }
 
     pub fn draw_centered(&self, text: &str, cx: f32, cy: f32, size: f32, color: Color) {
@@ -190,6 +218,10 @@ impl Fonts {
 }
 
 pub fn round_rect(r: Rect, rad: f32, color: Color) {
+    if blocky() {
+        block_rect(r, color);
+        return;
+    }
     let rad = rad.min(r.w / 2.0).min(r.h / 2.0).max(0.0);
     if rad < 0.5 {
         draw_rectangle(r.x, r.y, r.w, r.h, color);
@@ -218,7 +250,26 @@ pub fn round_rect(r: Rect, rad: f32, color: Color) {
     }
 }
 
+/// A square block with a light top-left edge and a dark bottom-right edge.
+pub fn block_rect(r: Rect, color: Color) {
+    draw_rectangle(r.x, r.y, r.w, r.h, color);
+    if r.w < 14.0 || r.h < 14.0 || color.a < 0.5 {
+        return;
+    }
+    let e = (r.h.min(r.w) / 14.0).clamp(1.0, 3.0).round();
+    let hi = Color::new((color.r + 0.12).min(1.0), (color.g + 0.12).min(1.0), (color.b + 0.12).min(1.0), color.a);
+    let lo = Color::new(color.r * 0.62, color.g * 0.62, color.b * 0.62, color.a);
+    draw_rectangle(r.x, r.y, r.w, e, hi);
+    draw_rectangle(r.x, r.y + e, e, r.h - e, hi);
+    draw_rectangle(r.x, r.y + r.h - e, r.w, e, lo);
+    draw_rectangle(r.x + r.w - e, r.y, e, r.h - e, lo);
+}
+
 pub fn round_rect_outline(r: Rect, rad: f32, t: f32, color: Color) {
+    if blocky() {
+        draw_rectangle_lines(r.x, r.y, r.w, r.h, t.max(1.0) * 2.0, color);
+        return;
+    }
     let rad = rad.min(r.w / 2.0).min(r.h / 2.0);
     draw_line(r.x + rad, r.y, r.x + r.w - rad, r.y, t, color);
     draw_line(r.x + rad, r.y + r.h, r.x + r.w - rad, r.y + r.h, t, color);

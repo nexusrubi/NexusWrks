@@ -757,7 +757,10 @@ impl App {
     pub fn write_roblox_mesh(&self, j: &Joined, name: &str) -> Result<std::path::PathBuf, String> {
         let clean = crate::files::clean_name(name);
         let clean = if clean.is_empty() { "Mesh".to_string() } else { clean };
-        let dir = crate::files::docs_dir().join("roblox_meshes");
+        let mut dir = crate::files::export_dir().join("roblox_meshes");
+        if std::fs::create_dir_all(&dir).is_err() {
+            dir = crate::files::docs_dir().join("roblox_meshes");
+        }
         std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't make {}: {e}", dir.display()))?;
         // Centre at the bottom middle so it sits on the ground in Studio.
         let (lo, hi) = j.mesh.bounds();

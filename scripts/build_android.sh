@@ -11,7 +11,7 @@ docker run --rm \
   -v "$RUSTUP_DIR":/usr/local/rustup:ro \
   -e RUSTUP_TOOLCHAIN="$TOOLCHAIN" \
   -v "$PWD":/root/src -w /root/src \
-  notfl3/cargo-apk cargo quad-apk build --release
+  notfl3/cargo-apk bash scripts/quad_apk_patch.sh
 mkdir -p dist
 cp target/android-artifacts/release/apk/nexusworks.apk dist/NexusWorks.apk
 # The Java side loads lib<last part of package_name>.so: make sure that's what the APK holds,

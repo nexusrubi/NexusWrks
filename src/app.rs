@@ -117,6 +117,10 @@ pub enum Modal {
     Tools,
     ImportImage,
     MeshGen,
+    /// Import a model file (.rbxm, .rbxmx, .glb, .obj).
+    ImportModel,
+    /// Roblox Check results.
+    RobloxCheck,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -187,6 +191,8 @@ pub enum Action {
     SelectAllKeys,
     Theme(u8),
     AddHumanRig,
+    /// Roblox character rig: false = R6, true = R15.
+    AddRobloxRig(bool),
     AddPart(crate::physics::Part),
     /// Start / stop the physics playtest (F5).
     PhysPlay,
@@ -217,6 +223,12 @@ pub enum Action {
     RobloxMesh,
     JoinMeshes,
     CopyCrashReport,
+    ImportModel,
+    ExportGlb,
+    RobloxCheck,
+    SnapStuds,
+    /// Roblox part types: 0 wedge, 1 corner wedge, 2 spawn, 3 seat, 4 truss.
+    AddRobloxPart(u8),
 }
 
 pub enum MenuItem {
@@ -1394,6 +1406,61 @@ impl App {
                 self.modal_scroll = 0.0;
                 self.modal = Modal::MeshGen;
             }
+            Action::ImportModel => {
+                self.modal_scroll = 0.0;
+                self.modal = Modal::ImportModel;
+            }
+            Action::RobloxCheck => {
+                self.modal_scroll = 0.0;
+                self.modal = Modal::RobloxCheck;
+            }
+            Action::ExportGlb => {
+                let n = self.current_file.clone().unwrap_or_else(|| "NexusWorks".into());
+                match self.export_glb_named(&n, false) {
+                    Ok(p) => self.toast(format!("Saved to {} - opens in Blender, Roblox Studio (Import 3D) and game engines", crate::files::nice_path(&p))),
+                    Err(e) => self.toast(format!("Export failed: {e}")),
+                }
+            }
+            Action::SnapStuds => {
+                let sel: Vec<usize> = (0..self.scene.objects.len()).filter(|&i| self.scene.objects[i].selected).collect();
+                if sel.is_empty() {
+                    self.toast("Select objects to snap to the stud grid");
+                } else {
+                    self.push_undo();
+                    for i in sel {
+                        let o = &mut self.scene.objects[i];
+                        let r = |v: f32, step: f32| (v / step).round() * step;
+                        o.scale = vec3(r(o.scale.x, 0.5).max(0.1), r(o.scale.y, 0.5).max(0.1), r(o.scale.z, 0.5).max(0.1));
+                        o.pos = vec3(r(o.pos.x, 0.5), r(o.pos.y, 0.5), r(o.pos.z, 0.5));
+                        o.rot = vec3(r(o.rot.x, 15.0), r(o.rot.y, 15.0), r(o.rot.z, 15.0));
+                        o.touch();
+                    }
+                    self.scene.update_parents();
+                    self.toast("Snapped to whole studs (sizes 1 stud, turns 15 degrees)");
+                }
+            }
+            Action::AddRobloxPart(k) => {
+                self.push_undo();
+                let (name, kind, scale, color) = match k {
+                    0 => ("Wedge", Kind::Mesh, vec3(1.0, 2.0, 0.5), Color::from_rgba(163, 162, 165, 255)),
+                    1 => ("CornerWedge", Kind::Mesh, vec3(1.0, 1.0, 1.0), Color::from_rgba(163, 162, 165, 255)),
+                    2 => ("SpawnLocation", Kind::Cube, vec3(3.0, 3.0, 0.5), Color::from_rgba(99, 95, 98, 255)),
+                    3 => ("Seat", Kind::Cube, vec3(1.0, 1.0, 0.5), Color::from_rgba(105, 64, 40, 255)),
+                    _ => ("Truss", Kind::Cube, vec3(1.0, 1.0, 5.0), Color::from_rgba(163, 162, 165, 255)),
+                };
+                let mut o = Object::new(self.scene.unique_name(name), kind);
+                o.mesh = if kind == Kind::Mesh { Some(crate::model_import::wedge_nw(k == 1)) } else { kind.primitive() };
+                o.scale = scale;
+                o.color = color;
+                let at = self.cursor_or_origin();
+                o.pos = vec3(at.x + scale.x, at.y, scale.z);
+                o.touch();
+                self.scene.deselect_all();
+                o.selected = true;
+                self.scene.objects.push(o);
+                self.scene.active = Some(self.scene.objects.len() - 1);
+                self.toast(format!("Added {name} - it exports to Roblox as a real {name}"));
+            }
             Action::Generate(_) => {
                 self.modal = Modal::MeshGen;
             }
@@ -1605,6 +1672,21 @@ impl App {
                 self.scene.objects.push(o);
                 self.scene.active = Some(self.scene.objects.len() - 1);
                 self.toast("Added Human rig - Ctrl Tab for Pose Mode");
+            }
+            Action::AddRobloxRig(r15) => {
+                let at = self.cursor_or_origin();
+                match self.mcp_r6(&serde_json::json!({"operation": "create", "type": if r15 { "r15" } else { "r6" }, "location": [at.x, at.y, 0.0]}), true) {
+                    Ok(v) => {
+                        let name = v["rig"].as_str().unwrap_or("").to_string();
+                        self.scene.deselect_all();
+                        if let Some(i) = self.scene.find(&name) {
+                            self.scene.objects[i].selected = true;
+                            self.scene.active = Some(i);
+                        }
+                        self.toast(format!("Added {} rig - pose it in the Animation editor, export with Export to Roblox", if r15 { "R15" } else { "R6" }));
+                    }
+                    Err(e) => self.toast(e),
+                }
             }
             Action::BoneExtrude => self.rig_extrude(),
             Action::BoneAdd => self.rig_add_bone(),
@@ -3043,7 +3125,7 @@ impl App {
                             match &texd {
                                 Some((_, uv)) => {
                                     let c = em.tri_corners[ti];
-                                    batch.tri_uv(p, [uv[c[0] as usize], uv[c[1] as usize], uv[c[2] as usize]], cs);
+                                    batch.tri_uv(p, [c[0], c[1], c[2]].map(|i| Vec2::from_array(uv[i as usize])), cs);
                                 }
                                 None => batch.tri3(p, cs),
                             }

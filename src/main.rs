@@ -28,6 +28,7 @@ mod mcp_build;
 mod gpu;
 mod image_import;
 mod meshgen;
+mod model_import;
 mod toolbox;
 mod phone_ui;
 mod r6;

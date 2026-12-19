@@ -889,6 +889,8 @@ pub struct EvalMesh {
     pub tri_corners: Vec<[u32; 3]>,
     /// Topology signature (matches `PaintTexture::sig` when the texture fits this mesh).
     pub sig: u64,
+    /// How many face corners the mesh has (a texture needs one UV for each).
+    pub corners: usize,
 }
 
 /// Hash of the face list: textures painted on a mesh stay valid while this is unchanged.
@@ -948,6 +950,7 @@ impl EvalMesh {
             nfaces: m.faces.len(),
             tri_corners,
             sig: topo_sig(m),
+            corners: m.faces.iter().map(|f| f.len()).sum(),
         }
     }
 }

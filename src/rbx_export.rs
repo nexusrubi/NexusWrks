@@ -421,6 +421,25 @@ fn part(t: &mut Tree, parent: usize, cls: &'static str, name: &str, cframe: PV, 
 }
 
 const MAX_TRIS: usize = 10_000;
+/// Triangles shared by every non-block mesh in one export, so Studio stays smooth.
+const SCENE_TRIS: usize = 5_000;
+
+/// A flat rectangle face as one thin Part (instead of four wedges).
+fn rect_part(f: [Vec3; 4]) -> Option<(PV, Vec3)> {
+    let [a, b, c, d] = f;
+    let (e1, e2) = (b - a, d - a);
+    let (l1, l2) = (e1.length(), e2.length());
+    if l1 < 1e-4 || l2 < 1e-4 {
+        return None;
+    }
+    if (c - (a + e1 + e2)).length() > 1e-3 * l1.max(l2) || e1.dot(e2).abs() > 1e-3 * l1 * l2 {
+        return None;
+    }
+    let x = e1 / l1;
+    let z = e2 / l2;
+    let y = z.cross(x);
+    Some((cf((a + c) * 0.5, Mat3::from_cols(x, y, z)), vec3(l1, THICK, l2)))
+}
 const THICK: f32 = 0.001;
 
 /// Classic two-wedge triangle (the longest edge split at the foot of the opposite corner).
@@ -511,7 +530,7 @@ impl App {
             .objects
             .iter()
             .filter(|o| o.kind == Kind::Empty && o.parent.is_none())
-            .filter(|o| self.scene.find(&format!("{}/Torso", o.name)).is_some_and(|t| self.scene.objects[t].parent.as_deref() == Some(o.name.as_str())))
+            .filter(|o| ["Torso", "LowerTorso"].iter().any(|p| self.scene.find(&format!("{}/{p}", o.name)).is_some_and(|t| self.scene.objects[t].parent.as_deref() == Some(o.name.as_str()))))
             .map(|o| o.name.clone())
             .collect()
     }
@@ -572,7 +591,7 @@ impl App {
                 }
             }
         }
-        let parts = t.nodes.iter().filter(|n| matches!(n.cls, "Part" | "WedgePart")).count();
+        let parts = t.nodes.iter().filter(|n| matches!(n.cls, "Part" | "WedgePart" | "CornerWedgePart" | "SpawnLocation" | "Seat" | "VehicleSeat" | "TrussPart")).count();
         let xml = fmt.ends_with('x');
         let (bytes, ext) = match (place, xml) {
             (false, false) => (t.to_rbxm(), "rbxm"),
@@ -605,6 +624,10 @@ impl App {
             }
         }
         let mut capped = 0;
+        // Share a triangle budget across the scene's meshes, by size.
+        let tri_count = |o: &Object| o.mesh.as_ref().map_or(0, |m| m.faces.iter().map(|f| f.len().saturating_sub(2)).sum::<usize>());
+        let total: usize = self.scene.objects.iter().filter(|o| o.visible).map(|o| tri_count(o)).sum();
+        let mut shrunk = 0;
         for o in &self.scene.objects {
             if !o.visible || rigs.iter().any(|r| o.name == *r || o.name.starts_with(&format!("{r}/"))) {
                 continue;
@@ -639,6 +662,26 @@ impl App {
             let parent = group_of(t, &o.name);
             let plain = !o.modifiers.iter().any(|m| m.enabled) && o.skin.is_none() && o.kind.primitive().is_some_and(|p| p.verts.len() == mesh.verts.len() && p.verts.iter().zip(&mesh.verts).all(|(a, b)| a.distance(*b) < 1e-4));
             let uniform_xy = (s.x - s.y).abs() < 1e-3 * s.x.abs().max(1e-3);
+            let mods_off = !o.modifiers.iter().any(|m| m.enabled) && o.skin.is_none();
+            if o.kind == Kind::Mesh && mods_off {
+                for (corner, cls) in [(false, "WedgePart"), (true, "CornerWedgePart")] {
+                    if crate::model_import::is_wedge(mesh, corner) {
+                        part(t, parent, cls, &leaf, cf(pos, rot), srb * 2.0, &look, None);
+                    }
+                }
+                if crate::model_import::is_wedge(mesh, false) || crate::model_import::is_wedge(mesh, true) {
+                    continue;
+                }
+            }
+            if o.kind == Kind::Cube && plain {
+                // Roblox-only part types, picked by name ("SpawnLocation", "Seat", "Truss").
+                let l = leaf.to_ascii_lowercase();
+                let cls = if l.starts_with("spawn") { Some("SpawnLocation") } else if l.starts_with("vehicleseat") { Some("VehicleSeat") } else if l.starts_with("seat") { Some("Seat") } else if l.starts_with("truss") { Some("TrussPart") } else { None };
+                if let Some(cls) = cls {
+                    part(t, parent, cls, &leaf, cf(pos, rot), srb * 2.0, &look, None);
+                    continue;
+                }
+            }
             match o.kind {
                 Kind::Cube if plain => {
                     part(t, parent, "Part", &leaf, cf(pos, rot), srb * 2.0, &look, Some(1));
@@ -669,20 +712,32 @@ impl App {
             // Any other shape: two thin wedges per triangle.
             let mut md = crate::mesh::apply_modifiers(mesh, &o.modifiers);
             let tris = |md: &crate::mesh::MeshData| md.faces.iter().map(|f| f.len().saturating_sub(2)).sum::<usize>();
+            let cap = if total > SCENE_TRIS { (SCENE_TRIS * tri_count(o) / total.max(1)).clamp(150, MAX_TRIS) } else { MAX_TRIS };
+            let before = tris(&md);
             let mut ratio = 0.8;
-            while tris(&md) > MAX_TRIS && ratio > 0.05 {
+            while tris(&md) > cap && ratio > 0.05 {
                 md = crate::mesh::decimate(&md, ratio);
                 ratio *= 0.7;
             }
-            if tris(&md) > MAX_TRIS {
+            if tris(&md) < before {
+                shrunk += 1;
+            }
+            if tris(&md) > cap {
                 capped += 1;
             }
             let model = t.add(Some(parent), "Model", &leaf, vec![]);
             let world: Vec<Vec3> = md.verts.iter().map(|v| to_rb(m.transform_point3(*v))).collect();
             let mut n = 0;
             'faces: for f in &md.faces {
+                if f.len() == 4 {
+                    if let Some((w, size)) = rect_part([world[f[0] as usize], world[f[1] as usize], world[f[2] as usize], world[f[3] as usize]]) {
+                        part(t, model, "Part", "Face", w, size, &look, Some(1));
+                        n += 2;
+                        continue;
+                    }
+                }
                 for k in 1..f.len().saturating_sub(1) {
-                    if n >= MAX_TRIS {
+                    if n >= cap {
                         break 'faces;
                     }
                     n += 1;
@@ -693,20 +748,91 @@ impl App {
                 }
             }
         }
+        if shrunk > 0 {
+            notes.push(format!("{shrunk} detailed mesh(es) were simplified so the model stays light in Studio. For full detail use Roblox Mesh (OBJ) export."));
+        }
         if capped > 0 {
             notes.push(format!("{capped} very dense mesh(es) were cut to {MAX_TRIS} triangles; decimate them first for a cleaner result."));
         }
     }
 
+    /// Things that may go wrong in Roblox Studio, each with what to do about it.
+    pub fn roblox_check(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let (mut parts, mut dense, mut huge, mut tiny, mut long_names) = (0usize, Vec::new(), Vec::new(), 0usize, 0usize);
+        let mut dense_tris = 0usize;
+        for (i, o) in self.scene.objects.iter().enumerate() {
+            if !o.visible || matches!(o.kind, Kind::Camera | Kind::Empty | Kind::Armature) {
+                continue;
+            }
+            let Some(m) = &o.mesh else { continue };
+            let tris = m.tri_count();
+            let simple = matches!(o.kind, Kind::Cube | Kind::Plane | Kind::UvSphere | Kind::IcoSphere | Kind::Cylinder) || crate::model_import::is_wedge(m, false) || crate::model_import::is_wedge(m, true);
+            if simple {
+                parts += 1;
+            } else {
+                dense_tris += tris;
+            }
+            if !simple && tris > 2000 {
+                dense.push((o.name.clone(), tris));
+            }
+            if let Some((a, b)) = self.world_bounds(i) {
+                let d = b - a;
+                if d.max_element() > 2048.0 {
+                    huge.push(o.name.clone());
+                }
+                if d.max_element() < 0.05 {
+                    tiny += 1;
+                }
+            }
+            if o.name.rsplit('/').next().unwrap_or("").chars().count() > 100 {
+                long_names += 1;
+            }
+        }
+        // The exporter shares SCENE_TRIS triangles (two wedges each) between detailed meshes.
+        parts += 2 * dense_tris.min(SCENE_TRIS + 150 * dense.len());
+        if parts > 10_000 {
+            out.push(format!("About {parts} parts: Studio and phones will lag. Use Join into One Mesh + Roblox Mesh (.obj) for detailed models, or simplify (Decimate)."));
+        } else if parts > 3_000 {
+            out.push(format!("About {parts} parts: fine for a map, heavy for a model. Detailed shapes export lighter as a Roblox Mesh (.obj)."));
+        }
+        for (n, t) in dense.iter().take(5) {
+            out.push(format!("\"{n}\" has {t} triangles: it becomes many wedges. Export it as a Roblox Mesh (.obj, up to 20k triangles) instead."));
+        }
+        for n in huge.iter().take(5) {
+            out.push(format!("\"{n}\" is over 2048 studs: Roblox parts can't be that big. Scale it down or split it."));
+        }
+        if tiny > 0 {
+            out.push(format!("{tiny} object(s) are smaller than 0.05 studs: they may vanish in Studio."));
+        }
+        if long_names > 0 {
+            out.push(format!("{long_names} name(s) are over 100 characters: Roblox cuts them."));
+        }
+        let rigs = self.r6_rigs();
+        if !rigs.is_empty() {
+            out.push(format!("Rigs ready for Roblox: {} (they export with Humanoid, Motor6Ds and animation).", rigs.join(", ")));
+        }
+        if out.is_empty() || (out.len() == 1 && !rigs.is_empty()) {
+            out.insert(0, format!("Looks good for Roblox ({parts} parts). Export with Export to Roblox (.rbxm)."));
+        }
+        out
+    }
+
     /// Joint `local` transforms of a rig's parts at the current frame: (offset d, rotation) in rig space.
     fn r6_motor_pose(&self, rig: &str) -> Vec<(&'static str, Mat4)> {
-        crate::r6::PARTS
+        let r15 = self.rig_is_r15(rig);
+        crate::r6::parts(r15)
             .iter()
             .filter_map(|&p| {
                 let j = self.scene.find(&format!("{rig}/{p}"))?;
                 let o = &self.scene.objects[j];
                 let [lp, lr, _] = o.local.unwrap_or([o.pos, o.rot, Vec3::ONE]);
                 let q_nw = Quat::from_euler(EulerRot::ZYX, lr.z.to_radians(), lr.y.to_radians(), lr.x.to_radians());
+                if r15 {
+                    // R15 joints have no turn in C0, so the pose is the joint's own turn and shift.
+                    let d = to_rb(lp) - Vec3::from_array(crate::r6::pivot15(p));
+                    return Some((p, Mat4::from_rotation_translation(conv_q(q_nw), d)));
+                }
                 let d = to_rb(lp) - Vec3::from_array(crate::r6::pivot(p));
                 let dm = Mat4::from_rotation_translation(conv_q(q_nw), d);
                 let rc0 = Mat4::from_mat3(Mat3::from_mat4(c0_mat(p)));
@@ -717,6 +843,9 @@ impl App {
 
     /// R6 character Model (Humanoid + Motor6Ds), optionally placed where the rig stands.
     fn r6_model(&mut self, t: &mut Tree, parent: Option<usize>, rig: &str, world: bool) -> usize {
+        if self.rig_is_r15(rig) {
+            return self.r15_model(t, parent, rig, world);
+        }
         let place = if world {
             let o = &self.scene.objects[self.scene.find(rig).unwrap()];
             let (_, q, p) = o.matrix().to_scale_rotation_translation();
@@ -763,8 +892,55 @@ impl App {
         model
     }
 
+    /// R15 character Model: 15 parts, Motor6Ds in the child parts (Root, Waist, Neck,
+    /// shoulders, elbows, wrists, hips, knees, ankles) and an R15 Humanoid.
+    fn r15_model(&mut self, t: &mut Tree, parent: Option<usize>, rig: &str, world: bool) -> usize {
+        use crate::r6::{offset15, parent15, pivot15, size15, R15_PARTS};
+        let place = if world {
+            let o = &self.scene.objects[self.scene.find(rig).unwrap()];
+            let (_, q, p) = o.matrix().to_scale_rotation_translation();
+            Mat4::from_rotation_translation(conv_q(q), to_rb(p))
+        } else {
+            Mat4::IDENTITY
+        };
+        let mut joint: std::collections::HashMap<&str, Vec3> = Default::default();
+        let mut center: std::collections::HashMap<&str, Vec3> = Default::default();
+        let hrp = vec3(0.0, 2.6, 0.0);
+        center.insert("HumanoidRootPart", hrp);
+        for p in R15_PARTS {
+            let j = Vec3::from_array(pivot15(p)) + parent15(p).map(|pp| joint[pp]).unwrap_or(Vec3::ZERO);
+            joint.insert(p, j);
+            center.insert(p, j + Vec3::from_array(offset15(p)));
+        }
+        let model = t.add(parent, "Model", rig, vec![]);
+        let hidden = Look { color: [0.64, 0.64, 0.65], material: MATERIAL_PLASTIC, transparency: 1.0, reflectance: 0.0, anchored: true, collide: false };
+        let mut ids: std::collections::HashMap<&str, usize> = Default::default();
+        ids.insert("HumanoidRootPart", part(t, model, "Part", "HumanoidRootPart", cf_m(place * Mat4::from_translation(hrp)), vec3(2.0, 2.0, 1.0), &hidden, None));
+        for p in R15_PARTS {
+            let color = self.scene.find(&format!("{rig}/{p} Mesh")).map(|i| rgb(self.scene.objects[i].color)).unwrap_or([0.6; 3]);
+            let look = Look { color, material: MATERIAL_SMOOTH, transparency: 0.0, reflectance: 0.0, anchored: false, collide: matches!(p, "UpperTorso" | "LowerTorso" | "Head") };
+            ids.insert(p, part(t, model, "Part", p, cf_m(place * Mat4::from_translation(center[p])), Vec3::from_array(size15(p)), &look, None));
+        }
+        for p in R15_PARTS {
+            let p0 = parent15(p).unwrap_or("HumanoidRootPart");
+            let c0 = Mat4::from_translation(joint[p] - center[p0]);
+            let c1 = Mat4::from_translation(joint[p] - center[p]);
+            t.add(Some(ids[p]), "Motor6D", crate::r6::r15_motor(p), vec![("C0", cf_m(c0)), ("C1", cf_m(c1)), ("Part0", PV::Ref(Some(ids[p0]))), ("Part1", PV::Ref(Some(ids[p])))]);
+        }
+        t.add(Some(ids["Head"]), "SpecialMesh", "Mesh", vec![("MeshType", PV::Token(0)), ("Scale", PV::V3([1.25; 3]))]);
+        t.add(Some(ids["Head"]), "Decal", "face", vec![("Texture", PV::Content("rbxasset://textures/face.png".into())), ("Face", PV::Token(5))]);
+        let hum = t.add(Some(model), "Humanoid", "Humanoid", vec![("RigType", PV::Token(1)), ("HipHeight", PV::Float(hrp.y - 1.0))]);
+        t.add(Some(hum), "Animator", "Animator", vec![]);
+        t.set(model, "PrimaryPart", PV::Ref(Some(ids["HumanoidRootPart"])));
+        if !self.r6_frames(rig).is_empty() {
+            let saves = t.add(Some(model), "ObjectValue", "AnimSaves", vec![("Value", PV::Ref(None))]);
+            let _ = self.r6_keyframes(t, Some(saves), rig);
+        }
+        model
+    }
+
     fn r6_frames(&self, rig: &str) -> Vec<i32> {
-        let mut f: Vec<i32> = crate::r6::PARTS.iter().filter_map(|p| self.scene.find(&format!("{rig}/{p}"))).flat_map(|j| self.scene.objects[j].keys.iter().map(|k| k.frame)).collect();
+        let mut f: Vec<i32> = crate::r6::parts(self.rig_is_r15(rig)).iter().filter_map(|p| self.scene.find(&format!("{rig}/{p}"))).flat_map(|j| self.scene.objects[j].keys.iter().map(|k| k.frame)).collect();
         f.sort();
         f.dedup();
         f
@@ -805,6 +981,16 @@ impl App {
             let kf = t.add(Some(seq), "Keyframe", "Keyframe", vec![("Time", PV::Float(time))]);
             let pose = |t: &mut Tree, at: usize, name: &str, m: Mat4, (style, dir): (u32, u32)| t.add(Some(at), "Pose", name, vec![("CFrame", cf_m(m)), ("EasingDirection", PV::Token(dir)), ("EasingStyle", PV::Token(style)), ("Weight", PV::Float(1.0))]);
             let root = pose(t, kf, "HumanoidRootPart", Mat4::IDENTITY, (0, 0));
+            if self.rig_is_r15(rig) {
+                // Poses nest like the parts: HumanoidRootPart > LowerTorso > UpperTorso > ...
+                let mut at: std::collections::HashMap<&str, usize> = Default::default();
+                for p in crate::r6::R15_PARTS {
+                    let (m, e) = poses.iter().find(|q| q.0 == p).map(|q| (q.1, q.2)).unwrap_or((Mat4::IDENTITY, (3, 2)));
+                    let under = crate::r6::parent15(p).map(|pp| at[pp]).unwrap_or(root);
+                    at.insert(p, pose(t, under, p, m, e));
+                }
+                continue;
+            }
             let torso = poses.iter().find(|p| p.0 == "Torso").map(|p| (p.1, p.2)).unwrap_or((Mat4::IDENTITY, (3, 2)));
             let ti = pose(t, root, "Torso", torso.0, torso.1);
             for (p, m, e) in poses.iter().filter(|p| p.0 != "Torso") {
@@ -816,6 +1002,7 @@ impl App {
 
     fn r6_lua(&mut self, rig: &str) -> Result<String, String> {
         let frames = self.r6_sample(rig)?;
+        let r15 = self.rig_is_r15(rig);
         let cfl = |m: Mat4| {
             let PV::CF(p, r) = cf_m(m) else { unreachable!() };
             let v: Vec<String> = p.iter().chain(r.iter()).map(|x| num(*x)).collect();
@@ -834,6 +1021,15 @@ impl App {
         for (time, poses) in frames {
             l.push(format!("do local k = Instance.new(\"Keyframe\") k.Time = {} k.Parent = seq", num(time)));
             l.push("  local root = pose(k, \"HumanoidRootPart\", CFrame.new(), Enum.PoseEasingStyle.Linear, Enum.PoseEasingDirection.In)".into());
+            if r15 {
+                for p in crate::r6::R15_PARTS {
+                    let (m, (st, d)) = poses.iter().find(|q| q.0 == p).map(|q| (q.1, q.2)).unwrap_or((Mat4::IDENTITY, (3, 2)));
+                    let under = crate::r6::parent15(p).unwrap_or("root");
+                    l.push(format!("  local {p} = pose({under}, {:?}, {}, Enum.PoseEasingStyle.{}, Enum.PoseEasingDirection.{})", p, cfl(m), styles[st as usize], dirs[d as usize]));
+                }
+                l.push("end".into());
+                continue;
+            }
             for (p, m, (s, d)) in &poses {
                 let at = if *p == "Torso" { "root" } else { "torso" };
                 let lhs = if *p == "Torso" { "  local torso = " } else { "  " };
