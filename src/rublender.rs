@@ -589,7 +589,18 @@ pub fn translate(op: &Value) -> Result<Step, String> {
                 // As in RuBlender, a mesh edit adds the matching modifier.
                 ("mesh_edit", o) => match modifier_kind(if o == "subdivide" { "subsurf" } else { o }) {
                     Some(k) => one(modifier_cmd(name, op, k)),
-                    None => Err(format!("mesh_edit operation \"{o}\" isn't known. Operations: subdivide, mirror, array, solidify, smooth, twist, displace, taper, inflate, decimate")),
+                    // Real Blender-style edits (inset, bevel, loop cut, spin, ...) run in Edit Mode.
+                    None if crate::edit::EditOp::parse(o).is_some() => {
+                        let mut c = op.clone();
+                        c["action"] = json!("edit");
+                        c["name"] = json!(name);
+                        c["op"] = json!(o);
+                        if c.get("select").is_none() {
+                            c["select"] = json!("all");
+                        }
+                        one(c)
+                    }
+                    None => Err(format!("mesh_edit operation \"{o}\" isn't known. Operations: subdivide, mirror, array, solidify, smooth, twist, displace, taper, inflate, decimate, inset, bevel, loop_cut, bridge, spin, poke, merge_by_distance, triangulate, tris_to_quads, recalc_normals, randomize")),
                 },
                 (_, "add") => {
                     let t = t.ok_or("modifier add needs type")?;

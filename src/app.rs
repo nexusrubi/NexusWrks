@@ -88,6 +88,12 @@ pub enum MenuId {
     Theme,
     Armature,
     Pose,
+    /// Shift S.
+    Snap,
+    /// Ctrl A.
+    Apply,
+    /// Object > Boolean / Set Origin.
+    ObjTools,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -229,6 +235,16 @@ pub enum Action {
     SnapStuds,
     /// Roblox part types: 0 wedge, 1 corner wedge, 2 spawn, 3 seat, 4 truss.
     AddRobloxPart(u8),
+    /// Boolean: 0 union, 1 difference, 2 intersect.
+    Boolean(u8),
+    /// Join selected meshes into the active one (Ctrl J).
+    JoinObjects,
+    /// Set Origin: 0 geometry, 1 3D cursor, 2 geometry to origin, 3 bottom.
+    SetOrigin(u8),
+    /// Apply Transform: 0 all, 1 location, 2 rotation, 3 scale, 4 rotation & scale.
+    ApplyXform(u8),
+    /// Snap: 0 cursor to selected, 1 selection to cursor, 2 cursor to origin, 3 selection to grid.
+    Snap(u8),
 }
 
 pub enum MenuItem {
@@ -588,6 +604,8 @@ pub struct App {
     pub last_crash: Option<String>,
     pub frame_no: u64,
     pub edit: Option<EditState>,
+    /// The 3D cursor (Shift S snaps it; Spin and Set Origin use it).
+    pub cursor3d: Vec3,
     /// Armature Edit / Pose Mode.
     pub rig: Option<crate::rig::RigState>,
     /// Running physics playtest.
@@ -731,6 +749,7 @@ impl App {
             scene_mat: if std::env::var("NEXUS_CPU_SHADE").is_ok() { None } else { crate::gpu::scene_material() },
             frame_no: 0,
             edit: None,
+            cursor3d: Vec3::ZERO,
             fonts: Fonts::load(),
             logo,
             logo_small,
@@ -1240,7 +1259,8 @@ impl App {
             match a {
                 Action::SelAll | Action::SelNone | Action::SelInvert => return self.edit_select(a),
                 Action::Delete => return self.edit_op(EditOp::Delete),
-                Action::Duplicate => return self.toast("Use Extrude (E) in Edit Mode"),
+                Action::Duplicate => return self.edit_op(EditOp::Duplicate),
+                Action::Boolean(_) | Action::JoinObjects | Action::SetOrigin(_) | Action::ApplyXform(_) => self.edit = None,
                 Action::Add(_) | Action::AddHumanRig | Action::New | Action::Demo | Action::Open | Action::Hide | Action::ConvertToMesh | Action::ParentArmature => self.edit = None,
                 _ => {}
             }
@@ -1295,7 +1315,7 @@ impl App {
             Action::SaveTexture => {
                 let r = self.paint_obj.or(self.scene.active).ok_or_else(|| "No object".to_string()).and_then(|i| self.save_texture_png(i));
                 match r {
-                    Ok(p) => self.toast(format!("Saved textures/{}", p.file_name().and_then(|s| s.to_str()).unwrap_or(""))),
+                    Ok(p) => self.toast(format!("Saved {}", crate::files::nice_path(&p))),
                     Err(e) => self.toast(e),
                 }
             }
@@ -1463,6 +1483,36 @@ impl App {
             }
             Action::Generate(_) => {
                 self.modal = Modal::MeshGen;
+            }
+            Action::Boolean(k) => {
+                let op = [crate::csg::BoolOp::Union, crate::csg::BoolOp::Difference, crate::csg::BoolOp::Intersect][k.min(2) as usize];
+                let r = self.boolean_op(op);
+                self.obj_tool_result(r);
+            }
+            Action::JoinObjects => {
+                let r = self.join_objects();
+                self.obj_tool_result(r);
+            }
+            Action::SetOrigin(k) => {
+                use crate::obj_tools::OriginTo::*;
+                let r = self.set_origin([Geometry, Cursor, GeometryToOrigin, Bottom][k.min(3) as usize]);
+                self.obj_tool_result(r);
+            }
+            Action::ApplyXform(k) => {
+                let (l, r_, sc) = match k {
+                    1 => (true, false, false),
+                    2 => (false, true, false),
+                    3 => (false, false, true),
+                    4 => (false, true, true),
+                    _ => (true, true, true),
+                };
+                let r = self.apply_xform(l, r_, sc);
+                self.obj_tool_result(r);
+            }
+            Action::Snap(k) => {
+                use crate::obj_tools::SnapTo::*;
+                let r = self.snap([CursorToSelected, SelectionToCursor, CursorToOrigin, SelectionToGrid][k.min(3) as usize]);
+                self.obj_tool_result(r);
             }
             Action::RobloxMesh => self.roblox_mesh_ui(false),
             Action::JoinMeshes => self.roblox_mesh_ui(true),
@@ -2208,6 +2258,34 @@ impl App {
             acts.push(Action::Open);
         } else if ctrl && k(KeyCode::E) {
             acts.push(Action::ExportObj);
+        } else if edit && ctrl && k(KeyCode::B) {
+            acts.push(Action::Edit(EditOp::Bevel));
+        } else if edit && ctrl && k(KeyCode::R) {
+            acts.push(Action::Edit(EditOp::LoopCut));
+        } else if edit && ctrl && k(KeyCode::L) {
+            acts.push(Action::Edit(EditOp::SelectLinked));
+        } else if edit && ctrl && (k(KeyCode::Equal) || k(KeyCode::KpAdd)) {
+            acts.push(Action::Edit(EditOp::SelectMore));
+        } else if edit && ctrl && (k(KeyCode::Minus) || k(KeyCode::KpSubtract)) {
+            acts.push(Action::Edit(EditOp::SelectLess));
+        } else if edit && ctrl && k(KeyCode::T) {
+            acts.push(Action::Edit(EditOp::Triangulate));
+        } else if edit && alt && k(KeyCode::J) {
+            acts.push(Action::Edit(EditOp::TrisToQuads));
+        } else if edit && shift && k(KeyCode::N) {
+            acts.push(Action::Edit(EditOp::RecalcNormals));
+        } else if edit && !ctrl && !alt && k(KeyCode::I) {
+            acts.push(Action::Edit(if shift { EditOp::InsetIndividual } else { EditOp::Inset }));
+        } else if edit && !ctrl && !alt && !shift && k(KeyCode::P) {
+            acts.push(Action::Edit(EditOp::Separate));
+        } else if edit && !ctrl && !alt && !shift && k(KeyCode::V) {
+            acts.push(Action::Edit(EditOp::Bridge));
+        } else if !edit && ctrl && k(KeyCode::J) {
+            acts.push(Action::JoinObjects);
+        } else if ctrl && k(KeyCode::A) {
+            self.menu = Some((MenuId::Apply, self.ptr.pos));
+        } else if shift && !ctrl && k(KeyCode::S) {
+            self.menu = Some((MenuId::Snap, self.ptr.pos));
         } else if edit && !ctrl && !alt && !shift && (k(KeyCode::Key1) || k(KeyCode::Key2) || k(KeyCode::Key3) || k(KeyCode::E) || k(KeyCode::M) || k(KeyCode::F)) {
             for (key, a) in [
                 (KeyCode::Key1, Action::SelMode(SelMode::Vert)),

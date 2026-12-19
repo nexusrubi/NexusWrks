@@ -793,6 +793,7 @@ impl App {
         std::fs::write(dir.join(format!("{clean}.mtl")), mtl).map_err(|e| e.to_string())?;
         let img = image::RgbaImage::from_raw(j.tex.size, j.tex.size, j.tex.pixels.as_ref().clone()).ok_or("bad texture")?;
         img.save(dir.join(format!("{clean}.png"))).map_err(|e| format!("couldn't save the texture: {e}"))?;
+        crate::files::publish_export(&[obj.clone(), dir.join(format!("{clean}.mtl")), dir.join(format!("{clean}.png"))]);
         Ok(obj)
     }
 

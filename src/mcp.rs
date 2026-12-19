@@ -284,7 +284,7 @@ const COMMAND_HELP: &str = "Run one command in NexusWorks (a Blender-like 3D edi
 - select: names[] (mode set|add|remove), all (bool), none (bool), active.\n\
 - mesh: name, vertices [[x,y,z]...], faces [[i,j,k,...]...], edges [[i,j]...], location/rotation/scale, smooth. Creates a mesh object or replaces an existing object's mesh. get_mesh: name, evaluated.\n\
 - modifier: name, op (add|set|remove|apply|clear|move_up), type (subsurf|mirror|array|solidify|smooth|twist|displace|taper|inflate|decimate) for add, index for set/remove/apply/move_up (default last), enabled, and parameters: levels (subsurf; capped so a mesh stays fast, phones get fewer faces); x,y,z (bool); count, offset [x,y,z]; thickness; factor, repeat (smooth); angle (twist, degrees); strength, scale, seed (displace: noise bumps); factor, axis 0|1|2 (taper, factor 0 = point at the top); amount (inflate); ratio 0-1 (decimate: fewer vertices).\n\
-- edit: name, op (extrude|subdivide|delete|delete_faces|merge|fill|flip|transform), select (\"all\" | [vertex indices] | {\"faces\":[...]} | {\"normal\":[x,y,z],\"threshold\":0.9} | {\"verts\":[...]}), then optional move [x,y,z] / scale (number or [x,y,z]) / rotate [x,y,z] degrees applied to the resulting selection (object space). Extrude + move pulls faces out.\n\
+- edit: Blender-style mesh editing on one object. name, op (extrude|subdivide|delete|delete_faces|merge|fill|flip|transform| inset (amount=thickness; inset_individual) | bevel (amount=width; select the edges' vertices) | loop_cut (cuts; select one edge = 2 vertices) | bridge (two open edge loops) | spin (amount=angle degrees, steps, center [x,y,z] object space, axis; select a profile of edges: lathe vases, wheels, bottles) | poke | duplicate | separate (selected faces become a new object) | merge_by_distance (distance) | dissolve_faces | dissolve_verts | triangulate | tris_to_quads | recalc_normals | smooth (factor, repeat) | randomize (amount) | select_linked | select_loop | select_more | select_less), e.g. windows: select a wall's face, inset 0.1, extrude + move inward. Rounded boxes: bevel all edges 0.05. select (\"all\" | [vertex indices] | {\"faces\":[...]} | {\"normal\":[x,y,z],\"threshold\":0.9} | {\"verts\":[...]}), then optional move [x,y,z] / scale (number or [x,y,z]) / rotate [x,y,z] degrees applied to the resulting selection (object space). Extrude + move pulls faces out.\n\
 - keyframe: name or names[] (armatures also key their whole pose), frame (default current), location/rotation/scale (keyed at that frame), interpolation (bezier|linear|constant|ease_in|ease_out|back|bounce|elastic: how it moves on to the next key), clear (bool). Repeat at other frames to animate.\n\
 - keyframe_edit: name or names[], frames [..] (default all keys), op list|delete|interpolation (with interpolation)|move (with offset frames)|set (channel \"location.z\" etc. + value). Returns every key with its values.\n\
 - anim_editor: editor timeline|dope_sheet|graph - switches the bottom editor (and to the Animation workspace if it is small).\n\
@@ -297,6 +297,9 @@ const COMMAND_HELP: &str = "Run one command in NexusWorks (a Blender-like 3D edi
 - import_model: bring in a model file. file (a path, or a name in the documents/Download folder) or url (a direct link). Reads Roblox .rbxm / .rbxmx (Parts, WedgeParts, CornerWedges, balls, cylinders, Models become name groups; MeshParts/Unions come in as blocks), glTF .glb / .gltf (meshes, colours, base-colour textures) and .obj. The import is selected and placed beside the scene.\n\
 - export_glb: name, selected (true = only selected objects). Writes a .glb (Y up, textures embedded) for Blender, Roblox Studio's 3D Importer, Sketchfab and game engines.\n\
 - roblox_check: lists what may go wrong in Roblox Studio (part count, tiny or huge parts, dense meshes, unanchored parts, names) with fixes.\n\
+- boolean: target (name), cutters [names], op difference (default: cut holes: doors, windows, sockets) | union | intersect, keep_cutters (default false: hidden). The cutters must overlap the target; closed meshes work best.
+- join_objects: target, objects [names]: one mesh object. set_origin: objects [names], to geometry|bottom|cursor|geometry_to_origin. apply_transform: objects [names], location/rotation/scale booleans (bakes them into the mesh). cursor: location [x,y,z] or to selected|selection_to_cursor|origin (the 3D cursor; spin turns around it in Edit Mode).
+- modifiers also include bevel (width, angle), wireframe (thickness), weld (distance), triangulate.
 - import_image: put a real picture in the scene. url (a DIRECT image link: search Google Images / the web yourself, then pass the image's own address ending in .jpg/.png/.webp, not the search page), or file (a picture in the documents folder), or data (data:image/png;base64,...). role plane (default: a standing picture/poster/sign/decal sized to the picture; size = longest side in m, location, rotation) | reference (a big board behind the model to build over: a blueprint, a car's side view, a character sheet) | texture (on: object name; projection front|box|wrap|top) | extrude (the picture's shape cut out as a thick coloured 3D mesh: logos, signs, emblems, pixel art; picture on a plain or transparent background; depth, detail 1-5) | heightmap (terrain/relief, brighter = higher; size, height, detail 1-5). Downloads in the background: take a screenshot a moment later. Use it for logos, signs, paintings, posters, game thumbnails, references to copy shapes from.\n\
 - texture: name, op create|clear (blank in the object colour; optional color, size 128-4096)|remove|save (PNG in Documents/textures).\n\
 - create type armature: preset (human = 1.8 m biped with hips/spine/chest/neck/head, shoulder/upper_arm/forearm/hand/thigh/shin/foot .L/.R) or bones [{name, head [x,y,z], tail [x,y,z], parent (name), connected (bool), roll}] in armature space (parents listed before children). Bones point from head to tail; their local Y axis runs along the bone.\n\
@@ -1789,6 +1792,90 @@ impl App {
                 Ok(json!({"exported": p.display().to_string(), "format": "glb"}))
             }
             "roblox_check" | "check" => Ok(json!({"issues": self.roblox_check()})),
+            "boolean" | "bool" | "cut" | "csg" => {
+                let t = str_arg(c, "target").or(str_arg(c, "object")).or(str_arg(c, "name")).ok_or("boolean needs target and cutters")?;
+                let ti = self.scene.find(t).ok_or(format!("no object named \"{t}\""))?;
+                let cut = self.mcp_names(c, &["cutters", "cutter", "with", "objects"])?;
+                if cut.is_empty() {
+                    return Err("boolean needs cutters: [names]".into());
+                }
+                let op = crate::csg::BoolOp::parse(str_arg(c, "op").or(str_arg(c, "operation")).unwrap_or("difference"));
+                self.edit = None;
+                self.scene.deselect_all();
+                for &k in &cut {
+                    self.scene.objects[k].selected = true;
+                }
+                self.scene.objects[ti].selected = true;
+                self.scene.active = Some(ti);
+                let msg = self.boolean_op(op)?;
+                if c.get("keep_cutters").and_then(|v| v.as_bool()).unwrap_or(false) {
+                    for &k in &cut {
+                        self.scene.objects[k].visible = true;
+                    }
+                }
+                let m = self.scene.objects[ti].mesh.as_ref().map(|m| (m.verts.len(), m.faces.len())).unwrap_or((0, 0));
+                Ok(json!({"result": msg, "object": t, "vertices": m.0, "faces": m.1}))
+            }
+            "join_objects" | "join_into" | "merge_objects" => {
+                let t = str_arg(c, "target").or(str_arg(c, "object")).ok_or("join_objects needs target and objects")?;
+                let ti = self.scene.find(t).ok_or(format!("no object named \"{t}\""))?;
+                let others = self.mcp_names(c, &["objects", "names", "with"])?;
+                self.edit = None;
+                self.scene.deselect_all();
+                for &k in &others {
+                    self.scene.objects[k].selected = true;
+                }
+                self.scene.objects[ti].selected = true;
+                self.scene.active = Some(ti);
+                Ok(json!({"result": self.join_objects()?, "object": t}))
+            }
+            "set_origin" | "origin" => {
+                let ids = self.mcp_names(c, &["objects", "names", "object", "name"])?;
+                if !ids.is_empty() {
+                    self.scene.deselect_all();
+                    for &k in &ids {
+                        self.scene.objects[k].selected = true;
+                    }
+                }
+                use crate::obj_tools::OriginTo::*;
+                let to = match str_arg(c, "to").or(str_arg(c, "type")).unwrap_or("geometry").to_ascii_lowercase().as_str() {
+                    "cursor" | "3d_cursor" => Cursor,
+                    "bottom" | "floor" | "base" => Bottom,
+                    "geometry_to_origin" | "center_mesh" => GeometryToOrigin,
+                    _ => Geometry,
+                };
+                self.edit = None;
+                Ok(json!({"result": self.set_origin(to)?}))
+            }
+            "apply_transform" | "apply_scale" | "apply" => {
+                let ids = self.mcp_names(c, &["objects", "names", "object", "name"])?;
+                if !ids.is_empty() {
+                    self.scene.deselect_all();
+                    for &k in &ids {
+                        self.scene.objects[k].selected = true;
+                    }
+                }
+                let b = |k: &str, d: bool| c.get(k).and_then(|v| v.as_bool()).unwrap_or(d);
+                let only_scale = action == "apply_scale";
+                self.edit = None;
+                Ok(json!({"result": self.apply_xform(b("location", !only_scale), b("rotation", !only_scale), b("scale", true))?}))
+            }
+            "cursor" | "3d_cursor" | "snap" => {
+                if let Some(p) = c.get("location").or(c.get("position")) {
+                    self.cursor3d = vec3_of(p)?;
+                } else if let Some(t) = str_arg(c, "to") {
+                    use crate::obj_tools::SnapTo::*;
+                    let w = match t.to_ascii_lowercase().as_str() {
+                        "selected" | "selection" | "cursor_to_selected" => CursorToSelected,
+                        "selection_to_cursor" | "move_selection" => SelectionToCursor,
+                        "grid" | "selection_to_grid" => SelectionToGrid,
+                        _ => CursorToOrigin,
+                    };
+                    self.snap(w)?;
+                }
+                let p = self.cursor3d;
+                Ok(json!({"cursor": [p.x, p.y, p.z]}))
+            }
             "generate_mesh" | "meshgen" | "mesh_generator" => self.mcp_generate_mesh(c, undo),
             "roblox_mesh" | "join" | "join_meshes" => self.mcp_roblox_mesh(c, undo),
             "keyframe_edit" | "keyframes" => self.mcp_keyframe_edit(c, undo),
@@ -1894,7 +1981,41 @@ impl App {
                 sel.clone()
             }
             "transform" | "move" | "select" => sel.clone(),
-            _ => return Err(format!("unknown edit op \"{op}\"")),
+            other => {
+                let Some(eop) = crate::edit::EditOp::parse(other) else {
+                    return Err(format!("unknown edit op \"{op}\". Ops: {}", crate::edit::EditOp::ALL.iter().map(|(_, k)| *k).collect::<Vec<_>>().join(", ")));
+                };
+                let num = |keys: &[&str]| keys.iter().find_map(|k| c.get(*k).and_then(|v| v.as_f64())).map(|v| v as f32);
+                let (da, dn) = crate::edit::default_params(eop, mesh);
+                let amount = num(&["amount", "width", "thickness", "distance", "angle", "factor", "offset"]).unwrap_or(da);
+                let count = num(&["cuts", "steps", "count", "repeat", "segments", "seed"]).map(|v| v.max(0.0) as u32).unwrap_or(dn);
+                let center = c.get("center").map(vec3_of).transpose()?.unwrap_or(Vec3::ZERO);
+                if eop == crate::edit::EditOp::Separate {
+                    let part = crate::modeling::separate(mesh, &sel).ok_or("separate needs selected faces")?;
+                    o.touch();
+                    let mut no = o.clone();
+                    no.name = self.scene.unique_name(&format!("{}.001", self.scene.objects[i].name));
+                    no.mesh = Some(part);
+                    no.texture = None;
+                    no.keys.clear();
+                    no.selected = false;
+                    no.touch();
+                    let nn = no.name.clone();
+                    self.scene.objects.push(no);
+                    self.validate_edit();
+                    return Ok(json!({"object": self.scene.objects[i].name, "op": op, "new_object": nn}));
+                }
+                if eop == crate::edit::EditOp::Spin {
+                    let axis = c.get("axis").map(vec3_of).transpose()?.unwrap_or(Vec3::Z);
+                    crate::modeling::spin(mesh, &sel, center, axis, amount, count.max(1))
+                } else {
+                    let (s2, msg) = crate::edit::run_op(mesh, eop, &sel, crate::edit::SelMode::Vert, amount, count, center);
+                    if s2 == sel && matches!(eop, crate::edit::EditOp::Inset | crate::edit::EditOp::InsetIndividual | crate::edit::EditOp::Bevel | crate::edit::EditOp::LoopCut | crate::edit::EditOp::Bridge) && msg.starts_with("Select") {
+                        return Err(msg);
+                    }
+                    s2
+                }
+            }
         };
         // Optional transform of the resulting selection (object space, about its centre).
         let picked: Vec<usize> = (0..mesh.verts.len()).filter(|&k| new_sel.get(k).copied().unwrap_or(false)).collect();
@@ -2175,6 +2296,29 @@ impl App {
         Ok(json!({"object": o.name, "seed": opts.seed, "triangles": crate::meshgen::tri_count(m), "note": "One mesh with its colours baked into a texture (a single Roblox MeshPart). Same seed = same shape; change seed for a new variation. Export with roblox_mesh op export."}))
     }
 
+    /// Object indices from the first of `keys` that is given (a name or a list; group names expand).
+    fn mcp_names(&self, c: &Value, keys: &[&str]) -> Result<Vec<usize>, String> {
+        for k in keys {
+            let Some(v) = c.get(*k) else { continue };
+            let names: Vec<&str> = match v {
+                Value::String(s) => vec![s.as_str()],
+                Value::Array(a) => a.iter().filter_map(|x| x.as_str()).collect(),
+                _ => continue,
+            };
+            let mut out = Vec::new();
+            for n in names {
+                let g = self.group_parts(n);
+                if g.is_empty() {
+                    out.push(self.scene.find(n).ok_or(format!("no object or group named \"{n}\""))?);
+                } else {
+                    out.extend(g);
+                }
+            }
+            return Ok(out);
+        }
+        Ok(Vec::new())
+    }
+
     fn mcp_roblox_mesh(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
         let op = str_arg(c, "op").or(str_arg(c, "operation")).unwrap_or("export").to_ascii_lowercase();
         let max = c.get("max_triangles").and_then(|v| v.as_u64()).map(|v| v as usize).unwrap_or(crate::meshgen::ROBLOX_MAX_TRIS).clamp(100, crate::meshgen::ROBLOX_MAX_TRIS);
@@ -2210,7 +2354,7 @@ impl App {
             "export" | "save" => {
                 let j = self.join_meshes(&idx, max)?;
                 let path = self.write_roblox_mesh(&j, &file)?;
-                self.toast(format!("Roblox mesh saved: {} ({} triangles)", path.display(), j.tris));
+                self.toast(format!("Roblox mesh saved: {} ({} triangles)", crate::files::nice_path(&path), j.tris));
                 Ok(json!({"path": path.display().to_string(), "triangles": j.tris, "reduced_to_fit_roblox": j.reduced, "objects": idx.len(), "files": ["obj", "mtl", "png"], "note": "In Roblox Studio: Avatar/Home tab > Import 3D, pick the .obj (the .png texture next to it is applied). 1 m = 1 stud."}))
             }
             "info" | "check" => {

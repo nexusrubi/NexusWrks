@@ -38,6 +38,38 @@ fn hint(label: &str) -> &'static str {
         "Play Physics Test" => "Let things fall and bounce",
         "Insert Keyframe" => "Save this pose at this frame",
         "Extrude" => "Pull new faces out",
+        "Inset Faces" => "A smaller face inside (then E)",
+        "Inset Individual" => "Inset each face on its own",
+        "Bevel" => "Round off the selected edges",
+        "Loop Cut" => "Add an edge ring for detail",
+        "Bridge Edge Loops" => "Connect two holes with a tube",
+        "Spin (around 3D cursor)" => "Lathe a profile: vases, wheels",
+        "Poke Faces" => "A point in the middle of faces",
+        "Duplicate" => "Copy the selected faces",
+        "Separate Selection" => "Selected faces become an object",
+        "Merge by Distance" => "Weld points that touch",
+        "Smooth Vertices" => "Relax the selected points",
+        "Randomize" => "Jitter points: rocks, organic",
+        "Triangulate" => "Split faces into triangles",
+        "Tris to Quads" => "Clean triangles into quads",
+        "Recalculate Normals" => "Fix inside-out faces",
+        "Select Linked" => "The whole connected piece",
+        "Select Edge Loop" => "A ring of edges (Alt click)",
+        "Select More" | "Select Less" => "Grow or shrink the selection",
+        "Dissolve Faces" => "Merge faces into one",
+        "Dissolve Vertices" => "Remove points, keep the face",
+        "Boolean Difference (cut)" | "Difference (cut)" => "Cut holes with other objects",
+        "Boolean Union" | "Union" => "Merge overlapping objects",
+        "Boolean Intersect" | "Intersect" => "Keep only the overlap",
+        "Join" => "Selected objects become one",
+        "Set Origin..." => "Move the pivot point",
+        "Apply Transform..." => "Bake size and rotation",
+        "Snap..." => "3D cursor and snapping",
+        "Origin to Geometry" => "Pivot to the centre",
+        "Origin to Bottom" => "Pivot to the floor point",
+        "Origin to 3D Cursor" => "Pivot to the 3D cursor",
+        "Wireframe" => "Edges become beams",
+        "Weld" => "Merge close points",
         "Subdivide" => "Split faces for more detail",
         "Merge" | "Merge at Center" => "Weld points together",
         "Fill" => "Make a face between points",
@@ -83,6 +115,9 @@ impl App {
             ("Pose", MenuId::Pose),
             ("Bones", MenuId::Armature),
             ("Modifiers", MenuId::AddModifier),
+            ("Origin & Boolean", MenuId::ObjTools),
+            ("Apply", MenuId::Apply),
+            ("Snap", MenuId::Snap),
             ("Add", MenuId::Add),
             ("Select", MenuId::Select),
             ("View", MenuId::View),
@@ -272,6 +307,9 @@ impl App {
                 MenuId::Sculpt => "Sculpt Brushes",
                 MenuId::Paint => "Paint Brushes",
                 MenuId::Pose => "Pose",
+                MenuId::Snap => "Snap",
+                MenuId::Apply => "Apply",
+                MenuId::ObjTools => "Origin & Boolean",
                 MenuId::Armature => "Bones",
                 _ => "Object",
             };
@@ -289,6 +327,7 @@ impl App {
             groups.push(("Create", flat(self.create_tools())));
             groups.push(("Roblox", flat(self.roblox_tools())));
             if self.mode() == Mode::Object {
+                groups.push(("Modeling", flat(self.menu_items(MenuId::ObjTools))));
                 groups.push(("Modifiers", flat(self.menu_items(MenuId::AddModifier))));
             }
             for (t, items) in groups {
@@ -712,7 +751,7 @@ impl App {
             }
         } else {
             match self.join_meshes(&idx, crate::meshgen::ROBLOX_MAX_TRIS).and_then(|j| self.write_roblox_mesh(&j, &name).map(|p| (p, j.tris))) {
-                Ok((p, t)) => self.toast(format!("Saved {} ({t} triangles) - in Studio: Import 3D", p.display())),
+                Ok((p, t)) => self.toast(format!("Saved {} ({t} triangles) - in Studio: Import 3D", crate::files::nice_path(&p))),
                 Err(e) => self.toast(format!("Export failed: {e}")),
             }
         }

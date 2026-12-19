@@ -977,6 +977,7 @@ impl App {
             let _ = std::fs::create_dir_all(d);
         }
         image::DynamicImage::ImageRgba8(img).save_with_format(&path, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+        crate::files::publish_export(std::slice::from_ref(&path));
         Ok(path)
     }
 }

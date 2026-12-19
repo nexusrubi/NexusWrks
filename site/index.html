@@ -348,7 +348,7 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
 </div>
 <div class="mbar" id="mbar">
   <img src="img/logo.png" alt="">
-  <span class="t">NexusWorks <span id="mbar-ver">0.12.0</span><small id="mbar-os">Free download</small></span>
+  <span class="t">NexusWorks <span id="mbar-ver">0.13.0</span><small id="mbar-os">Free download</small></span>
   <a class="btn go small" id="mbar-dl" href="#download">Download</a>
 </div>
 <button class="totop" id="totop" aria-label="Back to top"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg></button>
@@ -358,7 +358,7 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
 <header class="hero" id="top">
   <div class="wrap">
     <img class="logo" src="img/logo.png" alt="NexusWorks logo" width="104" height="104">
-    <a class="pill" href="#new" style="text-decoration:none"><b id="ver">v0.12.0</b> <span id="pill-t">New: blocky look, R15 rigs, .rbxm and .glb import, split screen</span> →</a>
+    <a class="pill" href="#new" style="text-decoration:none"><b id="ver">v0.13.0</b> <span id="pill-t">New: Blender-style modeling, booleans, bevel, loop cut, exports in your Files app</span> →</a>
     <h1>Make 3D. <span class="grad">Make games.</span> Anywhere.</h1>
     <p class="lead">NexusWorks is a free, Blender-style 3D studio with a built-in game maker. Model, sculpt, paint, rig and animate on your phone or PC, then press Play and build multiplayer games together with friends.</p>
     <div class="btns">
@@ -396,10 +396,19 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
   <div class="wrap">
     <div class="upd rv">
       <div class="l">
-        <div class="vbadge"><b id="new-ver">Version 0.12.0</b><span class="kicker" style="margin:0">Latest update</span><span id="new-date">Released December 19, 2026</span></div>
-        <h2>Blocky look, <span class="muted">real Roblox files.</span></h2>
-        <p class="lead" style="font-size:16.5px">A new pixel-font, block-style interface, R15 characters, Roblox and glTF importing, exports you can actually find, and split screen that no longer closes the app.</p>
+        <div class="vbadge"><b id="new-ver">Version 0.13.0</b><span class="kicker" style="margin:0">Latest update</span><span id="new-date">Released December 19, 2026</span></div>
+        <h2>Model like Blender, <span class="muted">find every export.</span></h2>
+        <p class="lead" style="font-size:16.5px">The mesh tools Blender modelers use every day: inset, bevel, loop cut, bridge, spin, booleans, join, set origin, apply transform and the 3D cursor. And exports now show up in your phone's Files app.</p>
         <ul class="ticks">
+          <li><b>Exports in your Files app:</b> on Android, exports go into <b>Downloads/NexusWorks</b> through Android's own Downloads system, so they appear in the Files app straight away. On iPhone and iPad a <b>Save to Files</b> sheet opens so you choose where it goes (it also stays in Files → On My iPhone → NexusWorks)</li>
+          <li><b>Blender-style Edit Mode tools:</b> Inset (I), Bevel (Ctrl B), Loop Cut (Ctrl R), Bridge Edge Loops, Spin (lathe around the 3D cursor), Poke, Duplicate (Shift D), Separate (P), Merge by Distance, Dissolve Faces and Vertices, Triangulate (Ctrl T), Tris to Quads (Alt J), Recalculate Normals (Shift N), Smooth and Randomize</li>
+          <li><b>Adjust Last Operation:</b> after an inset, bevel, loop cut or spin, a small panel lets you change the width, cuts or steps and see it update, just like Blender's F9 panel</li>
+          <li><b>Better selecting:</b> Select Linked (Ctrl L), Edge Loops (Alt click), Select More and Less (Ctrl + / Ctrl −)</li>
+          <li><b>Booleans:</b> cut holes, merge shapes or keep only the overlap (Object → Boolean). Doors and windows in walls, bolt holes, carved shapes</li>
+          <li><b>Object tools:</b> Join (Ctrl J), Set Origin (to geometry, bottom or 3D cursor), Apply Transform (Ctrl A) and Snap (Shift S) with a movable 3D cursor</li>
+          <li><b>4 new modifiers:</b> Bevel (rounds sharp edges), Wireframe, Weld and Triangulate</li>
+          <li><b>On phones:</b> the wrench button in Edit Mode opens every mesh tool, and in Object Mode it opens Boolean, Join and Set Origin. All of them are in the Tools window search too</li>
+          <li><b>AI builds with them:</b> your AI can now inset, bevel, loop cut, spin and boolean-cut models through MCP, so it can make cleaner, more detailed models</li>
           <li><b>Split screen works:</b> on Android and iPad you can use split screen, pop-up view or Slide Over and NexusWorks keeps running instead of closing. The layout adapts to tall, narrow windows</li>
           <li><b>Exports you can find:</b> on Android, exports now go to <b>Download/NexusWorks</b> (the old folder was hidden on new phones). The message after exporting shows exactly where the file went</li>
           <li><b>Lighter Roblox files:</b> flat rectangles export as one part instead of four wedges and detailed meshes share a budget, so a furnished house went from about 64,000 parts to about 15,000 and opens smoothly in Studio</li>
@@ -824,7 +833,8 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
       <h2>Getting better, fast.</h2>
     </div>
     <div class="tl rv" id="tl">
-      <div class="v"><h3>0.12.0 <small>Latest</small><time>Dec 19, 2026</time></h3><p>Split screen, pop-up view and Slide Over on Android and iPad no longer close the app. Android exports go to Download/NexusWorks and the export message shows the full place. Lighter Roblox exports (flat faces as single parts, a shared triangle budget). R15 characters with all animations and full Roblox export. Import .rbxm, .rbxmx, .glb and .obj; export .glb. Roblox part types (Wedge, Corner Wedge, Spawn Location, Seat, Truss), Snap to Studs and Roblox Check. A new blocky theme with a pixel font as the default. Faster drawing of textured models.</p></div>
+      <div class="v"><h3>0.13.0 <small>Latest</small><time>Dec 19, 2026</time></h3><p>Blender-style modeling: Inset, Bevel, Loop Cut, Bridge, Spin, Poke, Duplicate, Separate, Merge by Distance, Dissolve, Triangulate, Tris to Quads, Recalculate Normals, Smooth and Randomize, with an Adjust Last Operation panel. Select Linked, Edge Loops, Select More/Less. Booleans (difference, union, intersect), Join, Set Origin, Apply Transform, Snap and a movable 3D cursor. New Bevel, Wireframe, Weld and Triangulate modifiers. Exports now appear in Android's Downloads and open a Save to Files sheet on iPhone and iPad. The AI can use every new tool.</p></div>
+      <div class="v"><h3>0.12.0<time>Dec 19, 2026</time></h3><p>Split screen, pop-up view and Slide Over on Android and iPad no longer close the app. Android exports go to Download/NexusWorks and the export message shows the full place. Lighter Roblox exports (flat faces as single parts, a shared triangle budget). R15 characters with all animations and full Roblox export. Import .rbxm, .rbxmx, .glb and .obj; export .glb. Roblox part types (Wedge, Corner Wedge, Spawn Location, Seat, Truss), Snap to Studs and Roblox Check. A new blocky theme with a pixel font as the default. Faster drawing of textured models.</p></div>
       <div class="v"><h3>0.11.0<time>Dec 18, 2026</time></h3><p>Image importing (links from Google, your NexusWorks folder, or drag-and-drop on PC) as pictures, reference boards, textures, 3D logos or terrain; the AI can import pictures too. A Mesh Generator with 17 one-piece models for Roblox, and Roblox mesh export (.obj + texture, kept under 20,000 triangles) or joining any build into one mesh. A Tools window with every tool by name and a search box (Tools button, F3). Stability: errors are caught instead of closing the app, undo uses less memory on phones, deleted pictures are freed, and Help → Copy Crash Report.</p></div>
       <div class="v"><h3>0.10.6 <time>Dec 16, 2026</time></h3><p>Auto landscape. On iPhone, iPad and Android the app now always opens sideways and flips by itself when you turn the phone the other way, so the phone layout always has the full width.</p></div>
       <div class="v"><h3>0.10.5 <time>Dec 16, 2026</time></h3><p>New phone layout and speed. On phones held sideways (and tablets) the app has one icon bar on top (menu, undo, redo, mode, shading), a side rail with Outliner, Properties, Add, Tools, AI and Play, and the Outliner and Properties float over the 3D view only when opened, so the view gets the whole screen. The 3D view is now shaded on the graphics chip and each object's geometry is kept between frames: big scenes take about a fifth of the work per frame, and the Outliner only draws the rows you can see.</p></div>

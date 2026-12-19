@@ -104,6 +104,11 @@ impl MeshData {
 
     /// Removes vertices not used by any face/edge and degenerate faces; remaps indices.
     pub fn cleanup(&mut self) {
+        self.cleanup_remap();
+    }
+
+    /// `cleanup`, returning old vertex index -> new index (u32::MAX if removed).
+    pub fn cleanup_remap(&mut self) -> Vec<u32> {
         for f in &mut self.faces {
             f.dedup();
             while f.len() > 1 && f.first() == f.last() {
@@ -147,6 +152,7 @@ impl MeshData {
         }
         let mut seen = std::collections::HashSet::new();
         self.edges.retain(|e| seen.insert(ekey(e[0], e[1])));
+        remap
     }
 
     pub fn append(&mut self, other: &MeshData) {
@@ -569,6 +575,22 @@ pub enum Modifier {
     Inflate { amount: f32 },
     /// Fewer vertices (vertex clustering): ratio 0.1 = rough, 0.9 = close to the original.
     Decimate { ratio: f32 },
+    /// Rounds off sharp edges (edges sharper than `angle` degrees).
+    Bevel {
+        width: f32,
+        #[serde(default = "bevel_angle")]
+        angle: f32,
+    },
+    /// Turns every edge into a thin beam (cages, frames, lattices).
+    Wireframe { thickness: f32 },
+    /// Merges vertices closer than `distance`.
+    Weld { distance: f32 },
+    /// Splits every face into triangles.
+    Triangulate,
+}
+
+fn bevel_angle() -> f32 {
+    30.0
 }
 
 fn z_axis() -> u32 {
@@ -576,7 +598,7 @@ fn z_axis() -> u32 {
 }
 
 impl Modifier {
-    pub const KINDS: [&'static str; 10] = ["Subdivision Surface", "Mirror", "Array", "Solidify", "Smooth", "Twist", "Displace", "Taper", "Inflate", "Decimate"];
+    pub const KINDS: [&'static str; 14] = ["Subdivision Surface", "Mirror", "Array", "Solidify", "Bevel", "Smooth", "Twist", "Displace", "Taper", "Inflate", "Decimate", "Wireframe", "Weld", "Triangulate"];
 
     pub fn default_of(name: &str) -> Option<Modifier> {
         Some(match name.to_ascii_lowercase().as_str() {
@@ -590,6 +612,10 @@ impl Modifier {
             "taper" => Modifier::Taper { factor: 0.5, axis: 2 },
             "inflate" | "cast" => Modifier::Inflate { amount: 0.1 },
             "decimate" | "simplify" | "reduce" => Modifier::Decimate { ratio: 0.5 },
+            "bevel" | "round" | "chamfer" => Modifier::Bevel { width: 0.1, angle: 30.0 },
+            "wireframe" | "wire" | "frame" => Modifier::Wireframe { thickness: 0.05 },
+            "weld" | "merge" | "merge by distance" => Modifier::Weld { distance: 0.001 },
+            "triangulate" | "tris" => Modifier::Triangulate,
             _ => return None,
         })
     }
@@ -606,6 +632,10 @@ impl Modifier {
             Modifier::Taper { .. } => "Taper",
             Modifier::Inflate { .. } => "Inflate",
             Modifier::Decimate { .. } => "Decimate",
+            Modifier::Bevel { .. } => "Bevel",
+            Modifier::Wireframe { .. } => "Wireframe",
+            Modifier::Weld { .. } => "Weld",
+            Modifier::Triangulate => "Triangulate",
         }
     }
 }
@@ -677,6 +707,24 @@ pub fn apply_modifier(m: &MeshData, md: &Modifier) -> MeshData {
             out
         }
         Modifier::Decimate { ratio } => decimate(m, *ratio),
+        Modifier::Bevel { width, angle } => {
+            if m.faces.len() > 20_000 {
+                return m.clone();
+            }
+            crate::modeling::bevel_sharp(m, *width, *angle)
+        }
+        Modifier::Wireframe { thickness } => {
+            if m.all_edges().len() > 20_000 {
+                return m.clone();
+            }
+            crate::modeling::wireframe(m, *thickness)
+        }
+        Modifier::Weld { distance } => crate::modeling::weld(m, *distance),
+        Modifier::Triangulate => {
+            let mut o = m.clone();
+            crate::modeling::triangulate(&mut o, &[]);
+            o
+        }
         Modifier::Mirror { x, y, z } => {
             let mut out = m.clone();
             for (axis, on) in [(0usize, *x), (1, *y), (2, *z)] {

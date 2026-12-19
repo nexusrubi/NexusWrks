@@ -425,6 +425,34 @@ impl App {
                 Item("Pose Mode", "Ctrl Tab", Action::SetMode(Mode::Pose)),
                 Item("Object Mode", "Tab", Action::SetMode(Mode::Object)),
             ],
+            MenuId::Snap => vec![
+                Header("Snap"),
+                Item("Cursor to Selected", "", Action::Snap(0)),
+                Item("Selection to Cursor", "", Action::Snap(1)),
+                Item("Cursor to World Origin", "", Action::Snap(2)),
+                Item("Selection to Grid", "", Action::Snap(3)),
+            ],
+            MenuId::Apply => vec![
+                Header("Apply Transform"),
+                Item("All Transforms", "", Action::ApplyXform(0)),
+                Item("Location", "", Action::ApplyXform(1)),
+                Item("Rotation", "", Action::ApplyXform(2)),
+                Item("Scale", "", Action::ApplyXform(3)),
+                Item("Rotation & Scale", "", Action::ApplyXform(4)),
+            ],
+            MenuId::ObjTools => vec![
+                Header("Set Origin"),
+                Item("Origin to Geometry", "", Action::SetOrigin(0)),
+                Item("Origin to 3D Cursor", "", Action::SetOrigin(1)),
+                Item("Origin to Bottom", "", Action::SetOrigin(3)),
+                Item("Geometry to Origin", "", Action::SetOrigin(2)),
+                Sep,
+                Header("Boolean (active = target)"),
+                Item("Difference (cut)", "", Action::Boolean(1)),
+                Item("Union", "", Action::Boolean(0)),
+                Item("Intersect", "", Action::Boolean(2)),
+                Item("Join", "Ctrl J", Action::JoinObjects),
+            ],
             MenuId::Pose => vec![
                 Item("Insert Keyframe", "I", Action::InsertKey),
                 Sep,
@@ -497,10 +525,37 @@ impl App {
                 Item("Subdivide", "", Action::Edit(EditOp::Subdivide)),
                 Item("Fill / Make Face", "F", Action::Edit(EditOp::Fill)),
                 Item("Merge at Center", "M", Action::Edit(EditOp::Merge)),
+                Item("Inset Faces", "I", Action::Edit(EditOp::Inset)),
+                Item("Inset Individual", "Shift I", Action::Edit(EditOp::InsetIndividual)),
+                Item("Bevel", "Ctrl B", Action::Edit(EditOp::Bevel)),
+                Item("Loop Cut", "Ctrl R", Action::Edit(EditOp::LoopCut)),
+                Item("Bridge Edge Loops", "V", Action::Edit(EditOp::Bridge)),
+                Item("Spin (around 3D cursor)", "", Action::Edit(EditOp::Spin)),
+                Item("Poke Faces", "", Action::Edit(EditOp::Poke)),
+                Item("Duplicate", "Shift D", Action::Edit(EditOp::Duplicate)),
+                Item("Separate Selection", "P", Action::Edit(EditOp::Separate)),
+                Sep,
+                Item("Merge by Distance", "", Action::Edit(EditOp::MergeDistance)),
+                Item("Smooth Vertices", "", Action::Edit(EditOp::SmoothVerts)),
+                Item("Randomize", "", Action::Edit(EditOp::Randomize)),
+                Item("Triangulate", "Ctrl T", Action::Edit(EditOp::Triangulate)),
+                Item("Tris to Quads", "Alt J", Action::Edit(EditOp::TrisToQuads)),
                 Item("Flip Normals", "Alt N", Action::Edit(EditOp::Flip)),
+                Item("Recalculate Normals", "Shift N", Action::Edit(EditOp::RecalcNormals)),
+                Sep,
+                Header("Select"),
+                Item("Select Linked", "Ctrl L", Action::Edit(EditOp::SelectLinked)),
+                Item("Select Edge Loop", "Alt click", Action::Edit(EditOp::SelectLoop)),
+                Item("Select More", "Ctrl +", Action::Edit(EditOp::SelectMore)),
+                Item("Select Less", "Ctrl -", Action::Edit(EditOp::SelectLess)),
                 Sep,
                 Item("Delete Vertices", "X", Action::Edit(EditOp::Delete)),
                 Item("Delete Faces", "", Action::Edit(EditOp::DeleteFaces)),
+                Item("Dissolve Faces", "", Action::Edit(EditOp::DissolveFaces)),
+                Item("Dissolve Vertices", "", Action::Edit(EditOp::DissolveVerts)),
+                Sep,
+                Item("3D Cursor to Selected", "Shift S", Action::Snap(0)),
+                Item("Selection to 3D Cursor", "Shift S", Action::Snap(1)),
                 Sep,
                 Item("Shade Smooth", "", Action::ShadeSmooth(true)),
                 Item("Shade Flat", "", Action::ShadeSmooth(false)),
@@ -518,6 +573,15 @@ impl App {
                 Item("Shade Smooth", "", Action::ShadeSmooth(true)),
                 Item("Shade Flat", "", Action::ShadeSmooth(false)),
                 Item("Apply Modifiers", "", Action::ConvertToMesh),
+                Sep,
+                Header("Modeling"),
+                Item("Boolean Difference (cut)", "", Action::Boolean(1)),
+                Item("Boolean Union", "", Action::Boolean(0)),
+                Item("Boolean Intersect", "", Action::Boolean(2)),
+                Item("Join", "Ctrl J", Action::JoinObjects),
+                Item("Set Origin...", "", Action::OpenMenu(MenuId::ObjTools)),
+                Item("Apply Transform...", "Ctrl A", Action::OpenMenu(MenuId::Apply)),
+                Item("Snap...", "Shift S", Action::OpenMenu(MenuId::Snap)),
                 Sep,
                 Item("Parent to Active Object", "", Action::ParentToActive),
                 Item("Parent to Armature (Auto Weights)", "Ctrl P", Action::ParentArmature),
@@ -781,8 +845,8 @@ impl App {
             draw_rectangle_lines(fr.x, fr.y, fr.w, fr.h, 1.5, hex(0x111111));
         }
 
-        // 3D cursor at the world origin
-        if let Some(c) = rv.project(Vec3::ZERO) {
+        // The 3D cursor
+        if let Some(c) = rv.project(self.cursor3d) {
             let r = 9.0 * s;
             for i in 0..8 {
                 let a0 = i as f32 / 8.0 * std::f32::consts::TAU;
@@ -813,6 +877,7 @@ impl App {
         self.draw_gizmo(&rv);
         self.draw_brush_cursor(&rv);
         self.draw_view_info(vp);
+        self.draw_adjust_last(vp);
         clip(None);
         if !self.lay.phone {
             self.draw_viewport_header(vp);
@@ -887,6 +952,70 @@ impl App {
                 }
             }
             Tool::Select => {}
+        }
+    }
+
+    /// Adjust Last Operation (like Blender's F9 panel): change the settings of the
+    /// last mesh tool and see it update.
+    fn draw_adjust_last(&mut self, vp: Rect) {
+        let Some(last) = self.edit.as_ref().and_then(|e| e.last.as_ref()) else { return };
+        if !matches!(self.drag, Drag::None) {
+            return;
+        }
+        let (op, amount, count) = (last.op, last.amount, last.count);
+        let (pa, pc) = op.params();
+        let s = self.s();
+        let rh = if self.ptr.touch || self.mobile { 30.0 } else { 22.0 } * s;
+        let rows = pa.is_some() as usize + pc.is_some() as usize;
+        let w = 230.0 * s;
+        let h = rh * (rows as f32 + 1.0) + 12.0 * s;
+        let x = self.toolbar_right.max(vp.x) + 10.0 * s;
+        let y = vp.y + vp.h - h - 34.0 * s;
+        let r = Rect::new(x, y, w, h);
+        self.overlay(r);
+        round_rect(r, 6.0 * s, Theme::menu());
+        round_rect_outline(r, 6.0 * s, 1.0, Theme::outline());
+        self.fonts.draw(&format!("Adjust: {}", op.label()), x + 8.0 * s, y + 6.0 * s + rh / 2.0, self.fs(), Theme::text());
+        let close = Rect::new(x + w - rh - 4.0 * s, y + 6.0 * s, rh, rh);
+        if self.button(close, "x", false) {
+            if let Some(e) = &mut self.edit {
+                e.last = None;
+            }
+            return;
+        }
+        let mut yy = y + 6.0 * s + rh;
+        let bw = rh * 1.2;
+        let mut na = amount;
+        let mut nc = count;
+        for (name, is_amount) in [(pa, true), (pc, false)] {
+            let Some(name) = name else { continue };
+            self.fonts.draw(name, x + 8.0 * s, yy + rh / 2.0, self.fs() * 0.95, Theme::text_dim());
+            let val = if is_amount {
+                if op == EditOp::Spin { format!("{:.0}°", amount) } else if op == EditOp::SmoothVerts { format!("{:.2}", amount) } else { format!("{:.3} m", amount) }
+            } else {
+                format!("{}", count)
+            };
+            let vx = x + w - 8.0 * s - bw * 2.0 - 70.0 * s;
+            self.fonts.draw_centered(&val, vx + 35.0 * s, yy + rh / 2.0, self.fs(), Theme::text());
+            let minus = Rect::new(x + w - 8.0 * s - bw * 2.0 - 2.0 * s, yy + 2.0 * s, bw, rh - 4.0 * s);
+            let plus = Rect::new(x + w - 8.0 * s - bw, yy + 2.0 * s, bw, rh - 4.0 * s);
+            let dn = self.button(minus, "-", false);
+            let up = self.button(plus, "+", false);
+            if is_amount && (dn || up) {
+                na = match op {
+                    EditOp::Spin => (amount + if up { 15.0 } else { -15.0 }).clamp(-360.0, 360.0),
+                    EditOp::SmoothVerts => (amount + if up { 0.1 } else { -0.1 }).clamp(0.0, 1.0),
+                    _ => (amount * if up { 1.25 } else { 0.8 }).max(0.0001),
+                };
+            }
+            if !is_amount && (dn || up) {
+                let max = if op == EditOp::Subdivide { 3 } else if op == EditOp::Spin { 128 } else { 32 };
+                nc = if up { (count + 1).min(max) } else { count.saturating_sub(1).max(1) };
+            }
+            yy += rh;
+        }
+        if na != amount || nc != count {
+            self.adjust_last(na, nc);
         }
     }
 
@@ -1059,9 +1188,9 @@ impl App {
         } else if self.in_pose() {
             vec![(Icon::Key, Some(Action::InsertKey)), (Icon::Undo, Some(Action::ClearPose)), (Icon::Object, Some(Action::SetMode(Mode::Object)))]
         } else if self.in_edit() {
-            vec![(Icon::Extrude, Some(Action::Edit(EditOp::Extrude))), (Icon::Grid, Some(Action::Edit(EditOp::Subdivide))), (Icon::Trash, Some(Action::Delete)), (Icon::Object, Some(Action::ToggleEdit))]
+            vec![(Icon::Extrude, Some(Action::Edit(EditOp::Extrude))), (Icon::Wrench, Some(Action::OpenMenu(MenuId::Mesh))), (Icon::Trash, Some(Action::Delete)), (Icon::Object, Some(Action::ToggleEdit))]
         } else {
-            vec![(Icon::Plus, None), (Icon::Duplicate, Some(Action::Duplicate)), (Icon::Trash, Some(Action::Delete)), (Icon::Key, Some(Action::InsertKey))]
+            vec![(Icon::Plus, None), (Icon::Duplicate, Some(Action::Duplicate)), (Icon::Wrench, Some(Action::OpenMenu(MenuId::ObjTools))), (Icon::Trash, Some(Action::Delete)), (Icon::Key, Some(Action::InsertKey))]
         };
         let (ax, mut ay) = if one_column { (x, y + 10.0 * s) } else { (x + b + 12.0 * s, tools_y) };
         let bg = Rect::new(ax - 3.0 * s, ay - 3.0 * s, b + 6.0 * s, acts.len() as f32 * (b + gap) - gap + 6.0 * s);
@@ -1935,6 +2064,36 @@ impl App {
                     }
                     *y += rh + 2.0 * s;
                 }
+                crate::mesh::Modifier::Bevel { width, angle } => {
+                    row(self, y, "Width");
+                    if let Some(v) = self.field(&id("bw"), Rect::new(fx, *y, fw, rh), "", *width, 0.002, 0.02, 3, " m", 0.0, 10.0, None) {
+                        *width = v;
+                    }
+                    *y += rh + 2.0 * s;
+                    row(self, y, "Angle");
+                    if let Some(v) = self.field(&id("ba"), Rect::new(fx, *y, fw, rh), "", *angle, 0.5, 5.0, 0, "°", 0.0, 180.0, None) {
+                        *angle = v;
+                    }
+                    *y += rh + 2.0 * s;
+                }
+                crate::mesh::Modifier::Wireframe { thickness } => {
+                    row(self, y, "Thickness");
+                    if let Some(v) = self.field(&id("wt"), Rect::new(fx, *y, fw, rh), "", *thickness, 0.002, 0.01, 3, " m", 0.001, 10.0, None) {
+                        *thickness = v;
+                    }
+                    *y += rh + 2.0 * s;
+                }
+                crate::mesh::Modifier::Weld { distance } => {
+                    row(self, y, "Distance");
+                    if let Some(v) = self.field(&id("wd"), Rect::new(fx, *y, fw, rh), "", *distance, 0.0005, 0.005, 4, " m", 0.0, 10.0, None) {
+                        *distance = v;
+                    }
+                    *y += rh + 2.0 * s;
+                }
+                crate::mesh::Modifier::Triangulate => {
+                    row(self, y, "No settings");
+                    *y += rh + 2.0 * s;
+                }
                 crate::mesh::Modifier::Twist { angle } => {
                     row(self, y, "Angle");
                     if let Some(v) = self.field(&id("a"), Rect::new(fx, *y, fw, rh), "", *angle, 0.5, 15.0, 0, "°", -3600.0, 3600.0, None) {
@@ -2606,7 +2765,10 @@ impl App {
                 let p = crate::files::docs_dir().join("renders").join(format!("{base}-{stamp}.png"));
                 let r = self.pt_job.as_ref().unwrap().save_png(&p);
                 match r {
-                    Ok(_) => self.toast(format!("Saved renders/{}", p.file_name().and_then(|s| s.to_str()).unwrap_or(""))),
+                    Ok(_) => {
+                        crate::files::publish_export(std::slice::from_ref(&p));
+                        self.toast(format!("Saved {}", crate::files::nice_path(&p)))
+                    }
                     Err(e) => self.toast(format!("Save failed: {e}")),
                 }
             }

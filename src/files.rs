@@ -105,45 +105,51 @@ pub fn docs_dir() -> PathBuf {
     candidates.pop().unwrap()
 }
 
-/// Where exports (.rbxm, .obj, .glb, meshes, renders) go: somewhere people can find them.
-/// On Android that is Download/NexusWorks, since the app's own folder is hidden on newer
-/// phones; when that can't be written the app folder is used instead.
+/// Where exports (.rbxm, .obj, .glb, meshes, renders) are written first: the app
+/// folder, which always works. `publish_export` then copies them somewhere people
+/// can find them (Android Downloads, iPhone Save to Files).
 pub fn export_dir() -> PathBuf {
-    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    DIR.get_or_init(|| {
-        if std::env::var("NEXUS_DOCS").is_err() && cfg!(target_os = "android") {
-            for c in ["/storage/emulated/0/Download/NexusWorks", "/sdcard/Download/NexusWorks"] {
-                let p = PathBuf::from(c);
-                if writable(&p) {
-                    return p;
-                }
-            }
-        }
-        docs_dir()
-    })
-    .clone()
+    docs_dir()
 }
 
-/// Writes an exported file, trying the shared export folder first and then the app folder.
+fn public_names() -> &'static std::sync::Mutex<std::collections::HashMap<PathBuf, String>> {
+    static M: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, String>>> = std::sync::OnceLock::new();
+    M.get_or_init(Default::default)
+}
+
+/// Copies exported files to the device's shared place; remembers it for `nice_path`.
+pub fn publish_export(paths: &[PathBuf]) {
+    use crate::share::Published;
+    let label = match crate::share::publish(paths) {
+        Published::Downloads(_) => Some(("Downloads/NexusWorks/".to_string(), true)),
+        Published::SaveSheet => Some(("Files > On My iPhone > NexusWorks/".to_string(), true)),
+        Published::Failed(e) => Some((format!("the app folder (couldn't copy to Downloads: {e}) "), false)),
+        Published::None => None,
+    };
+    if let Some((l, ok)) = label {
+        let mut m = public_names().lock().unwrap_or_else(|e| e.into_inner());
+        for p in paths {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+            m.insert(p.clone(), if ok { format!("{l}{name}") } else { format!("{l}{}", p.display()) });
+        }
+    }
+}
+
+/// Writes an exported file to the app folder, then publishes it.
 pub fn write_export(file: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-    let mut last = String::new();
-    let mut dirs = vec![export_dir()];
-    if dirs[0] != docs_dir() {
-        dirs.push(docs_dir());
-    }
-    for d in dirs {
-        let _ = std::fs::create_dir_all(&d);
-        let p = d.join(file);
-        match std::fs::write(&p, bytes) {
-            Ok(()) => return Ok(p),
-            Err(e) => last = format!("{}: {e}", p.display()),
-        }
-    }
-    Err(last)
+    let d = export_dir();
+    let _ = std::fs::create_dir_all(&d);
+    let p = d.join(file);
+    std::fs::write(&p, bytes).map_err(|e| format!("{}: {e}", p.display()))?;
+    publish_export(std::slice::from_ref(&p));
+    Ok(p)
 }
 
-/// A short, readable place for a toast: "Download/NexusWorks/house.rbxm".
+/// A short, readable place for a toast: "Downloads/NexusWorks/house.rbxm".
 pub fn nice_path(p: &Path) -> String {
+    if let Some(n) = public_names().lock().ok().and_then(|m| m.get(p).cloned()) {
+        return n;
+    }
     let s = p.display().to_string();
     for pre in ["/storage/emulated/0/", "/sdcard/"] {
         if let Some(r) = s.strip_prefix(pre) {
