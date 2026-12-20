@@ -79,6 +79,24 @@ impl App {
         self.click(r)
     }
 
+    /// Icon button with its name written under the icon (so people can tell what it does).
+    pub fn icon_button_cap(&mut self, r: Rect, ic: Icon, cap: &str, active: bool) -> bool {
+        let s = self.s();
+        let hov = self.hover(r);
+        if active {
+            round_rect(r, 4.0 * s, Theme::accent());
+        } else if hov {
+            round_rect(r, 4.0 * s, Theme::widget_hover());
+        }
+        let col = if active { Theme::on_accent() } else { Theme::text() };
+        let cap_h = (r.h * 0.3).min(13.0 * s);
+        icon(ic, vec2(r.center().x, r.y + (r.h - cap_h) * 0.52), (r.h - cap_h).min(r.w) * 0.58, col);
+        let fs = (cap_h * 0.82).max(6.0);
+        let w = self.fonts.width(cap, fs).min(r.w - 2.0);
+        self.fonts.draw_fit(cap, r.center().x - w / 2.0, r.y + r.h - cap_h * 0.62, fs, r.w - 2.0, if active { Theme::on_accent() } else { Theme::text_dim() });
+        self.click(r)
+    }
+
     pub fn checkbox(&mut self, r: Rect, label: &str, val: bool) -> bool {
         let s = self.s();
         let b = Rect::new(r.x, r.y + (r.h - 16.0 * s) / 2.0, 16.0 * s, 16.0 * s);
@@ -1165,36 +1183,38 @@ impl App {
             return;
         }
         let s = self.s();
-        let b = if self.lay.phone { 34.0 } else if self.ptr.touch || self.mobile { 40.0 } else { 32.0 } * s;
+        let b = if self.lay.phone { 38.0 } else if self.ptr.touch || self.mobile { 42.0 } else { 34.0 } * s;
+        // Buttons are taller than wide: the name of each tool is written under its icon.
+        let bh = b + 9.0 * s;
         let x = vp.x + 6.0 * s;
         let mut y = vp.y + self.vp_head() + 8.0 * s;
-        let tools = [(Icon::Select, Tool::Select), (Icon::Move, Tool::Move), (Icon::Rotate, Tool::Rotate), (Icon::Scale, Tool::Scale)];
+        let tools = [(Icon::Select, Tool::Select, "Select"), (Icon::Move, Tool::Move, "Move"), (Icon::Rotate, Tool::Rotate, "Rotate"), (Icon::Scale, Tool::Scale, "Scale")];
         let gap = 2.0 * s;
-        let total = tools.len() as f32 * (b + gap) + 10.0 * s + 4.0 * (b + gap);
+        let total = tools.len() as f32 * (bh + gap) + 10.0 * s + 5.0 * (bh + gap);
         let avail = vp.h - self.vp_head() - 16.0 * s;
         let one_column = total <= avail;
-        let h1 = tools.len() as f32 * (b + gap) - gap + 6.0 * s;
+        let h1 = tools.len() as f32 * (bh + gap) - gap + 6.0 * s;
         let bg = Rect::new(x - 3.0 * s, y - 3.0 * s, b + 6.0 * s, h1);
         round_rect(bg, 6.0 * s, with_alpha(Theme::header(), 0.92));
         self.overlay(bg);
         let tools_y = y;
-        for (ic, t) in tools {
-            if self.icon_button(Rect::new(x, y, b, b), ic, self.tool == t, true) {
+        for (ic, t, cap) in tools {
+            if self.icon_button_cap(Rect::new(x, y, b, bh), ic, cap, self.tool == t) {
                 self.act(Action::Tool(t));
             }
-            y += b + gap;
+            y += bh + gap;
         }
-        let acts: Vec<(Icon, Option<Action>)> = if self.in_rig_edit() {
-            vec![(Icon::Extrude, Some(Action::BoneExtrude)), (Icon::Plus, Some(Action::BoneAdd)), (Icon::Trash, Some(Action::Delete)), (Icon::Object, Some(Action::SetMode(Mode::Object)))]
+        let acts: Vec<(Icon, Option<Action>, &str)> = if self.in_rig_edit() {
+            vec![(Icon::Extrude, Some(Action::BoneExtrude), "Extrude"), (Icon::Plus, Some(Action::BoneAdd), "Bone"), (Icon::Trash, Some(Action::Delete), "Delete"), (Icon::Object, Some(Action::SetMode(Mode::Object)), "Done")]
         } else if self.in_pose() {
-            vec![(Icon::Key, Some(Action::InsertKey)), (Icon::Undo, Some(Action::ClearPose)), (Icon::Object, Some(Action::SetMode(Mode::Object)))]
+            vec![(Icon::Key, Some(Action::InsertKey), "Key"), (Icon::Undo, Some(Action::ClearPose), "Reset"), (Icon::Object, Some(Action::SetMode(Mode::Object)), "Done")]
         } else if self.in_edit() {
-            vec![(Icon::Extrude, Some(Action::Edit(EditOp::Extrude))), (Icon::Wrench, Some(Action::OpenMenu(MenuId::Mesh))), (Icon::Trash, Some(Action::Delete)), (Icon::Object, Some(Action::ToggleEdit))]
+            vec![(Icon::Extrude, Some(Action::Edit(EditOp::Extrude)), "Extrude"), (Icon::Wrench, Some(Action::OpenMenu(MenuId::Mesh)), "Tools"), (Icon::Trash, Some(Action::Delete), "Delete"), (Icon::Object, Some(Action::ToggleEdit), "Done")]
         } else {
-            vec![(Icon::Plus, None), (Icon::Duplicate, Some(Action::Duplicate)), (Icon::Wrench, Some(Action::OpenMenu(MenuId::ObjTools))), (Icon::Trash, Some(Action::Delete)), (Icon::Key, Some(Action::InsertKey))]
+            vec![(Icon::Plus, None, "Add"), (Icon::Duplicate, Some(Action::Duplicate), "Copy"), (Icon::Wrench, Some(Action::OpenMenu(MenuId::ObjTools)), "Tools"), (Icon::Trash, Some(Action::Delete), "Delete"), (Icon::Key, Some(Action::InsertKey), "Key")]
         };
         let (ax, mut ay) = if one_column { (x, y + 10.0 * s) } else { (x + b + 12.0 * s, tools_y) };
-        let bg = Rect::new(ax - 3.0 * s, ay - 3.0 * s, b + 6.0 * s, acts.len() as f32 * (b + gap) - gap + 6.0 * s);
+        let bg = Rect::new(ax - 3.0 * s, ay - 3.0 * s, b + 6.0 * s, acts.len() as f32 * (bh + gap) - gap + 6.0 * s);
         self.toolbar_right = x + b + 3.0 * s;
         if bg.y + bg.h > vp.y + vp.h {
             return;
@@ -1202,16 +1222,16 @@ impl App {
         self.toolbar_right = bg.x + bg.w;
         round_rect(bg, 6.0 * s, with_alpha(Theme::header(), 0.92));
         self.overlay(bg);
-        for (ic, a) in acts {
-            let br = Rect::new(ax, ay, b, b);
+        for (ic, a, cap) in acts {
+            let br = Rect::new(ax, ay, b, bh);
             let open = a.is_none() && matches!(self.menu, Some((MenuId::Add, _)));
-            if self.icon_button(br, ic, open, true) {
+            if self.icon_button_cap(br, ic, cap, open) {
                 match a {
                     Some(a) => self.act(a),
                     None => self.open_menu(MenuId::Add, vec2(br.x + br.w + 4.0 * s, br.y)),
                 }
             }
-            ay += b + gap;
+            ay += bh + gap;
         }
     }
 
@@ -1361,6 +1381,19 @@ impl App {
                 draw_circle(r.center().x, r.center().y, bs / 2.0, if active { Theme::accent() } else if hov { Color::new(1.0, 1.0, 1.0, 0.25) } else { Color::new(0.0, 0.0, 0.0, 0.25) });
             }
             icon(ic, r.center(), bs * 0.5, Theme::text());
+            // Name to the left of the button.
+            let cap = match id {
+                2 => "Zoom",
+                3 => "Pan",
+                4 => "Camera",
+                6 => "Focus",
+                _ => if self.view.ortho { "Flat" } else { "3D" },
+            };
+            let cfs = 10.0 * s;
+            let cw = self.fonts.width(cap, cfs);
+            let cr = Rect::new(r.x - cw - 14.0 * s, r.center().y - 8.0 * s, cw + 8.0 * s, 16.0 * s);
+            round_rect(cr, 4.0 * s, Color::new(0.0, 0.0, 0.0, 0.4));
+            self.fonts.draw(cap, cr.x + 4.0 * s, cr.center().y, cfs, Theme::text_dim());
             if self.press_in(r) && matches!(self.drag, Drag::None) {
                 self.drag = Drag::Pending { origin: PanelId::Other, hit_selected: false };
                 self.nav_press = id;

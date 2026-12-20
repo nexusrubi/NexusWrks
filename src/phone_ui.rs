@@ -158,12 +158,13 @@ impl App {
         let playing = self.phys.is_some() || self.game.is_some();
         let (_, ai_on) = self.hosted.status();
         let ai_live = ai_on && self.hosted.running();
-        let items: [(Icon, &str, u8); 6] = [
+        let items: [(Icon, &str, u8); 7] = [
             (if playing { Icon::Stop } else { Icon::Play }, if playing { "Stop" } else { "Play" }, 5),
             (Icon::List, "Outliner", 0),
             (Icon::Sliders, "Properties", 1),
             (Icon::Plus, "Add", 2),
             (Icon::Tools, "Tools", 3),
+            (Icon::Panel, "Roblox UI", 6),
             (Icon::Sparkle, "AI", 4),
         ];
         let ih = ((r.h - 16.0 * s) / items.len() as f32).min(58.0 * s);
@@ -176,6 +177,7 @@ impl App {
                 2 => matches!(self.menu, Some((MenuId::Add, _))),
                 3 => self.modal == crate::app::Modal::Tools,
                 4 => ai_live,
+                6 => self.modal == crate::app::Modal::UiCreator,
                 _ => playing,
             };
             let hov = self.hover(br);
@@ -206,6 +208,7 @@ impl App {
                     2 => self.open_menu(MenuId::Add, anchor),
                     3 => self.act(Action::Tools),
                     4 => self.act(Action::Ai),
+                    6 => self.act(Action::UiCreator),
                     _ => {
                         if self.phys.is_some() {
                             self.act(Action::PhysPlay);
