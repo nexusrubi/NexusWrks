@@ -888,6 +888,128 @@ fn with_action(op: &Value, a: &str) -> Value {
 }
 
 /// Turns NexusWorks' scene_inspect answer into RuBlender's terms (Y up, radians).
+/// Makes a whole-scene answer small, so AIs (ChatGPT especially) read it in seconds:
+/// leaves out values that are just the defaults, rounds numbers, and when there are many
+/// objects folds runs of numbered parts ("Brick 1".."Brick 150") into one line each.
+/// One object's full details are still there with inspect + name.
+pub fn compact_scene(v: &mut Value) {
+    let Some(objs) = v.get_mut("objects").and_then(|o| o.as_array_mut()) else { return };
+    let near = |x: &Value, d: f64| x.as_array().is_some_and(|a| a.iter().all(|c| c.as_f64().is_some_and(|c| (c - d).abs() < 1e-4)));
+    for o in objs.iter_mut() {
+        let Some(m) = o.as_object_mut() else { continue };
+        for k in ["bounds", "bounds_local", "vertices", "faces"] {
+            m.remove(k);
+        }
+        let drop: Vec<String> = m
+            .iter()
+            .filter(|(k, x)| match k.as_str() {
+                "visible" => x.as_bool() == Some(true),
+                "selected" | "active" | "smooth" => x.as_bool() == Some(false),
+                "roughness" => x.as_f64().is_some_and(|r| (r - 0.5).abs() < 1e-4),
+                "metallic" | "metalness" | "emission" | "emissive_strength" => x.as_f64() == Some(0.0),
+                "rotation" => near(x, 0.0),
+                "scale" => near(x, 1.0),
+                _ => x.is_null(),
+            })
+            .map(|(k, _)| k.clone())
+            .collect();
+        for k in drop {
+            m.remove(&k);
+        }
+        for x in m.values_mut() {
+            round_json(x);
+        }
+    }
+    if objs.len() <= 40 {
+        return;
+    }
+    // Fold numbered runs.
+    let base = |n: &str| -> String { n.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches([' ', '_', '.', '-', '#']).to_string() };
+    let mut counts: std::collections::HashMap<String, usize> = Default::default();
+    for o in objs.iter() {
+        if let Some(n) = o["name"].as_str() {
+            *counts.entry(base(n)).or_default() += 1;
+        }
+    }
+    let mut out: Vec<Value> = Vec::new();
+    let mut runs: std::collections::HashMap<String, usize> = Default::default();
+    for o in objs.drain(..) {
+        let n = o["name"].as_str().unwrap_or("").to_string();
+        let b = base(&n);
+        if counts.get(&b).copied().unwrap_or(0) < 4 || b.is_empty() {
+            out.push(o);
+            continue;
+        }
+        let pos = o.get("location").or(o.get("position")).and_then(|p| p.as_array()).cloned().unwrap_or_default();
+        match runs.get(&b) {
+            None => {
+                runs.insert(b.clone(), out.len());
+                let mut r = json!({"name": n, "count": 1, "last": n, "kind": o.get("type").or(o.get("kind")).cloned().unwrap_or(Value::Null)});
+                if let Some(c) = o.get("color") {
+                    r["color"] = c.clone();
+                }
+                r["min"] = json!(pos);
+                r["max"] = json!(pos);
+                out.push(r);
+            }
+            Some(&k) => {
+                let r = &mut out[k];
+                r["count"] = json!(r["count"].as_u64().unwrap_or(1) + 1);
+                r["last"] = json!(n);
+                if r.get("color").is_some() && o.get("color") != r.get("color") {
+                    r["color"] = json!("mixed");
+                }
+                for (key, f) in [("min", f64::min as fn(f64, f64) -> f64), ("max", f64::max)] {
+                    if let Some(a) = r[key].as_array_mut() {
+                        for (i, c) in a.iter_mut().enumerate() {
+                            if let (Some(x), Some(y)) = (c.as_f64(), pos.get(i).and_then(|p| p.as_f64())) {
+                                *c = json!((f(x, y) * 100.0).round() / 100.0);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for r in out.iter_mut() {
+        if let Some(c) = r.get("count").and_then(|c| c.as_u64()) {
+            if c > 1 {
+                let (first, last) = (r["name"].as_str().unwrap_or("").to_string(), r["last"].as_str().unwrap_or("").to_string());
+                r["name"] = json!(format!("{first} .. {last}"));
+                r["note"] = json!("several parts; their centres are between min and max");
+            } else {
+                // A run of one: nothing was folded.
+                let m = r.as_object_mut().unwrap();
+                for k in ["count", "last", "max"] {
+                    m.remove(k);
+                }
+                if let Some(p) = m.remove("min") {
+                    m.insert("location".into(), p);
+                }
+            }
+            if let Some(m) = r.as_object_mut() {
+                m.remove("last");
+            }
+        }
+    }
+    *objs = out;
+    v["objects_note"] = json!("Numbered parts are folded into one line each (name 'First .. Last', count, min/max centres). inspect with a name gives one object's full details.");
+}
+
+fn round_json(x: &mut Value) {
+    match x {
+        Value::Number(n) => {
+            if let Some(f) = n.as_f64() {
+                if n.is_f64() {
+                    *x = json!((f * 1000.0).round() / 1000.0);
+                }
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(round_json),
+        _ => {}
+    }
+}
+
 pub fn inspect_to_rb(nw: &Value) -> Value {
     let objs = nw.get("objects").and_then(|v| v.as_array()).cloned().unwrap_or_default();
     let out: Vec<Value> = objs

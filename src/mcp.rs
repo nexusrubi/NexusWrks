@@ -624,7 +624,14 @@ impl App {
     fn mcp_tool(&mut self, name: &str, args: &Value) -> Result<Value, String> {
         let text = |v: Value| json!({"content": [{"type": "text", "text": v.to_string()}]});
         match name {
-            "scene_inspect" => Ok(text(self.mcp_inspect(args)?)),
+            "scene_inspect" => {
+                let mut v = self.mcp_inspect(args)?;
+                // Whole-scene answers are kept short (full: true gives everything).
+                if args.get("name").is_none() && args.get("full").and_then(|b| b.as_bool()) != Some(true) {
+                    crate::rublender::compact_scene(&mut v);
+                }
+                Ok(text(v))
+            }
             "scene_command" => {
                 let r = self.mcp_cmd(args, true);
                 self.validate_modes();
@@ -855,7 +862,7 @@ impl App {
             })
             .map(|i| self.obj_json(i))
             .collect();
-        Ok(json!({
+        let mut out = json!({
             "objects": objects,
             "groups": self.groups_json(),
             "builds_available": "build: house (furnished interior), room, furniture, trees, cars, castles... see the guide action",
@@ -876,7 +883,8 @@ impl App {
             "last_caught_error": self.last_crash,
             "image_imports": {"downloading": self.image_jobs.len(), "recent_errors": self.image_errors.iter().rev().take(3).collect::<Vec<_>>()},
             "physics": {"playtest": self.phys.is_some(), "paused": self.phys.as_ref().map(|s| s.paused), "time": self.phys.as_ref().map(|s| (s.time * 1000.0).round() / 1000.0), "world": self.phys_world_json()},
-        }))
+        });
+        Ok(out)
     }
 
     fn mesh_json(&self, i: usize, evaluated: bool) -> Result<Value, String> {

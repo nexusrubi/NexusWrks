@@ -305,6 +305,7 @@ fn inspect(tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>, op: &Value) -> Res
             }
             return Err(format!("No object named \"{n}\" (NexusWorks is in the background; queued: {})", sh.queued.join(", ")));
         }
+        crate::rublender::compact_scene(&mut snap);
         snap["paused"] = json!(true);
         snap["queued"] = json!(sh.queued);
         snap["note"] = json!(PAUSED);
@@ -318,7 +319,9 @@ fn inspect(tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>, op: &Value) -> Res
         let r = rublender::inspect_to_rb(&json!({"objects": [o]}));
         return Ok(r["objects"][0].clone());
     }
-    Ok(rublender::inspect_to_rb(&call(tx, shared, "scene_inspect", json!({}))?))
+    let mut r = rublender::inspect_to_rb(&call(tx, shared, "scene_inspect", json!({}))?);
+    rublender::compact_scene(&mut r);
+    Ok(r)
 }
 
 fn run_cmds(tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>, cmds: Vec<Value>) -> Result<Value, String> {
