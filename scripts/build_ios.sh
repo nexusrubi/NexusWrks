@@ -23,6 +23,15 @@ xcrun actool ios/Assets.xcassets \
 /usr/libexec/PlistBuddy -c "Merge build/partial.plist" "$APP/Info.plist"
 plutil -convert binary1 "$APP/Info.plist"
 
+# PkgInfo, as Xcode writes it (some signing apps look for it).
+printf 'APPL????' > "$APP/PkgInfo"
+chmod 755 "$APP/nexusworks"
+
+# Zip it the way Xcode's export does (ditto, deflated, no macOS extras), so
+# signing apps such as ESign, Feather and Sideloadly all accept it.
 mkdir -p dist
-(cd build && zip -qry ../dist/NexusWorks.ipa Payload)
+rm -f dist/NexusWorks.ipa
+(cd build && ditto -c -k --norsrc --noextattr --keepParent Payload ../dist/NexusWorks.ipa)
+unzip -tq dist/NexusWorks.ipa
+unzip -l dist/NexusWorks.ipa | grep -q "Payload/NexusWorks.app/nexusworks"
 echo "Built dist/NexusWorks.ipa"
