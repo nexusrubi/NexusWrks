@@ -390,35 +390,58 @@ fn slim(v: &mut Value) {
 /// one NexusWorks batch, so a failure rolls that part back.
 fn run_batch(ops: Vec<Value>, tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>) -> Result<Value, String> {
     let mut results = Vec::new();
-    let mut pending: Vec<Value> = Vec::new();
-    let flush = |pending: &mut Vec<Value>, results: &mut Vec<Value>| -> Result<(), String> {
-        if !pending.is_empty() {
-            let n = pending.len();
-            let r = run_cmds(tx, shared, std::mem::take(pending))?;
-            if r.get("queued").is_some() {
-                results.push(json!({"ok": true, "queued": n, "note": PAUSED}));
-            } else {
-                results.push(json!({"ok": true, "applied": r["results"].as_array().map_or(0, |a| a.len())}));
-            }
+    // (operation index, command) waiting to go to the app as one batch.
+    let mut pending: Vec<(usize, Value)> = Vec::new();
+    // Bad operations are skipped and reported; the rest of the build still happens,
+    // so the AI only resends the few it got wrong instead of the whole thing.
+    let mut failed: Vec<Value> = Vec::new();
+    let flush = |pending: &mut Vec<(usize, Value)>, results: &mut Vec<Value>, failed: &mut Vec<Value>| -> Result<(), String> {
+        if pending.is_empty() {
+            return Ok(());
         }
+        let (idx, cmds): (Vec<usize>, Vec<Value>) = std::mem::take(pending).into_iter().unzip();
+        let n = cmds.len();
+        let r = run_cmds(tx, shared, cmds)?;
+        if r.get("queued").is_some() {
+            results.push(json!({"ok": true, "queued": n, "note": PAUSED}));
+            return Ok(());
+        }
+        let mut bad = 0;
+        for f in r["failed"].as_array().into_iter().flatten() {
+            let op = f["command"].as_u64().and_then(|c| idx.get(c as usize)).copied();
+            failed.push(json!({"operation": op, "action": f["action"], "error": f["error"]}));
+            bad += 1;
+        }
+        results.push(json!({"ok": bad == 0, "applied": n - bad}));
         Ok(())
     };
     for (i, op) in ops.iter().enumerate() {
-        let step = rublender::translate(op).map_err(|e| format!("operation {i} ({}): {e}", op["action"].as_str().unwrap_or("?")))?;
+        let step = match rublender::translate(op) {
+            Ok(s) => s,
+            Err(e) => {
+                failed.push(json!({"operation": i, "action": op["action"], "error": e}));
+                continue;
+            }
+        };
         match step {
-            Step::Cmds(c) => pending.extend(c),
+            Step::Cmds(c) => pending.extend(c.into_iter().map(|c| (i, c))),
             Step::Inspect => {
-                flush(&mut pending, &mut results)?;
+                flush(&mut pending, &mut results, &mut failed)?;
                 results.push(inspect(tx, shared, op)?);
             }
             Step::Screenshot => {
-                flush(&mut pending, &mut results)?;
+                flush(&mut pending, &mut results, &mut failed)?;
                 results.push(screenshot(tx, shared)?);
             }
         }
     }
-    flush(&mut pending, &mut results)?;
-    Ok(json!({"ok": true, "operations": ops.len(), "results": results}))
+    flush(&mut pending, &mut results, &mut failed)?;
+    let mut out = json!({"ok": failed.is_empty(), "operations": ops.len(), "results": results});
+    if !failed.is_empty() {
+        out["note"] = json!(format!("{} of {} operations worked and were kept. Send only the failed ones again, fixed.", ops.len() - failed.len().min(ops.len()), ops.len()));
+        out["failed"] = json!(failed);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

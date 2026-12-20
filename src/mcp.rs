@@ -245,7 +245,7 @@ fn tools_list() -> Value {
         },
         {
             "name": "scene_batch",
-            "description": "Run several scene_command objects in order as ONE undo step. If any command fails the whole batch is rolled back. Example: {\"commands\":[{\"action\":\"create\",\"type\":\"cube\",\"name\":\"Base\"},{\"action\":\"modifier\",\"name\":\"Base\",\"op\":\"add\",\"type\":\"subsurf\",\"levels\":2}]}",
+            "description": "Run several scene_command objects in order as ONE undo step. Commands that work are kept even if others fail; the result lists the failed ones (send only those again, fixed). atomic: true makes it all-or-nothing. Example: {\"commands\":[{\"action\":\"create\",\"type\":\"cube\",\"name\":\"Base\"},{\"action\":\"modifier\",\"name\":\"Base\",\"op\":\"add\",\"type\":\"subsurf\",\"levels\":2}]}",
             "inputSchema": {"type": "object", "properties": {
                 "commands": {"type": "array", "items": {"type": "object"}}
             }, "required": ["commands"]}
@@ -632,24 +632,43 @@ impl App {
             }
             "scene_batch" => {
                 let cmds = args.get("commands").and_then(|c| c.as_array()).ok_or("commands must be an array")?.clone();
-                let snapshot = self.scene.clone();
+                // Default: keep every command that works and report the ones that failed, so one
+                // mistake never makes the AI resend (and wait for) the whole build again.
+                // atomic: true restores the old all-or-nothing behaviour.
+                let atomic = args.get("atomic").and_then(|v| v.as_bool()).unwrap_or(false);
+                let snapshot = atomic.then(|| self.scene.clone());
                 self.push_undo();
                 let mut results = Vec::new();
+                let mut failed = Vec::new();
                 for (i, c) in cmds.iter().enumerate() {
                     match self.mcp_cmd(c, false) {
                         Ok(v) => results.push(v),
                         Err(e) => {
-                            self.scene = snapshot;
-                            self.undo.pop();
+                            let act = str_arg(c, "action").unwrap_or("?").to_string();
+                            if let Some(snap) = snapshot {
+                                self.scene = snap;
+                                self.undo.pop();
+                                self.edit = None;
+                                self.validate_modes();
+                                return Err(format!("command {i} ({act}) failed: {e}. The whole batch was rolled back."));
+                            }
                             self.edit = None;
-                            self.validate_modes();
-                            let act = str_arg(c, "action").unwrap_or("?");
-                            return Err(format!("command {i} ({act}) failed: {e}. The whole batch was rolled back."));
+                            failed.push(json!({"command": i, "action": act, "error": e}));
+                            results.push(json!({"ok": false, "error": e}));
                         }
                     }
                 }
+                if failed.len() == cmds.len() && !cmds.is_empty() {
+                    self.undo.pop();
+                }
                 self.validate_modes();
-                Ok(text(json!({"ok": true, "results": results})))
+                let done = cmds.len() - failed.len();
+                let mut out = json!({"ok": failed.is_empty(), "done": done, "results": results});
+                if !failed.is_empty() {
+                    out["failed"] = json!(failed);
+                    out["note"] = json!(format!("{done} of {} commands were applied and kept. Send only the failed ones again, fixed.", cmds.len()));
+                }
+                Ok(text(out))
             }
             "scene_screenshot" => {
                 // render_image=true
