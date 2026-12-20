@@ -46,6 +46,15 @@ pub fn mime_of(p: &Path) -> &'static str {
     }
 }
 
+/// Asks the screen for its fastest refresh rate (90/120 Hz phones run at 60 otherwise).
+/// Returns the rate picked, if any.
+pub fn high_refresh() -> Option<f32> {
+    #[cfg(target_os = "android")]
+    return android::high_refresh();
+    #[allow(unreachable_code)]
+    None
+}
+
 #[cfg(target_os = "android")]
 mod android {
     use super::*;
@@ -109,6 +118,77 @@ mod android {
             ((**env).DeleteLocalRef.unwrap())(env, js);
         }
         Some(arr)
+    }
+
+    /// Picks the display mode with the highest refresh rate at the current resolution
+    /// (WindowManager.LayoutParams.preferredDisplayModeId, Android 6+). Every failure is
+    /// a Java exception that is cleared, so this can never take the app down.
+    pub fn high_refresh() -> Option<f32> {
+        unsafe {
+            let env = android::attach_jni_env();
+            let activity = *std::ptr::addr_of!(android::ACTIVITY);
+            if env.is_null() || activity.is_null() || sdk_int(env) < 23 {
+                return None;
+            }
+            let obj = |o: Obj, name: &std::ffi::CStr, sig: &std::ffi::CStr| -> Option<Obj> {
+                let m = method(env, o, name, sig)?;
+                let r = ((**env).CallObjectMethod.unwrap())(env, o, m);
+                if clear(env) || r.is_null() {
+                    None
+                } else {
+                    Some(r)
+                }
+            };
+            let int = |o: Obj, name: &std::ffi::CStr| -> Option<i32> {
+                let m = method(env, o, name, c"()I")?;
+                let r = ((**env).CallIntMethod.unwrap())(env, o, m);
+                if clear(env) {
+                    None
+                } else {
+                    Some(r)
+                }
+            };
+            let window = obj(activity, c"getWindow", c"()Landroid/view/Window;")?;
+            let wm = obj(activity, c"getWindowManager", c"()Landroid/view/WindowManager;")?;
+            let display = obj(wm, c"getDefaultDisplay", c"()Landroid/view/Display;")?;
+            let cur = obj(display, c"getMode", c"()Landroid/view/Display$Mode;")?;
+            let (cw, ch) = (int(cur, c"getPhysicalWidth")?, int(cur, c"getPhysicalHeight")?);
+            let modes = obj(display, c"getSupportedModes", c"()[Landroid/view/Display$Mode;")?;
+            let n = ((**env).GetArrayLength.unwrap())(env, modes);
+            let mut best: Option<(f32, i32)> = None;
+            for i in 0..n {
+                let m = ((**env).GetObjectArrayElement.unwrap())(env, modes, i);
+                if clear(env) || m.is_null() {
+                    continue;
+                }
+                let same = int(m, c"getPhysicalWidth") == Some(cw) && int(m, c"getPhysicalHeight") == Some(ch);
+                let rate = method(env, m, c"getRefreshRate", c"()F").map(|f| ((**env).CallFloatMethod.unwrap())(env, m, f));
+                let id = int(m, c"getModeId");
+                if clear(env) {
+                    continue;
+                }
+                if let (true, Some(r), Some(id)) = (same, rate, id) {
+                    if r.is_finite() && best.map_or(true, |b| r > b.0) {
+                        best = Some((r, id));
+                    }
+                }
+                ((**env).DeleteLocalRef.unwrap())(env, m);
+            }
+            let (rate, id) = best?;
+            let params = obj(window, c"getAttributes", c"()Landroid/view/WindowManager$LayoutParams;")?;
+            let cls = ((**env).GetObjectClass.unwrap())(env, params);
+            let f = ((**env).GetFieldID.unwrap())(env, cls, c"preferredDisplayModeId".as_ptr(), c"I".as_ptr());
+            if clear(env) || f.is_null() {
+                return None;
+            }
+            ((**env).SetIntField.unwrap())(env, params, f, id);
+            let set = method(env, window, c"setAttributes", c"(Landroid/view/WindowManager$LayoutParams;)V")?;
+            ((**env).CallVoidMethod.unwrap())(env, window, set, params);
+            if clear(env) {
+                return None;
+            }
+            Some(rate)
+        }
     }
 
     pub fn publish(paths: &[PathBuf]) -> Published {

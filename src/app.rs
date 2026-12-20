@@ -872,6 +872,12 @@ impl App {
         self.mcp_poll();
         self.image_poll();
         self.take_dropped_files();
+        if self.frame_no == 20 {
+            // 90/120 Hz screens: ask for their fastest mode (otherwise phones sit at 60).
+            if let Some(hz) = crate::share::high_refresh() {
+                eprintln!("display: {hz:.0} Hz");
+            }
+        }
         if self.frame_no == 30 {
             if let Some(e) = crate::crash::take_new() {
                 let short: String = e.chars().take(90).collect();

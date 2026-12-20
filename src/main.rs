@@ -49,6 +49,27 @@ mod rig;
 use macroquad::prelude::*;
 use miniquad::conf::Icon;
 
+/// On Android and iOS the whole app runs on a thread miniquad spawns, which Rust gives a
+/// 2 MB stack (desktop main threads get 8 MB): deep work on big scenes overflowed it and
+/// the app vanished without an error. This runs when the program is loaded, before that
+/// thread exists, so every thread gets 16 MB (reserved address space; only what is used
+/// costs memory).
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[used]
+#[cfg_attr(target_os = "android", link_section = ".init_array")]
+#[cfg_attr(target_os = "ios", link_section = "__DATA,__mod_init_func")]
+static BIG_STACKS: extern "C" fn() = {
+    extern "C" fn set() {
+        if std::env::var_os("RUST_MIN_STACK").is_none() {
+            #[allow(unused_unsafe)]
+            unsafe {
+                std::env::set_var("RUST_MIN_STACK", "16777216");
+            }
+        }
+    }
+    set
+};
+
 fn window_conf() -> Conf {
     let mut icon = Icon::miniquad_logo();
     icon.small.copy_from_slice(include_bytes!("../assets/icon16.rgba"));
@@ -64,7 +85,9 @@ fn window_conf() -> Conf {
         window_width: ww,
         window_height: wh,
         high_dpi: true,
-        sample_count: 4,
+        // Phones draw at full Retina resolution: 4x anti-aliasing there costs most of the
+        // GPU time and held them to about 30 FPS (and can fail on some Android GPUs).
+        sample_count: if cfg!(any(target_os = "android", target_os = "ios")) { 1 } else { 4 },
         window_resizable: true,
         icon: Some(icon),
         ..Default::default()

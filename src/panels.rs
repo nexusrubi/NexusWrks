@@ -1032,7 +1032,7 @@ impl App {
         };
         let shadow = Color::new(0.0, 0.0, 0.0, 0.6);
         let name = self.scene.active_obj().map(|o| o.name.clone()).unwrap_or_default();
-        let line2 = format!("({}) Collection | {}", self.frame, name);
+        let line2 = format!("({}) Collection | {}  |  {} FPS", self.frame, name, get_fps());
         for (i, t) in [title, line2].iter().enumerate() {
             let yy = y + i as f32 * 17.0 * s;
             self.fonts.draw(t, x + 1.0, yy + 1.0, fs, shadow);

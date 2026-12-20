@@ -186,7 +186,7 @@ fn worker(base: String, mut session: Session, shared: Arc<Mutex<Shared>>, tx: Se
                     let _ = post(&format!("{base}/resolve/{}", session.token), Some(&session.owner), &json!({"id": id, "result": result}));
                     shared.lock().unwrap().jobs_done += 1;
                     // Busy: look again straight away (AIs send bursts of commands).
-                    wait = Duration::from_millis(100);
+                    wait = Duration::from_millis(30);
                     last_job = std::time::Instant::now();
                     continue;
                 }
@@ -195,8 +195,8 @@ fn worker(base: String, mut session: Session, shared: Arc<Mutex<Shared>>, tx: Se
                 let quiet = last_job.elapsed();
                 // The relay checks for an answer once a second: answering within that second
                 // saves a whole second per AI call, so stay quick while the AI is working.
-                let cap = if quiet < Duration::from_secs(300) { 250 } else if quiet < Duration::from_secs(900) { 500 } else { 1000 };
-                wait = (wait + Duration::from_millis(50)).min(Duration::from_millis(cap));
+                let cap = if quiet < Duration::from_secs(300) { 60 } else if quiet < Duration::from_secs(900) { 200 } else { 400 };
+                wait = (wait + Duration::from_millis(20)).min(Duration::from_millis(cap));
             }
             Ok((401 | 403 | 404, _)) => {
                 // The relay forgot this link (expired or revoked): make a new one.

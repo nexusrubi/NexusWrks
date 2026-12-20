@@ -589,6 +589,18 @@ pub fn translate(op: &Value) -> Result<Step, String> {
                 // As in RuBlender, a mesh edit adds the matching modifier.
                 ("mesh_edit", o) => match modifier_kind(if o == "subdivide" { "subsurf" } else { o }) {
                     Some(k) => one(modifier_cmd(name, op, k)),
+                    // Booleans / join between objects, through mesh_edit so the relay's schema accepts them.
+                    None if matches!(o, "boolean" | "union" | "difference" | "subtract" | "intersect" | "cut") => {
+                        let mode = op.get("mode").or(op.get("type")).and_then(|v| v.as_str()).unwrap_or(if o == "boolean" || o == "cut" || o == "subtract" { "difference" } else { o });
+                        let with = op.get("with").or(op.get("cutters")).or(op.get("objects")).or(op.get("target")).cloned().ok_or("boolean needs with: [object names] (the cutters)")?;
+                        one(json!({"action": "boolean", "target": name, "cutters": with, "op": mode, "keep_cutters": op.get("keep_cutters").cloned().unwrap_or(json!(false))}))
+                    }
+                    None if matches!(o, "join" | "merge_objects") => {
+                        let with = op.get("with").or(op.get("objects")).cloned().ok_or("join needs with: [object names]")?;
+                        one(json!({"action": "join_objects", "target": name, "objects": with}))
+                    }
+                    None if matches!(o, "set_origin" | "origin") => one(json!({"action": "set_origin", "objects": [name], "to": op.get("to").cloned().unwrap_or(json!("geometry"))})),
+                    None if matches!(o, "apply_transform" | "apply_scale") => one(json!({"action": "apply_transform", "objects": [name]})),
                     // Real Blender-style edits (inset, bevel, loop cut, spin, ...) run in Edit Mode.
                     None if crate::edit::EditOp::parse(o).is_some() => {
                         let mut c = op.clone();
@@ -600,7 +612,7 @@ pub fn translate(op: &Value) -> Result<Step, String> {
                         }
                         one(c)
                     }
-                    None => Err(format!("mesh_edit operation \"{o}\" isn't known. Operations: subdivide, mirror, array, solidify, smooth, twist, displace, taper, inflate, decimate, inset, bevel, loop_cut, bridge, spin, poke, merge_by_distance, triangulate, tris_to_quads, recalc_normals, randomize")),
+                    None => Err(format!("mesh_edit operation \"{o}\" isn't known. Operations: subdivide, mirror, array, solidify, smooth, twist, displace, taper, inflate, decimate, inset, bevel, loop_cut, bridge, spin, poke, merge_by_distance, triangulate, tris_to_quads, recalc_normals, randomize, boolean (with: [cutters], mode difference|union|intersect), join (with: [names]), set_origin, apply_transform")),
                 },
                 (_, "add") => {
                     let t = t.ok_or("modifier add needs type")?;
@@ -829,6 +841,8 @@ pub fn translate(op: &Value) -> Result<Step, String> {
             one(c)
         }
         "guide" | "help" => one(json!({"action": "guide"})),
+        // NexusWorks modeling commands, when the relay passes them through as they are.
+        "boolean" | "join_objects" | "set_origin" | "apply_transform" | "edit" => one(op.clone()),
         a => Err(format!("unknown action \"{a}\". NexusWorks extras: prefab with preset = {} (one command builds a whole detailed model, e.g. preset House + params {{interior:true, floors:2}}).", crate::blueprints::CATALOG)),
     }
 }
