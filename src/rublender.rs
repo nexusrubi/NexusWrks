@@ -920,22 +920,31 @@ pub fn compact_scene(v: &mut Value) {
             round_json(x);
         }
     }
-    if objs.len() <= 40 {
+    // Every part stays listed with its own position and size up to this many: the AI
+    // needs them to line up and fix details. Only huge scenes fold repeated parts.
+    if objs.len() <= 160 {
         return;
     }
     // Fold numbered runs.
-    let base = |n: &str| -> String { n.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches([' ', '_', '.', '-', '#']).to_string() };
+    // Same base name AND same size: copies (bolts, fence posts, windows), not different parts.
+    let base = |o: &Value| -> String {
+        let n = o["name"].as_str().unwrap_or("");
+        let b = n.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches([' ', '_', '.', '-', '#']).to_string();
+        if b.is_empty() {
+            return b;
+        }
+        let sz = o.get("size").or(o.get("dimensions")).map(|v| v.to_string()).unwrap_or_default();
+        format!("{b}|{sz}")
+    };
     let mut counts: std::collections::HashMap<String, usize> = Default::default();
     for o in objs.iter() {
-        if let Some(n) = o["name"].as_str() {
-            *counts.entry(base(n)).or_default() += 1;
-        }
+        *counts.entry(base(o)).or_default() += 1;
     }
     let mut out: Vec<Value> = Vec::new();
     let mut runs: std::collections::HashMap<String, usize> = Default::default();
     for o in objs.drain(..) {
         let n = o["name"].as_str().unwrap_or("").to_string();
-        let b = base(&n);
+        let b = base(&o);
         if counts.get(&b).copied().unwrap_or(0) < 4 || b.is_empty() {
             out.push(o);
             continue;
@@ -947,6 +956,9 @@ pub fn compact_scene(v: &mut Value) {
                 let mut r = json!({"name": n, "count": 1, "last": n, "kind": o.get("type").or(o.get("kind")).cloned().unwrap_or(Value::Null)});
                 if let Some(c) = o.get("color") {
                     r["color"] = c.clone();
+                }
+                if let Some(c) = o.get("size").or(o.get("dimensions")) {
+                    r["size"] = c.clone();
                 }
                 r["min"] = json!(pos);
                 r["max"] = json!(pos);
@@ -976,7 +988,7 @@ pub fn compact_scene(v: &mut Value) {
             if c > 1 {
                 let (first, last) = (r["name"].as_str().unwrap_or("").to_string(), r["last"].as_str().unwrap_or("").to_string());
                 r["name"] = json!(format!("{first} .. {last}"));
-                r["note"] = json!("several parts; their centres are between min and max");
+                r["note"] = json!("identical copies (same size); their centres are between min and max");
             } else {
                 // A run of one: nothing was folded.
                 let m = r.as_object_mut().unwrap();
@@ -993,7 +1005,7 @@ pub fn compact_scene(v: &mut Value) {
         }
     }
     *objs = out;
-    v["objects_note"] = json!("Numbered parts are folded into one line each (name 'First .. Last', count, min/max centres). inspect with a name gives one object's full details.");
+    v["objects_note"] = json!("This scene is very big, so identical numbered copies are folded into one line each (name 'First .. Last', count, size, min/max centres). inspect with a name gives one object's full details.");
 }
 
 fn round_json(x: &mut Value) {
@@ -1049,6 +1061,10 @@ pub fn inspect_to_rb(nw: &Value) -> Value {
             }
             if let Some(s) = t.get("scale").and_then(v3) {
                 m.insert("scale".into(), j(scale_to_rb(s)));
+            }
+            // Real size in the world (after scale and edits), so the AI can line parts up.
+            if let Some(d) = o.get("dimensions").and_then(v3) {
+                m.insert("size".into(), j(scale_to_rb(d)));
             }
             if let Some(p) = o.get("parent") {
                 m.insert("parent".into(), p.clone());
@@ -1117,6 +1133,24 @@ pub fn inspect_to_rb(nw: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inspect_keeps_every_part_with_its_size() {
+        let objs: Vec<Value> = (0..80).map(|i| json!({"name": format!("Window{i}"), "type": "cube", "location": [i as f32, 0.0, 1.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0], "dimensions": [1.0, 0.1, 2.0], "color": "#ffffff"})).collect();
+        let mut r = inspect_to_rb(&json!({"objects": objs}));
+        compact_scene(&mut r);
+        let out = r["objects"].as_array().unwrap();
+        assert_eq!(out.len(), 80);
+        assert_eq!(out[5]["size"], json!([1.0, 2.0, 0.1]));
+        // Huge scenes still fold identical copies, keeping their size.
+        let objs: Vec<Value> = (0..200).map(|i| json!({"name": format!("Post{i}"), "type": "cube", "location": [i as f32, 0.0, 0.0], "dimensions": [0.2, 0.2, 1.0]})).collect();
+        let mut r = inspect_to_rb(&json!({"objects": objs}));
+        compact_scene(&mut r);
+        let out = r["objects"].as_array().unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0]["count"], json!(200));
+        assert!(out[0].get("size").is_some());
+    }
 
     fn close(a: Vec3, b: Vec3) -> bool {
         (a - b).length() < 1e-3
