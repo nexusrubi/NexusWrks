@@ -151,6 +151,8 @@ pub enum Action {
     UiBigger,
     UiSmaller,
     Splash,
+    Joystick,
+    AiOutput,
     Shortcuts,
     FrameAll,
     FrameSel,
@@ -274,9 +276,9 @@ impl OrbitView {
     pub fn default_view() -> Self {
         OrbitView {
             target: Vec3::ZERO,
-            yaw: -48.0,
-            pitch: 26.0,
-            dist: 15.0,
+            yaw: -42.0,
+            pitch: 14.0,
+            dist: 24.0,
             ortho: false,
             auto_ortho: false,
             cam_view: false,
@@ -661,8 +663,16 @@ pub struct App {
     pub toolbar_right: f32,
     /// Phone/tablet sizing (always on Android/iOS; NEXUS_MOBILE=1 previews it on desktop).
     pub mobile: bool,
+    /// On-screen joystick to move around the 3D view (on by default on phones and tablets).
+    pub joystick_on: bool,
+    /// The joystick is being held: (which control: 0 stick, 1 up, 2 down).
+    pub joy_hold: Option<u8>,
     // Files
     pub current_file: Option<String>,
+    /// What connected AIs are doing (aioutput.rs).
+    pub ai_feed: crate::aioutput::AiFeed,
+    /// Saved projects listed on the home screen (read when it opens).
+    pub home_files: Option<Vec<crate::files::FileEntry>>,
     pub text_input: String,
     pub text_purpose: crate::files::TextPurpose,
     pub open_confirm: Option<String>,
@@ -699,7 +709,7 @@ pub fn hit(r: Rect, p: Vec2) -> bool {
 
 impl App {
     pub fn new() -> Self {
-        let logo = Texture2D::from_file_with_format(include_bytes!("../assets/logo.png"), Some(ImageFormat::Png));
+        let logo = Texture2D::from_file_with_format(include_bytes!("../assets/logo_512.png"), Some(ImageFormat::Png));
         logo.set_filter(FilterMode::Linear);
         let logo_small = Texture2D::from_file_with_format(include_bytes!("../assets/logo_128.png"), Some(ImageFormat::Png));
         logo_small.set_filter(FilterMode::Linear);
@@ -772,7 +782,11 @@ impl App {
             nav_press: 0,
             toolbar_right: 50.0,
             mobile: IS_MOBILE || std::env::var("NEXUS_MOBILE").map_or(false, |v| v == "1"),
+            joystick_on: IS_MOBILE || std::env::var("NEXUS_MOBILE").map_or(false, |v| v == "1"),
+            joy_hold: None,
             current_file: None,
+            ai_feed: Default::default(),
+            home_files: None,
             text_input: String::new(),
             text_purpose: crate::files::TextPurpose::SaveAs,
             open_confirm: None,
@@ -873,7 +887,7 @@ impl App {
         }
         self.last_crash = Some(msg);
         if self.panic_streak == 1 || self.panic_streak == 3 {
-            self.toast("Something went wrong; NexusWorks caught it and kept going (Help > Copy crash report)");
+            self.toast("Something went wrong; Zalinius caught it and kept going (Help > Copy crash report)");
         }
     }
 
@@ -892,7 +906,7 @@ impl App {
         if self.frame_no == 30 {
             if let Some(e) = crate::crash::take_new() {
                 let short: String = e.chars().take(90).collect();
-                self.toast(format!("NexusWorks hit an error last time: {short} (Help > Copy crash report to send it)"));
+                self.toast(format!("Zalinius hit an error last time: {short} (Help > Copy crash report to send it)"));
             }
         }
         self.net_poll();
@@ -928,7 +942,8 @@ impl App {
         self.next_overlay_rects.clear();
         self.layer = 0;
         // The render screen is fullscreen: skip the editor so its depth buffer stays clean.
-        if self.modal != Modal::Render {
+        // The home screen is a page of its own: no editor behind it.
+        if self.modal != Modal::Render && self.modal != Modal::Splash {
             let t = std::time::Instant::now();
             self.draw_viewport();
             perf_log("viewport", t.elapsed().as_secs_f64());
@@ -1385,7 +1400,7 @@ impl App {
             Action::Open => self.open_browser(),
             Action::ExportObj => self.export_obj_ui(),
             Action::ExportRoblox => {
-                let n = self.current_file.clone().unwrap_or_else(|| "NexusWorks".into());
+                let n = self.current_file.clone().unwrap_or_else(|| "Zalinius".into());
                 self.begin_text(crate::files::TextPurpose::ExportRoblox, n);
             }
             Action::ConvertToMesh => {
@@ -1453,7 +1468,7 @@ impl App {
                 self.modal = Modal::RobloxCheck;
             }
             Action::ExportGlb => {
-                let n = self.current_file.clone().unwrap_or_else(|| "NexusWorks".into());
+                let n = self.current_file.clone().unwrap_or_else(|| "Zalinius".into());
                 match self.export_glb_named(&n, false) {
                     Ok(p) => self.toast(format!("Saved to {} - opens in Blender, Roblox Studio (Import 3D) and game engines", crate::files::nice_path(&p))),
                     Err(e) => self.toast(format!("Export failed: {e}")),
@@ -1702,6 +1717,14 @@ impl App {
             }
             Action::Splash => self.modal = Modal::Splash,
             Action::Shortcuts => self.modal = Modal::Shortcuts,
+            Action::Joystick => {
+                self.joystick_on = !self.joystick_on;
+                self.toast(if self.joystick_on { "Joystick on: drag it to move around" } else { "Joystick off" });
+            }
+            Action::AiOutput => {
+                self.ai_feed.open = !self.ai_feed.open;
+                self.ai_feed.scroll = 0.0;
+            }
             Action::FrameAll => self.frame_objects(false),
             Action::FrameSel => self.frame_objects(true),
             Action::ViewAxis(a) => self.view_axis(a),
@@ -1721,13 +1744,13 @@ impl App {
             Action::Play => self.playing = !self.playing,
             Action::SelAll => {
                 for o in &mut self.scene.objects {
-                    o.selected = o.visible;
+                    o.selected = o.visible && !o.locked;
                 }
             }
             Action::SelNone => self.scene.deselect_all(),
             Action::SelInvert => {
                 for o in &mut self.scene.objects {
-                    o.selected = !o.selected && o.visible;
+                    o.selected = !o.selected && o.visible && !o.locked;
                 }
             }
             Action::AddHumanRig => {
@@ -1897,8 +1920,7 @@ impl App {
     }
 
     fn load_demo(&mut self) {
-        let mut sc = Scene::default_scene();
-        sc.objects.retain(|o| o.kind != Kind::Cube);
+        let mut sc = Scene::camera_and_light();
         if let Some(cam) = sc.objects.iter_mut().find(|o| o.kind == Kind::Camera) {
             cam.pos = vec3(11.5, -10.8, 7.6);
         }
@@ -2638,7 +2660,7 @@ impl App {
         let s = self.s();
         let mut best: Option<(f32, usize)> = None;
         for (i, o) in self.scene.objects.iter().enumerate() {
-            if !o.visible {
+            if !o.visible || o.locked {
                 continue;
             }
             let m = o.matrix();
@@ -3156,11 +3178,12 @@ impl App {
     fn draw_scene_inner(&self, rv: &RenderView, mode: Shading, overlays: bool) {
         set_camera(&rv.cam);
         let mut batch = Batch::new();
-        if overlays {
+        let plate = overlays && self.has_baseplate();
+        if overlays && !plate {
             // Like Blender, the floor grid sits underneath everything (no depth writes).
             let gl = unsafe { get_internal_gl() };
             gl.quad_gl.depth_test(false);
-            self.draw_grid();
+            self.draw_grid(false);
             let gl = unsafe { get_internal_gl() };
             gl.quad_gl.depth_test(true);
         }
@@ -3252,6 +3275,10 @@ impl App {
                     self.draw_edit_3d(rv, &mut batch, o);
                 }
             } else if overlays {
+                // Character rig joints ("R6 Rig/Head") only show when selected: the body parts are what you see.
+                if o.kind == Kind::Empty && !o.selected && o.parent.is_some() && o.name.contains('/') {
+                    continue;
+                }
                 let col = if o.selected { sel_col } else { Color::new(0.0, 0.0, 0.0, 0.9) };
                 // (armatures are drawn separately)
                 let edges: Vec<(Vec3, Vec3)> = wire_shape(o.kind).iter().map(|(a, b)| (m.transform_point3(*a), m.transform_point3(*b))).collect();
@@ -3265,6 +3292,10 @@ impl App {
         }
         batch.flush();
         perf_log("objs", t_objs.elapsed().as_secs_f64());
+        if plate {
+            // Baseplate: the grid is painted on its top, hidden behind parts on it.
+            self.draw_grid(true);
+        }
         if self.game.is_some() {
             self.draw_players(&mut batch, rv);
         }
@@ -3327,20 +3358,56 @@ impl App {
         }
     }
 
-    fn draw_grid(&self) {
+    /// True when the scene has a visible, locked baseplate at the floor (the startup scene).
+    pub fn has_baseplate(&self) -> bool {
+        self.scene.objects.iter().any(|o| o.locked && o.visible && o.name.starts_with("Baseplate") && (o.pos.z + o.scale.z).abs() < 0.05)
+    }
+
+    fn draw_grid(&self, on_plate: bool) {
         let dist = if self.view.cam_view { 20.0 } else { self.view.dist };
         let ext = (dist * 2.5).clamp(12.0, 400.0);
-        let step = if ext > 120.0 { 10.0 } else { 1.0 };
+        let mut step = if ext > 120.0 { 10.0 } else { 1.0 };
+        if on_plate {
+            // Roblox-style 2 m tiles, only over the plate.
+            // Fewer, fainter lines far away so the plate doesn't shimmer.
+            step = if dist > 60.0 { 8.0 } else if dist > 30.0 { 4.0 } else { 2.0 };
+        }
         let n = (ext / step).ceil() as i32;
         let c = if self.view.cam_view { Vec3::ZERO } else { self.view.target };
         let cx = (c.x / step).round() * step;
         let cy = (c.y / step).round() * step;
         let top_view = self.view.ortho && self.view.pitch.abs() > 89.0;
         let side_view = self.view.ortho && self.view.pitch.abs() < 0.5 && self.view.axis_name.is_some();
-        let g = Theme::grid();
+        let g = if on_plate { Color::new(0.47, 0.46, 0.48, 1.0) } else { Theme::grid() };
+        let z = if on_plate { 0.004 } else { 0.0 };
         for i in -n..=n {
             let x = cx + i as f32 * step;
             let y = cy + i as f32 * step;
+            if on_plate {
+                let h = crate::scene::BASEPLATE_HALF;
+                let (y0, y1) = ((cy - ext).max(-h), (cy + ext).min(h));
+                let (x0, x1) = ((cx - ext).max(-h), (cx + ext).min(h));
+                // Lines fade out with distance from the view's centre (no shimmer far away).
+                let seg = |a: Vec3, b: Vec3| {
+                    let n = 10;
+                    for k in 0..n {
+                        let p0 = a.lerp(b, k as f32 / n as f32);
+                        let p1 = a.lerp(b, (k + 1) as f32 / n as f32);
+                        let d = ((p0 + p1) * 0.5 - vec3(c.x, c.y, 0.0)).length() / ext;
+                        let f = (1.0 - d * d).clamp(0.0, 1.0);
+                        if f > 0.02 {
+                            draw_line_3d(p0, p1, Color::new(g.r, g.g, g.b, f));
+                        }
+                    }
+                };
+                if x.abs() <= h && y0 < y1 {
+                    seg(vec3(x, y0, z), vec3(x, y1, z));
+                }
+                if y.abs() <= h && x0 < x1 {
+                    seg(vec3(x0, y, z), vec3(x1, y, z));
+                }
+                continue;
+            }
             let major = !top_view && ((x / step).round() as i32) % 10 == 0;
             let col_x = if x.abs() < 1e-4 { with_alpha(Theme::y(), 0.9) } else if major { lighten(g, 0.05) } else { g };
             draw_line_3d(vec3(x, cy - ext, 0.0), vec3(x, cy + ext, 0.0), col_x);

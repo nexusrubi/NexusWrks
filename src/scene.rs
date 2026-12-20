@@ -338,6 +338,10 @@ pub struct Object {
     /// keeps `local` (its transform relative to the parent) and follows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+    /// Can't be picked in the viewport (like a Roblox Studio Locked part); still
+    /// selectable from the Outliner.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
     /// Location, rotation (degrees), scale relative to the parent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local: Option<[Vec3; 3]>,
@@ -385,6 +389,7 @@ impl Object {
             uid: next_id(),
             rev: next_id(),
             parent: None,
+            locked: false,
             local: None,
             synced: None,
             sfx: None,
@@ -491,6 +496,11 @@ impl Object {
     }
 }
 
+/// Half the side of the startup baseplate in metres (a 128 m square).
+pub const BASEPLATE_HALF: f32 = 64.0;
+/// Where the startup sun sits: high in the south-east sky.
+pub const SUN_POS: Vec3 = Vec3::new(30.0, -25.0, 45.0);
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Scene {
     pub objects: Vec<Object>,
@@ -498,17 +508,42 @@ pub struct Scene {
 }
 
 impl Scene {
-    /// Blender-style startup scene: camera, cube, light.
+    /// Startup scene, like a fresh Roblox Studio baseplate: a big grey plate with
+    /// a grid, a spawn pad, the sun up in a daylight sky and a camera.
     pub fn default_scene() -> Self {
+        let mut cam = Object::new("Camera".into(), Kind::Camera);
+        cam.pos = vec3(14.0, -18.0, 9.0);
+        cam.rot = vec3(68.0, 0.0, 38.0);
+        let mut plate = Object::new("Baseplate".into(), Kind::Cube);
+        plate.scale = vec3(BASEPLATE_HALF, BASEPLATE_HALF, 0.5);
+        plate.pos = vec3(0.0, 0.0, -0.5);
+        plate.color = Color::from_rgba(99, 95, 98, 255);
+        plate.roughness = 0.9;
+        plate.locked = true;
+        let mut spawn = Object::new("SpawnLocation".into(), Kind::Cube);
+        spawn.scale = vec3(3.0, 3.0, 0.25);
+        spawn.pos = vec3(0.0, 0.0, 0.25);
+        spawn.color = Color::from_rgba(163, 162, 165, 255);
+        spawn.behaviors.push(crate::game::Behavior::Spawn);
+        spawn.selected = true;
+        let mut sun = Object::new("Sun".into(), Kind::Light);
+        sun.pos = SUN_POS;
+        sun.color = Color::from_rgba(255, 246, 226, 255);
+        // Far away, so bright enough to light the whole plate in Material view.
+        sun.energy = 150_000.0;
+        sun.radius = 2.0;
+        Scene { objects: vec![cam, plate, spawn, sun], active: Some(2) }
+    }
+
+    /// Just a camera and a light (for demos and game templates that build their own ground).
+    pub fn camera_and_light() -> Self {
         let mut cam = Object::new("Camera".into(), Kind::Camera);
         cam.pos = vec3(7.36, -6.93, 4.96);
         cam.rot = vec3(63.6, 0.0, 46.7);
-        let mut cube = Object::new("Cube".into(), Kind::Cube);
-        cube.selected = true;
         let mut light = Object::new("Light".into(), Kind::Light);
         light.pos = vec3(4.08, 1.0, 5.9);
         light.color = Color::from_rgba(255, 244, 214, 255);
-        Scene { objects: vec![cam, cube, light], active: Some(1) }
+        Scene { objects: vec![cam, light], active: None }
     }
 
     pub fn unique_name(&self, base: &str) -> String {

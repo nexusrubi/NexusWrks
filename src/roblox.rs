@@ -216,7 +216,7 @@ pub fn new_phrase() -> String {
     let mut raw = [0u8; 6];
     let _ = ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut raw);
     let words: Vec<&str> = raw.iter().map(|b| WORDS[*b as usize % WORDS.len()]).collect();
-    format!("nexusworks {}", words.join(" "))
+    format!("zalinius {}", words.join(" "))
 }
 
 fn now() -> u64 {
@@ -610,12 +610,12 @@ impl App {
             y += vr.h + gap;
         } else {
             // ---- step 1: who are you on Roblox?
-            for l in self.wrap("Link your Roblox account to show your Roblox profile in NexusWorks and to other players in Team Create.", fs, tw) {
+            for l in self.wrap("Link your Roblox account to show your Roblox profile in Zalinius and to other players in Team Create.", fs, tw) {
                 self.fonts.draw(&l, x, y + 8.0 * s, fs, Theme::text());
                 y += 20.0 * s;
             }
             y += gap;
-            for l in self.wrap("You never type your Roblox password here. Instead you put a short code in your profile's About, and NexusWorks checks it's there.", fs * 0.88, tw) {
+            for l in self.wrap("You never type your Roblox password here. Instead you put a short code in your profile's About, and Zalinius checks it's there.", fs * 0.88, tw) {
                 self.fonts.draw(&l, x, y + 8.0 * s, fs * 0.88, Theme::text_dim());
                 y += 18.0 * s;
             }
@@ -700,11 +700,11 @@ mod tests {
     #[test]
     fn codes() {
         let p = new_phrase();
-        assert!(p.starts_with("nexusworks "));
+        assert!(p.starts_with("zalinius "));
         assert_eq!(p.split(' ').count(), 7);
         assert!(!p.chars().any(|c| c.is_ascii_digit()));
         assert!(about_has_code(&format!("hi I build games!\n{}\nfollow me", p.to_uppercase()), &p));
-        assert!(about_has_code("NexusWorks:  apple, tiger river.", "nexusworks apple tiger river"));
+        assert!(about_has_code("Zalinius:  apple, tiger river.", "zalinius apple tiger river"));
         assert!(!about_has_code("nexusworks apple tiger", "nexusworks apple tiger river"));
         assert!(!about_has_code("anything", ""));
         assert_eq!(short_count(950), "950");

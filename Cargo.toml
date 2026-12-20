@@ -1,9 +1,9 @@
 [package]
 name = "nexusworks"
-version = "0.16.0"
+version = "0.17.0"
 edition = "2021"
 rust-version = "1.79"
-description = "NexusWorks - a Blender-style 3D creation app for phones, tablets and desktops"
+description = "Zalinius - a Blender-style 3D creation app for phones, tablets and desktops"
 license = "MIT"
 
 [dependencies]
@@ -40,9 +40,9 @@ opt-level = 2
 [package.metadata.android]
 # cargo quad-apk loads lib<last part of this ID>.so, so it must end in the crate name.
 package_name = "com.nexusworks.nexusworks"
-label = "NexusWorks"
-version_code = 29
-version_name = "0.16.0"
+label = "Zalinius"
+version_code = 30
+version_name = "0.17.0"
 res = "android/res"
 icon = "@mipmap/ic_launcher"
 min_sdk_version = 21

@@ -1,6 +1,6 @@
-//! Background AI building: AI apps keep building while NexusWorks is not on screen.
+//! Background AI building: AI apps keep building while Zalinius is not on screen.
 //!
-//! Phones stop drawing an app that is in the background, and NexusWorks did all its
+//! Phones stop drawing an app that is in the background, and Zalinius did all its
 //! work (AI jobs included) while drawing. Now:
 //! - Android: the event loop keeps calling `update()` while the app is minimized
 //!   (macroquad's `UPDATE_HOOK`, vendor/macroquad), and that runs AI jobs. A
@@ -8,7 +8,7 @@
 //!   process alive and the CPU awake while an AI is building.
 //! - iOS: a background task (`beginBackgroundTask`) gives the app extra time after it
 //!   leaves the screen, and AI jobs run on the main thread through GCD during it.
-//!   iOS ends that time after about 30 seconds; before then NexusWorks saves, ends the
+//!   iOS ends that time after about 30 seconds; before then Zalinius saves, ends the
 //!   task cleanly and sends a notification. Jobs that arrive later are kept by the
 //!   relay and run as soon as the app is opened (nothing is lost or done twice).
 //! Nothing here draws: jobs that need the GPU (screenshots, renders, texture paint)
@@ -128,7 +128,7 @@ impl App {
         self.mcp_poll();
         // Pictures need the screen: answer instead of leaving the AI waiting.
         for (id, _, reply) in std::mem::take(&mut self.pending_shots) {
-            let _ = reply.send(serde_json::json!({"jsonrpc": "2.0", "id": id, "result": {"content": [{"type": "text", "text": "NexusWorks is in the background, so no picture can be taken right now. Keep building and use scene_inspect to check; screenshots work again when the app is opened."}], "isError": true}}));
+            let _ = reply.send(serde_json::json!({"jsonrpc": "2.0", "id": id, "result": {"content": [{"type": "text", "text": "Zalinius is in the background, so no picture can be taken right now. Keep building and use scene_inspect to check; screenshots work again when the app is opened."}], "isError": true}}));
         }
         self.background_update(false);
         self.in_background = false;
@@ -147,7 +147,7 @@ impl App {
             let sh = self.hosted.shared.lock().unwrap();
             (sh.jobs_done, sh.jobs_failed, sh.last_job, sh.tasks.back().map(|t| t.what.clone()).unwrap_or_default(), sh.last_error.clone())
         };
-        // On whenever the AI link is on: the phone must keep NexusWorks running from the
+        // On whenever the AI link is on: the phone must keep Zalinius running from the
         // moment the user leaves, even if the AI has not sent anything yet (Android
         // freezes background apps within seconds, and the service can only be started
         // while the app is on screen).
@@ -176,7 +176,7 @@ impl App {
             if remaining < 8.0 {
                 if busy {
                     self.background_save(jobs);
-                    platform::notify("AI building paused", "iOS only gives apps a short time in the background. Open NexusWorks and the AI carries on - nothing is lost.");
+                    platform::notify("AI building paused", "iOS only gives apps a short time in the background. Open Zalinius and the AI carries on - nothing is lost.");
                 }
                 platform::end_keep_alive();
             }
@@ -206,7 +206,7 @@ impl App {
         if jobs > self.bg.jobs_at_bg && last_job.map_or(false, |t| t.elapsed() > Duration::from_secs(20)) && !self.bg.notified_done {
             self.bg.notified_done = true;
             let n = jobs - self.bg.jobs_at_bg;
-            platform::notify("AI finished building", &format!("{n} steps done while you were away. Open NexusWorks to see the result."));
+            platform::notify("AI finished building", &format!("{n} steps done while you were away. Open Zalinius to see the result."));
         }
         if jobs > self.bg.jobs_at_bg && busy && self.bg.notified_done {
             // More work after the last notice: notify again when it finishes.
@@ -502,7 +502,7 @@ impl App {
             &[
                 "Leave the app and the AI keeps going for as long as iOS allows",
                 "(about 30 s). Then it saves, notifies you, and carries on the",
-                "moment you open NexusWorks again - nothing is lost or done twice.",
+                "moment you open Zalinius again - nothing is lost or done twice.",
             ]
         } else {
             &[
@@ -566,7 +566,7 @@ impl App {
         for rx in [self.mcp.as_ref().and_then(|m| m.rx.as_ref()), self.hosted.rx.as_ref()].into_iter().flatten() {
             while let Ok(r) = rx.try_recv() {
                 let id = r.msg.get("id").cloned().unwrap_or(serde_json::Value::Null);
-                let _ = r.reply.send(serde_json::json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "Cancelled in NexusWorks by the user"}}));
+                let _ = r.reply.send(serde_json::json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "Cancelled in Zalinius by the user"}}));
                 n += 1;
             }
         }

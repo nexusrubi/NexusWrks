@@ -443,10 +443,10 @@ impl App {
         self.fonts.draw_fit("On Google: open a picture, long-press it, Copy image address. Or ask your AI: it can search and import pictures itself.", x, y + 10.0 * s, fs * 0.82, tw, Theme::text_dim());
         y += 28.0 * s;
         // From the documents folder.
-        self.section("Pictures in your NexusWorks folder", x, &mut y);
+        self.section("Pictures in your Zalinius folder", x, &mut y);
         let files = list_images();
         if files.is_empty() {
-            let where_ = if cfg!(target_os = "ios") { "Files app > On My iPhone > NexusWorks" } else { "the NexusWorks documents folder" };
+            let where_ = if cfg!(target_os = "ios") { "Files app > On My iPhone > Zalinius" } else { "the Zalinius documents folder" };
             self.fonts.draw_fit(&format!("None yet. Put PNG/JPEG/WebP pictures in {where_}."), x, y + 10.0 * s, fs * 0.9, tw, Theme::text_dim());
             y += 26.0 * s;
             self.fonts.draw_fit(&crate::files::docs_dir().display().to_string(), x, y + 10.0 * s, fs * 0.78, tw, Theme::text_dim());
@@ -562,9 +562,9 @@ impl App {
         let files = crate::model_import::list_models();
         if files.is_empty() {
             let where_ = if cfg!(target_os = "ios") {
-                "Files app > On My iPhone > NexusWorks".to_string()
+                "Files app > On My iPhone > Zalinius".to_string()
             } else if cfg!(target_os = "android") {
-                "Download (or Download/NexusWorks)".to_string()
+                "Download (or Download/Zalinius)".to_string()
             } else {
                 crate::files::nice_path(&crate::files::docs_dir())
             };

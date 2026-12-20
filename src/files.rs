@@ -95,10 +95,15 @@ pub fn docs_dir() -> PathBuf {
     } else {
         let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE"));
         if let Ok(h) = home {
-            candidates.push(PathBuf::from(h).join("Documents").join("NexusWorks"));
+            // Saves from before the rename stay where they are.
+            let old = PathBuf::from(&h).join("Documents").join("NexusWorks");
+            if old.is_dir() {
+                candidates.push(old);
+            }
+            candidates.push(PathBuf::from(h).join("Documents").join("Zalinius"));
         }
     }
-    candidates.push(std::env::temp_dir().join("NexusWorks"));
+    candidates.push(std::env::temp_dir().join("Zalinius"));
     for c in &candidates {
         if writable(c) {
             return c.clone();
@@ -123,8 +128,8 @@ fn public_names() -> &'static std::sync::Mutex<std::collections::HashMap<PathBuf
 pub fn publish_export(paths: &[PathBuf]) {
     use crate::share::Published;
     let label = match crate::share::publish(paths) {
-        Published::Downloads(_) => Some(("Downloads/NexusWorks/".to_string(), true)),
-        Published::SaveSheet => Some(("Files > On My iPhone > NexusWorks/".to_string(), true)),
+        Published::Downloads(_) => Some(("Downloads/Zalinius/".to_string(), true)),
+        Published::SaveSheet => Some(("Files > On My iPhone > Zalinius/".to_string(), true)),
         Published::Failed(e) => Some((format!("the app folder (couldn't copy to Downloads: {e}) "), false)),
         Published::None => None,
     };
@@ -147,7 +152,7 @@ pub fn write_export(file: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     Ok(p)
 }
 
-/// A short, readable place for a toast: "Downloads/NexusWorks/house.rbxm".
+/// A short, readable place for a toast: "Downloads/Zalinius/house.rbxm".
 pub fn nice_path(p: &Path) -> String {
     if let Some(n) = public_names().lock().ok().and_then(|m| m.get(p).cloned()) {
         return n;
@@ -178,6 +183,7 @@ pub fn clean_name(name: &str) -> String {
     }
 }
 
+#[derive(Clone)]
 pub struct FileEntry {
     pub name: String,
     pub modified: u64,
@@ -205,7 +211,7 @@ pub fn list_files() -> Vec<FileEntry> {
     v
 }
 
-fn ago(secs: u64) -> String {
+pub fn ago(secs: u64) -> String {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let d = now.saturating_sub(secs);
     match d {
@@ -218,7 +224,7 @@ fn ago(secs: u64) -> String {
 
 /// Wavefront OBJ of all visible mesh objects (modifiers applied, world space, Z-up → Y-up).
 pub fn obj_text(app: &App) -> String {
-    let mut out = String::from("# NexusWorks OBJ export\n");
+    let mut out = String::from("# Zalinius OBJ export\n");
     let mut base = 1usize;
     for o in &app.scene.objects {
         if !o.visible || o.mesh.is_none() {
@@ -294,7 +300,7 @@ impl App {
     pub fn load_prefs(&mut self) {
         let Ok(t) = std::fs::read_to_string(docs_dir().join(".prefs.json")) else { return };
         let Ok(p) = serde_json::from_str::<Prefs>(&t) else { return };
-        crate::gfx::set_theme(if p.style_v < 1 { crate::gfx::BLOCKY } else { p.theme });
+        crate::gfx::set_theme(if p.style_v < 2 { crate::gfx::STUDIO } else { p.theme });
         if let Some(z) = p.ui_zoom {
             self.ui_zoom = z.clamp(0.6, 2.0);
         }
@@ -336,7 +342,7 @@ impl App {
             hosted_token: self.hosted.session.token.clone(),
             hosted_owner: self.hosted.session.owner.clone(),
             hosted_link: self.hosted.session.link.clone(),
-            style_v: 1,
+            style_v: 2,
         };
         if let Ok(t) = serde_json::to_string(&p) {
             let _ = std::fs::write(docs_dir().join(".prefs.json"), t);
@@ -345,7 +351,7 @@ impl App {
 
     pub fn to_save_file(&self) -> SaveFile {
         SaveFile {
-            app: "NexusWorks".into(),
+            app: "Zalinius".into(),
             version: 1,
             scene: self.scene_at_rest(),
             frame: self.frame,
@@ -377,7 +383,7 @@ impl App {
         let name = clean_name(name);
         let path = docs_dir().join(format!("{name}.{EXT}"));
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let f: SaveFile = serde_json::from_str(&text).map_err(|e| format!("Not a NexusWorks file: {e}"))?;
+        let f: SaveFile = serde_json::from_str(&text).map_err(|e| format!("Not a Zalinius file: {e}"))?;
         if self.game.is_some() {
             self.game_stop(true);
         }
@@ -793,7 +799,7 @@ impl App {
                 self.fonts.draw_fit(&status, x + 16.0 * s, y, fs, tw - 16.0 * s, Theme::text());
                 y += 24.0 * s;
                 let on = self.hosted.on;
-                if self.checkbox(Rect::new(x, y, tw, rh), "Let AI apps control NexusWorks", on) {
+                if self.checkbox(Rect::new(x, y, tw, rh), "Let AI apps control Zalinius", on) {
                     self.hosted.on = !on;
                     if self.hosted.on {
                         self.hosted.start();
@@ -825,7 +831,7 @@ impl App {
                 for (i, line) in [
                     "Paste the link into ChatGPT, Claude, Gemini, Grok",
                     "or Claude Code as a custom MCP connector.",
-                    "Works from anywhere, even with NexusWorks in the background.",
+                    "Works from anywhere, even with Zalinius in the background.",
                     "Anyone with the link can edit your scene.",
                 ]
                 .iter()
@@ -885,11 +891,11 @@ impl App {
                 self.fonts.draw("Connect an AI agent:", x, y, fs * 0.85, Theme::text_dim());
                 y += 16.0 * s;
                 if self.button(Rect::new(x, y, bw, rh), "Copy Claude command", false) {
-                    let cmd = format!("claude mcp add --transport http nexusworks \"{url}\"");
+                    let cmd = format!("claude mcp add --transport http zalinius \"{url}\"");
                     self.copy_to_clipboard(&cmd, "Command copied - paste it in a terminal", running);
                 }
                 if self.button(Rect::new(x + bw + 8.0 * s, y, bw, rh), "Copy JSON config", false) {
-                    let json = format!("{{\n  \"mcpServers\": {{\n    \"nexusworks\": {{ \"type\": \"http\", \"url\": \"{url}\" }}\n  }}\n}}");
+                    let json = format!("{{\n  \"mcpServers\": {{\n    \"zalinius\": {{ \"type\": \"http\", \"url\": \"{url}\" }}\n  }}\n}}");
                     self.copy_to_clipboard(&json, "JSON config copied (Cursor, Claude Desktop, ...)", running);
                 }
                 y += rh + 10.0 * s;

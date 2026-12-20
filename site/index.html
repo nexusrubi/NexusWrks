@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>NexusWorks: 3D studio and game maker for phone and PC</title>
-<meta name="description" content="NexusWorks is a free Blender-style 3D studio and game maker for Android, iPhone, iPad and Windows. Model, sculpt, paint, rig, animate and render, then press Play and build multiplayer games with friends.">
-<meta property="og:title" content="NexusWorks">
+<title>Zalinius: 3D studio and game maker for phone and PC</title>
+<meta name="description" content="Zalinius is a free Blender-style 3D studio and game maker for Android, iPhone, iPad and Windows. Model, sculpt, paint, rig, animate and render, then press Play and build multiplayer games with friends.">
+<meta property="og:title" content="Zalinius">
 <meta property="og:description" content="A Blender-style 3D studio and game maker in your pocket. Free for Android, iPhone, iPad and Windows.">
 <meta property="og:image" content="img/hero.jpg">
 <meta name="theme-color" content="#0a0b0d">
@@ -49,7 +49,7 @@ nav.solid { background: rgba(10,11,13,.82); backdrop-filter: saturate(160%) blur
 nav .wrap { display: flex; align-items: center; gap: 28px; height: 64px; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 750; font-size: 18px; }
 .brand:hover { text-decoration: none; }
-.brand img { width: 34px; height: 34px; border-radius: 9px; box-shadow: 0 0 0 1px rgba(255,255,255,.08); }
+.brand img { width: 34px; height: 34px; }
 nav .links { display: flex; gap: 26px; font-size: 15px; margin-left: 12px; }
 nav .links a { color: var(--dim); }
 nav .links a:hover { color: var(--text); text-decoration: none; }
@@ -80,7 +80,7 @@ nav .cta { margin-left: auto; }
   background-image: linear-gradient(rgba(255,255,255,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.05) 1px, transparent 1px);
   background-size: 56px 56px; mask-image: radial-gradient(60% 55% at 50% 30%, #000, transparent 80%); -webkit-mask-image: radial-gradient(60% 55% at 50% 30%, #000, transparent 80%); }
 @keyframes drift { to { transform: translate3d(3%, 4%, 0) scale(1.06); } }
-.hero .logo { width: 104px; height: 104px; margin: 0 auto 26px; border-radius: 26px; box-shadow: 0 0 0 1px rgba(255,255,255,.1), 0 20px 60px -10px rgba(79,140,255,.55); }
+.hero .logo { width: 104px; height: 104px; margin: 0 auto 26px; filter: drop-shadow(0 14px 34px rgba(30,160,255,.55)); }
 .pill { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--dim); background: rgba(255,255,255,.04); border: 1px solid var(--line2); border-radius: 99px; padding: 6px 14px 6px 8px; margin-bottom: 26px; }
 .pill b { color: #fff; background: var(--blue); border-radius: 99px; padding: 2px 9px; font-size: 12px; font-weight: 650; }
 .hero h1 { font-size: clamp(40px, 7.4vw, 86px); line-height: 1.02; margin: 0 auto 22px; max-width: 13ch; letter-spacing: -.035em; font-weight: 800; }
@@ -235,7 +235,7 @@ footer .sp { margin-left: auto; }
 
 .split > *, .panel > *, .grid > *, .dl > *, .steps > * { min-width: 0; }
 html { overflow-x: hidden; }
-@media (max-width: 700px) { .hero { padding-top: 110px; } .hero .logo { width: 84px; height: 84px; border-radius: 22px; } h2 { font-size: 32px; } }
+@media (max-width: 700px) { .hero { padding-top: 110px; } .hero .logo { width: 84px; height: 84px; } h2 { font-size: 32px; } }
 
 /* ---------- update banner ---------- */
 .upd { display: grid; grid-template-columns: 1.1fr 1fr; gap: 0; border: 1px solid rgba(79,140,255,.35); border-radius: 26px; overflow: hidden;
@@ -291,7 +291,7 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
 .mnav a:hover { text-decoration: none; color: var(--blue2); }
 .mbar { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 48; display: none; align-items: center; gap: 12px; padding: 10px 10px 10px 14px; border-radius: 18px; background: rgba(21,23,27,.94); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid var(--line2); box-shadow: 0 20px 50px -10px rgba(0,0,0,.8); transform: translateY(140%); transition: transform .3s ease; }
 .mbar.show { transform: none; }
-.mbar img { width: 36px; height: 36px; border-radius: 9px; }
+.mbar img { width: 36px; height: 36px; }
 .mbar .t { flex: 1; line-height: 1.2; font-weight: 650; font-size: 15px; min-width: 0; }
 .mbar .t small { display: block; color: var(--dim); font-weight: 450; font-size: 12.5px; }
 @media (max-width: 860px) { .mbar { display: flex; } }
@@ -319,7 +319,7 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
 
 <nav id="nav">
   <div class="wrap">
-    <a class="brand" href="#top"><img src="img/logo.png" alt="">NexusWorks</a>
+    <a class="brand" href="#top"><img src="img/logo.png" alt="">Zalinius</a>
     <div class="links">
       <a href="#new">What's new</a>
       <a href="#builds">Builds</a>
@@ -348,7 +348,7 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
 </div>
 <div class="mbar" id="mbar">
   <img src="img/logo.png" alt="">
-  <span class="t">NexusWorks <span id="mbar-ver">0.16.0</span><small id="mbar-os">Free download</small></span>
+  <span class="t">Zalinius <span id="mbar-ver">0.17.0</span><small id="mbar-os">Free download</small></span>
   <a class="btn go small" id="mbar-dl" href="#download">Download</a>
 </div>
 <button class="totop" id="totop" aria-label="Back to top"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg></button>
@@ -357,10 +357,10 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
 <!-- ================= HERO ================= -->
 <header class="hero" id="top">
   <div class="wrap">
-    <img class="logo" src="img/logo.png" alt="NexusWorks logo" width="104" height="104">
-    <a class="pill" href="#new" style="text-decoration:none"><b id="ver">v0.16.0</b> <span id="pill-t">New: AI textures, curved shapes and one-command animations</span> →</a>
+    <img class="logo" src="img/logo.png" alt="Zalinius logo" width="104" height="104">
+    <a class="pill" href="#new" style="text-decoration:none"><b id="ver">v0.17.0</b> <span id="pill-t">New: NexusWorks is now Zalinius, with a Studio-style editor, baseplate, AI Output and joystick</span> →</a>
     <h1>Make 3D. <span class="grad">Make games.</span> Anywhere.</h1>
-    <p class="lead">NexusWorks is a free, Blender-style 3D studio with a built-in game maker. Model, sculpt, paint, rig and animate on your phone or PC, then press Play and build multiplayer games together with friends.</p>
+    <p class="lead">Zalinius is a free, Blender-style 3D studio with a built-in game maker. Model, sculpt, paint, rig and animate on your phone or PC, then press Play and build multiplayer games together with friends.</p>
     <div class="btns">
       <a class="btn go" id="hero-dl" href="#download">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>
@@ -376,10 +376,10 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
 
     <div class="stage rv">
       <div class="window">
-        <div class="bar"><i></i><i></i><i></i><span>NexusWorks: Lava Obby (2 players)</span></div>
-        <img src="img/hero.jpg" alt="Two players in a NexusWorks multiplayer game with fire and smoke effects" width="1400" height="860">
+        <div class="bar"><i></i><i></i><i></i><span>Zalinius: Lava Obby (2 players)</span></div>
+        <img src="img/hero.jpg" alt="Two players in a Zalinius multiplayer game with fire and smoke effects" width="1400" height="860">
       </div>
-      <div class="phone"><img src="img/phone.jpg" alt="NexusWorks editor on an iPhone" width="507" height="1100"></div>
+      <div class="phone"><img src="img/phone.jpg" alt="Zalinius editor on an iPhone" width="507" height="1100"></div>
     </div>
 
     <div class="stats rv">
@@ -396,10 +396,16 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
   <div class="wrap">
     <div class="upd rv">
       <div class="l">
-        <div class="vbadge"><b id="new-ver">Version 0.16.0</b><span class="kicker" style="margin:0">Latest update</span><span id="new-date">Released December 20, 2026</span></div>
+        <div class="vbadge"><b id="new-ver">Version 0.17.0</b><span class="kicker" style="margin:0">Latest update</span><span id="new-date">Released December 20, 2026</span></div>
         <h2>Model like Blender, <span class="muted">find every export.</span></h2>
         <p class="lead" style="font-size:16.5px">The mesh tools Blender modelers use every day: inset, bevel, loop cut, bridge, spin, booleans, join, set origin, apply transform and the 3D cursor. And exports now show up in your phone's Files app.</p>
         <ul class="ticks">
+          <li><b>New in 0.17.0, we're Zalinius:</b> NexusWorks has a new name and a new logo. Your saved projects carry over.</li>
+          <li><b>New in 0.17.0, home screen:</b> a page of its own to start a baseplate, a game or the demo, open recent projects, play multiplayer or connect an AI.</li>
+          <li><b>New in 0.17.0, Studio look:</b> a clean grey editor with blue highlights, and new projects start on a grey baseplate with a grid, a spawn pad, a blue daylight sky and the sun.</li>
+          <li><b>New in 0.17.0, AI Output:</b> see what your AI is doing as it works. Each step pops up like a notification ("Added Roof", "Textured Wall", "Built 37 things"), mistakes show in red, and tapping one opens the full log.</li>
+          <li><b>New in 0.17.0, joystick:</b> on phones and tablets, drag the on-screen stick to move around your build and hold the arrows to go up or down (View > Joystick to turn it on or off).</li>
+          <li><b>New in 0.17.0, better characters:</b> R6 and R15 characters now have the classic rounded head and a smiling face, without joint lines in the way.</li>
           <li><b>New in 0.16.0, AI textures:</b> your AI can give any part a real texture by name: wood, planks, brick, stone, concrete, metal, rust, marble, tiles, grass, dirt, sand, fabric, carbon, camo, scales, roof, leather, ice, lava and more, in any two colours and tile size.</li>
           <li><b>New in 0.16.0, better AI modeling:</b> curved pipes, cables and tails (sweep), round vases, bottles and wheels (lathe), and any flat outline pushed into 3D (extrude), so AI builds are no longer only boxes.</li>
           <li><b>New in 0.16.0, AI animation:</b> one command animates parts: doors that swing on their hinge, spin, bob, bounce, pulse, shake, swing, slide, drop in, pop in, orbit, follow a path, wobble, flip, hover and look around, with timing, repeats and stagger.</li>
@@ -411,8 +417,8 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
           <li><b>New in 0.14.0, labels everywhere:</b> every toolbar button now says what it does (Select, Move, Add, Extrude, Zoom, Pan...)</li>
           <li><b>New in 0.13.1, smooth on phones:</b> no more 30 FPS cap. Phones now run at 60 FPS, and 90/120 Hz screens (iPhone Pro, Galaxy, Pixel...) run at their full speed. The FPS shows in the corner of the 3D view</li>
           <li><b>New in 0.13.1, fewer crashes:</b> big scenes and heavy meshes no longer close the app on Android and iPhone (the app now has 8x more working memory for deep jobs), and phones skip a graphics setting some Android GPUs failed on</li>
-          <li><b>New in 0.13.1, faster AI:</b> NexusWorks answers your AI several times faster between steps. Scene checks are up to 30x smaller, so ChatGPT reads them in seconds instead of minutes. One wrong step no longer throws away a whole build: the rest is kept and only the bad step is sent back. The AI can also boolean, join, set origin and apply transforms inside one batch</li>
-          <li><b>Exports in your Files app:</b> on Android, exports go into <b>Downloads/NexusWorks</b> through Android's own Downloads system, so they appear in the Files app straight away. On iPhone and iPad a <b>Save to Files</b> sheet opens so you choose where it goes (it also stays in Files → On My iPhone → NexusWorks)</li>
+          <li><b>New in 0.13.1, faster AI:</b> Zalinius answers your AI several times faster between steps. Scene checks are up to 30x smaller, so ChatGPT reads them in seconds instead of minutes. One wrong step no longer throws away a whole build: the rest is kept and only the bad step is sent back. The AI can also boolean, join, set origin and apply transforms inside one batch</li>
+          <li><b>Exports in your Files app:</b> on Android, exports go into <b>Downloads/Zalinius</b> through Android's own Downloads system, so they appear in the Files app straight away. On iPhone and iPad a <b>Save to Files</b> sheet opens so you choose where it goes (it also stays in Files → On My iPhone → Zalinius)</li>
           <li><b>Blender-style Edit Mode tools:</b> Inset (I), Bevel (Ctrl B), Loop Cut (Ctrl R), Bridge Edge Loops, Spin (lathe around the 3D cursor), Poke, Duplicate (Shift D), Separate (P), Merge by Distance, Dissolve Faces and Vertices, Triangulate (Ctrl T), Tris to Quads (Alt J), Recalculate Normals (Shift N), Smooth and Randomize</li>
           <li><b>Adjust Last Operation:</b> after an inset, bevel, loop cut or spin, a small panel lets you change the width, cuts or steps and see it update, just like Blender's F9 panel</li>
           <li><b>Better selecting:</b> Select Linked (Ctrl L), Edge Loops (Alt click), Select More and Less (Ctrl + / Ctrl −)</li>
@@ -421,8 +427,8 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
           <li><b>4 new modifiers:</b> Bevel (rounds sharp edges), Wireframe, Weld and Triangulate</li>
           <li><b>On phones:</b> the wrench button in Edit Mode opens every mesh tool, and in Object Mode it opens Boolean, Join and Set Origin. All of them are in the Tools window search too</li>
           <li><b>AI builds with them:</b> your AI can now inset, bevel, loop cut, spin and boolean-cut models through MCP, so it can make cleaner, more detailed models</li>
-          <li><b>Split screen works:</b> on Android and iPad you can use split screen, pop-up view or Slide Over and NexusWorks keeps running instead of closing. The layout adapts to tall, narrow windows</li>
-          <li><b>Exports you can find:</b> on Android, exports now go to <b>Download/NexusWorks</b> (the old folder was hidden on new phones). The message after exporting shows exactly where the file went</li>
+          <li><b>Split screen works:</b> on Android and iPad you can use split screen, pop-up view or Slide Over and Zalinius keeps running instead of closing. The layout adapts to tall, narrow windows</li>
+          <li><b>Exports you can find:</b> on Android, exports now go to <b>Download/Zalinius</b> (the old folder was hidden on new phones). The message after exporting shows exactly where the file went</li>
           <li><b>Lighter Roblox files:</b> flat rectangles export as one part instead of four wedges and detailed meshes share a budget, so a furnished house went from about 64,000 parts to about 15,000 and opens smoothly in Studio</li>
           <li><b>R15 characters:</b> Add → Roblox R15 Character: 15 parts with elbows, wrists, knees and ankles. All 9 animations work on R15 (elbows and knees bend with the walk), and it exports with Humanoid, Motor6Ds and the animation, next to the classic R6</li>
           <li><b>Import .rbxm, .rbxmx, .glb and .obj:</b> File → Import Model. Roblox models keep their parts, wedges, balls, cylinders and Model groups; glTF models keep their colours and textures. Drop files on the window on PC</li>
@@ -431,11 +437,11 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
           <li><b>Roblox Check:</b> Tools → Roblox Check tells you what will lag or break in Studio (too many parts, huge or tiny parts, dense meshes) and how to fix it</li>
           <li><b>New blocky look:</b> square, bevelled buttons and a pixel font, the new default. Other themes are still in Preferences</li>
           <li><b>Faster textured models:</b> the 3D view no longer copies every texture's coordinates each frame</li>
-          <li><b>Image importing:</b> Add → Image. Paste a picture's link (long-press it on Google → Copy image address) or pick one from your NexusWorks folder. Use it as a picture or poster, a reference board to build over, a texture on an object, a 3D logo cut out of the picture, or terrain where brighter is higher. Your AI can find pictures on Google and import them itself</li>
+          <li><b>Image importing:</b> Add → Image. Paste a picture's link (long-press it on Google → Copy image address) or pick one from your Zalinius folder. Use it as a picture or poster, a reference board to build over, a texture on an object, a 3D logo cut out of the picture, or terrain where brighter is higher. Your AI can find pictures on Google and import them itself</li>
           <li><b>Mesh Generator for Roblox:</b> Add → Mesh Generator makes rocks, crystals, trees, bushes, mushrooms, swords, axes, terrain, islands, clouds, gems, vases, barrels, coins, hearts and stars. Each is one mesh with its colours baked in (one MeshPart), and every tap makes a new variation</li>
           <li><b>Roblox mesh export:</b> turn anything, even a whole house, into one Roblox mesh: .obj + texture, automatically kept under Roblox's 20,000-triangle limit. In Studio use Import 3D. Or join the parts into one mesh right in the app</li>
           <li><b>Find any tool:</b> the Tools button (F3 on PC) opens every tool by name, in sections, with a short note on what each does, and a search box: type "mirror", "sculpt" or "roblox"</li>
-          <li><b>Fewer crashes:</b> an error no longer closes the app. NexusWorks catches it and keeps going, uses less memory for undo, and frees pictures you delete. If something does go wrong, Help → Copy Crash Report gives a report you can send</li>
+          <li><b>Fewer crashes:</b> an error no longer closes the app. Zalinius catches it and keeps going, uses less memory for undo, and frees pictures you delete. If something does go wrong, Help → Copy Crash Report gives a report you can send</li>
           <li><b>New phone layout:</b> one icon bar on top, big Outliner, Properties, Add, Tools, AI and Play buttons on the side, and panels that float over the 3D view only when you open them. The 3D view gets the whole screen</li>
           <li><b>Much faster:</b> the 3D view is now lit by the graphics chip, so big scenes stay smooth (about 5 times less work per frame)</li>
           <li><b>Export to Roblox:</b> File → Export to Roblox saves an .rbxm you open in Roblox Studio with Insert from File. Every shape comes along, and R6 characters arrive rigged, with their animation</li>
@@ -453,7 +459,7 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
           <a class="btn" href="#changes">All updates</a>
         </div>
       </div>
-      <div class="r"><img src="img/build-inside.jpg" alt="A NexusWorks house with the roof taken off, showing the furnished living room, bedroom and kitchen" loading="lazy" width="1280" height="720"></div>
+      <div class="r"><img src="img/build-inside.jpg" alt="A Zalinius house with the roof taken off, showing the furnished living room, bedroom and kitchen" loading="lazy" width="1280" height="720"></div>
     </div>
     <div class="howup rv">
       <div><b>Updating on Android</b>Download the new APK and tap Install. If Android says it can't install over the old app, uninstall the old one first (save any scenes you want to keep).</div>
@@ -472,9 +478,9 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
       <p class="lead">Builds are complete, detailed models made of real parts you can still edit. Drop one in from <b>Add → Builds</b>, or just ask your AI.</p>
     </div>
     <div class="gal rv">
-      <figure><img src="img/build-house.jpg" alt="A two-storey NexusWorks house with a garden, trees, a street lamp, a fence and a car" loading="lazy" width="1280" height="720"><figcaption>A 2-storey house, tree, pine, car, street lamp and fence: six builds</figcaption></figure>
-      <figure><img src="img/build-inside.jpg" alt="Inside a NexusWorks house: sofa, TV, bed, kitchen and stairs" loading="lazy" width="1280" height="720"><figcaption>Take the roof off: every room is furnished</figcaption></figure>
-      <figure><img src="img/build-world.jpg" alt="A castle, bridge, obby course, market stall and block stacks built in NexusWorks" loading="lazy" width="1280" height="720"><figcaption>Castle, bridge, obby course, market stall and blocks</figcaption></figure>
+      <figure><img src="img/build-house.jpg" alt="A two-storey Zalinius house with a garden, trees, a street lamp, a fence and a car" loading="lazy" width="1280" height="720"><figcaption>A 2-storey house, tree, pine, car, street lamp and fence: six builds</figcaption></figure>
+      <figure><img src="img/build-inside.jpg" alt="Inside a Zalinius house: sofa, TV, bed, kitchen and stairs" loading="lazy" width="1280" height="720"><figcaption>Take the roof off: every room is furnished</figcaption></figure>
+      <figure><img src="img/build-world.jpg" alt="A castle, bridge, obby course, market stall and block stacks built in Zalinius" loading="lazy" width="1280" height="720"><figcaption>Castle, bridge, obby course, market stall and blocks</figcaption></figure>
     </div>
     <div class="bgroups rv">
       <div class="fc"><div class="ic c-orange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg></div><h3>Houses</h3><p>1 to 5 floors with stairs, glass windows, doors, a porch, a chimney and a garden. Choose the size, roof and colours.</p>
@@ -676,7 +682,7 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
         <ul class="ticks" style="margin-top:24px">
           <li><b>Log in with Discord:</b> play with your Discord name and avatar</li>
           <li><b>Discord-only rooms:</b> hosts can let in only players who are logged in</li>
-          <li><b>From anywhere:</b> games go through the NexusWorks relay on Cloudflare, nothing to set up</li>
+          <li><b>From anywhere:</b> games go through the Zalinius relay on Cloudflare, nothing to set up</li>
           <li><b>Game codes:</b> share a short code, or post it to your Discord server in one tap</li>
         </ul>
       </div>
@@ -694,12 +700,12 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
 <section id="mobile">
   <div class="wrap split">
     <div class="rv" style="position:relative">
-      <div class="frame" style="border-radius:28px; padding:8px; background:#1c1d21"><img src="img/land.jpg" alt="NexusWorks in landscape on an iPhone" loading="lazy" style="border-radius:21px"></div>
+      <div class="frame" style="border-radius:28px; padding:8px; background:#1c1d21"><img src="img/land.jpg" alt="Zalinius in landscape on an iPhone" loading="lazy" style="border-radius:21px"></div>
     </div>
     <div class="rv">
       <div class="kicker" style="color:#4fd788">Made for phones</div>
       <h2>Feels at home <span class="muted">in your hand.</span></h2>
-      <p class="lead">NexusWorks isn't a desktop app squeezed onto a phone. Every panel is sized in real points, so it looks right from compact phones to a Pro Max or a tablet.</p>
+      <p class="lead">Zalinius isn't a desktop app squeezed onto a phone. Every panel is sized in real points, so it looks right from compact phones to a Pro Max or a tablet.</p>
       <ul class="ticks" style="margin-top:24px">
         <li>Tap to select, one finger to orbit, pinch to zoom, two fingers to pan</li>
         <li>Stays clear of the notch, Dynamic Island and home bar</li>
@@ -728,7 +734,7 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
       </div>
       <ul class="ticks" style="margin-top:24px">
         <li><b>Anywhere:</b> tap the purple <b>AI</b> button in the top bar, turn it on, tap <b>Copy link</b> and add it to your AI as a custom MCP connector. Works on phone and PC, no setup</li>
-        <li><b>Keep NexusWorks on screen</b> while the AI builds (split screen on a phone, or use a PC). A phone pauses apps in the background</li>
+        <li><b>Keep Zalinius on screen</b> while the AI builds (split screen on a phone, or use a PC). A phone pauses apps in the background</li>
         <li><b>On this computer:</b> <b>Preferences → Local MCP</b> runs a server on your own device for Claude Code, Cursor and other desktop tools</li>
         <li>Your link is private: tap <b>New link</b> any time to switch the old one off</li>
       </ul>
@@ -755,7 +761,7 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
   <div class="wrap">
     <div class="center rv">
       <div class="kicker" style="color:#4fd788">Download</div>
-      <h2>Get NexusWorks. <span class="muted">It's free.</span></h2>
+      <h2>Get Zalinius. <span class="muted">It's free.</span></h2>
       <p class="lead">No account needed to create. Pick your device below. We've highlighted the one you're on.</p>
     </div>
     <div class="dl rv" id="dl">
@@ -764,13 +770,13 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
         <div class="os"><svg viewBox="0 0 24 24" fill="#3ddc84"><path d="M17.6 9.48 19.44 6.3a.38.38 0 0 0-.66-.38l-1.87 3.23a11.6 11.6 0 0 0-9.82 0L5.22 5.92a.38.38 0 1 0-.66.38L6.4 9.48A10.8 10.8 0 0 0 1 18h22a10.8 10.8 0 0 0-5.4-8.52ZM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Z"/></svg></div>
         <h3>Android</h3>
         <p class="req">Android 5.0 or newer · phones and tablets</p>
-        <a class="btn go" id="dl-android" href="downloads/NexusWorks.apk" download>
+        <a class="btn go" id="dl-android" href="downloads/Zalinius.apk" download>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>Download APK</a>
         <div class="meta" id="size-android"></div>
         <ol>
           <li>Tap <b>Download APK</b>, then open the file.</li>
           <li>If asked, allow your browser to <b>install unknown apps</b>.</li>
-          <li>Tap <b>Install</b>. NexusWorks appears on your home screen.</li>
+          <li>Tap <b>Install</b>. Zalinius appears on your home screen.</li>
         </ol>
       </div>
 
@@ -779,7 +785,7 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
         <div class="os"><svg viewBox="0 0 24 24" fill="#f2f2f2"><path d="M16.37 12.6c-.02-2.36 1.93-3.5 2.02-3.55a4.35 4.35 0 0 0-3.42-1.85c-1.45-.15-2.84.86-3.58.86-.74 0-1.88-.84-3.09-.82A4.58 4.58 0 0 0 4.43 9.6c-1.65 2.86-.42 7.080 1.18 9.4.79 1.130 1.72 2.4 2.94 2.36 1.18-.05 1.63-.76 3.06-.76 1.42 0 1.83.76 3.08.74 1.27-.02 2.07-1.15 2.84-2.29a10.1 10.1 0 0 0 1.29-2.65 4.1 4.1 0 0 1-2.45-3.8ZM14.03 5.68A4.17 4.17 0 0 0 15 2.7a4.25 4.25 0 0 0-2.75 1.42 3.97 3.97 0 0 0-1 2.89 3.5 3.5 0 0 0 2.78-1.33Z"/></svg></div>
         <h3>iPhone &amp; iPad</h3>
         <p class="req">iOS / iPadOS 13 or newer · install with AltStore or Sideloadly</p>
-        <a class="btn go" id="dl-ios" href="downloads/NexusWorks.ipa" download>
+        <a class="btn go" id="dl-ios" href="downloads/Zalinius.ipa" download>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>Download IPA</a>
         <div class="meta" id="size-ios"></div>
         <ol>
@@ -795,11 +801,11 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
         <div class="os"><svg viewBox="0 0 24 24" fill="#4fa6f0"><path d="M3 5.5 10.4 4.5v7H3v-6Zm0 13 7.4 1v-7H3v6Zm8.3 1.1L21 21v-8.5h-9.7v7.1Zm0-15.2v7.1H21V3l-9.7 1.4Z"/></svg></div>
         <h3>Windows</h3>
         <p class="req">Windows 10 or 11 · 64-bit · portable, no installer</p>
-        <a class="btn go" id="dl-windows" href="downloads/NexusWorks-Windows-x64.exe" download>
+        <a class="btn go" id="dl-windows" href="downloads/Zalinius-Windows-x64.exe" download>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>Download .exe</a>
         <div class="meta" id="size-windows"></div>
         <ol>
-          <li>Download <b>NexusWorks-Windows-x64.exe</b> and double-click it.</li>
+          <li>Download <b>Zalinius-Windows-x64.exe</b> and double-click it.</li>
           <li>If SmartScreen warns, click <b>More info → Run anyway</b>. The app isn't code-signed yet.</li>
           <li>Keep the .exe anywhere you like. Your files go to your Documents folder.</li>
         </ol>
@@ -820,18 +826,18 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
       <h2>Questions, answered.</h2>
     </div>
     <div class="faq rv">
-      <details><summary>Is NexusWorks free?</summary><p>Yes. Every feature is included, with no ads, subscriptions or in-app purchases.</p></details>
+      <details><summary>Is Zalinius free?</summary><p>Yes. Every feature is included, with no ads, subscriptions or in-app purchases.</p></details>
       <details><summary>Why isn't it on the App Store or Google Play?</summary><p>Not yet. For now you install it directly: the Android APK installs like any app once you allow it, and on iPhone you sign it with your own Apple ID using AltStore or Sideloadly. Apple only lets apps from the App Store or signed by a developer run on iPhone.</p></details>
       <details><summary>Do I need a Discord account?</summary><p>Only if you want to log in for multiplayer. Everything else works without an account, and you can also join games as a guest with any name, unless the host only allows Discord players.</p></details>
-      <details><summary>What does Discord login share?</summary><p>Only your Discord ID, display name and avatar (Discord's "identify" permission). NexusWorks never sees your Discord password or email.</p></details>
+      <details><summary>What does Discord login share?</summary><p>Only your Discord ID, display name and avatar (Discord's "identify" permission). Zalinius never sees your Discord password or email.</p></details>
       <details><summary>Can I play with friends over the internet?</summary><p>Yes. Tap <b>Multiplayer → Host a game</b> and send your friends the 6-letter game code. They tap <b>Join a friend</b>, type the code, and you're building and playing together from anywhere.</p></details>
       <details><summary>How do I update to the newest version?</summary><p>Download the new file from this page and install it the same way as before. Android installs it over the old app (if it refuses, uninstall the old one first). On iPhone, open the new IPA in AltStore or Sideloadly. On Windows, use the new .exe. The app shows its version number on its start screen.</p></details>
       <details><summary>Will updating delete my scenes?</summary><p>Installing over the old app keeps them. Uninstalling the Android app first also removes its saved scenes, so export or copy anything you want to keep before you do.</p></details>
       <details><summary>What are Builds?</summary><p>Ready-made models made of real, named parts: furnished houses, rooms, furniture, trees, cars, castles and more. Add them from <b>Add → Builds</b> or ask your AI. You can still move, recolour or delete any part, or the whole build at once.</p></details>
-      <details><summary>The AI is slow. What can I do?</summary><p>Keep NexusWorks open on screen while the AI works, and start a new chat after updating so the AI gets the latest instructions. Most of the time is the AI thinking between steps; NexusWorks tells it to do big builds in one step.</p></details>
+      <details><summary>The AI is slow. What can I do?</summary><p>Keep Zalinius open on screen while the AI works, and start a new chat after updating so the AI gets the latest instructions. Most of the time is the AI thinking between steps; Zalinius tells it to do big builds in one step.</p></details>
       <details><summary>Can I open my files on another device?</summary><p>Yes. Scenes are saved as files, and you can export models as OBJ to use in Blender and other 3D apps.</p></details>
       <details><summary>Windows says the app is unrecognised. Is it safe?</summary><p>The warning appears because the .exe isn't code-signed yet, which costs money and isn't set up for test builds. Click <b>More info → Run anyway</b>. The file is built automatically by GitHub from the project's source code.</p></details>
-      <details><summary>How do I connect ChatGPT or another AI?</summary><p>In NexusWorks tap the purple <b>AI</b> button in the top bar (or File → Preferences → Connect AI), turn it on and tap Copy link. In your AI app add a custom MCP connector (sometimes called a connector or MCP server) and paste the link. Keep NexusWorks open while the AI works, and don't share the link: anyone who has it can edit your scene.</p></details>
+      <details><summary>How do I connect ChatGPT or another AI?</summary><p>In Zalinius tap the purple <b>AI</b> button in the top bar (or File → Preferences → Connect AI), turn it on and tap Copy link. In your AI app add a custom MCP connector (sometimes called a connector or MCP server) and paste the link. Keep Zalinius open while the AI works, and don't share the link: anyone who has it can edit your scene.</p></details>
       <details><summary>What is MCP?</summary><p>The Model Context Protocol is a standard way for AI assistants to use apps. With it turned on, an assistant like Claude can see and change your scene using the same tools you do.</p></details>
     </div>
   </div>
@@ -845,7 +851,8 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
       <h2>Getting better, fast.</h2>
     </div>
     <div class="tl rv" id="tl">
-      <div class="v"><h3>0.16.0 <small>Latest</small><time>Dec 20, 2026</time></h3><p>AI building upgrade: textures by name (brick, wood, marble, metal, grass, lava and 18 more), curved and round custom shapes (sweep, lathe, extrude), and one-command animations with real hinges and pivots (doors, spin, bounce, orbit, path and more).</p></div>
+      <div class="v"><h3>0.17.0 <small>Latest</small><time>Dec 20, 2026</time></h3><p>NexusWorks is now Zalinius, with a new logo. New home screen, Studio-style grey and blue editor, baseplate start with daylight sky and sun, AI Output notifications that show each step your AI takes, an on-screen joystick for phones and tablets, and rounder R6/R15 characters with faces.</p></div>
+      <div class="v"><h3>0.16.0<time>Dec 20, 2026</time></h3><p>AI building upgrade: textures by name (brick, wood, marble, metal, grass, lava and 18 more), curved and round custom shapes (sweep, lathe, extrude), and one-command animations with real hinges and pivots (doors, spin, bounce, orbit, path and more).</p></div>
       <div class="v"><h3>0.15.2<time>Dec 20, 2026</time></h3><p>Better AI building: scene checks list every part with its own position and real size again (big builds were merged into a few vague lines), so ChatGPT, Claude and Gemini can line parts up and match reference photos. Only huge scenes (160+ parts) group identical copies. iPhone: the IPA is now packaged exactly like Xcode for ESign.</p></div>
       <div class="v"><h3>0.15.1<time>Dec 20, 2026</time></h3><p>The UI Creator now starts empty instead of with a ready-made main menu (an untouched old one is removed for you), and a new Clear button wipes the screen in one tap (Undo brings it back).</p></div>
       <div class="v"><h3>0.15.0<time>Dec 20, 2026</time></h3><p>UI Creator 2.0: 3-colour, text and border gradients, slanted UI, 3D tilt and flips, parallax, stagger, text outlines, bold/italic, 8 new fonts, an Input box and 11 new animations. UI exports are now .rbxm, and Android opens a save/send menu after any export.</p></div>
@@ -854,17 +861,17 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
       <div class="v"><h3>0.14.0<time>Dec 20, 2026</time></h3><p>AI building keeps going when you leave the app (Android foreground service with a progress notification; iPhone background time, then it resumes when you return), with work saved as it goes and no job done twice. New AI activity list and live progress line. New Roblox UI Creator: animated menus, shops, HUDs and loading screens exported as a ScreenGui. Every toolbar button is now labelled.</p></div>
       <div class="v"><h3>0.13.1<time>Dec 20, 2026</time></h3><p>No more 30 FPS cap: phones run at 60 FPS and 90/120 Hz screens at full speed, with an FPS readout in the 3D view. Fixed crashes on big scenes and heavy meshes on Android and iPhone. The AI gets answers faster, scene checks are up to 30x smaller (much faster for ChatGPT), one bad step no longer undoes a whole build, and the AI can use boolean, join, set origin and apply transform in batches.</p></div>
       <div class="v"><h3>0.13.0<time>Dec 19, 2026</time></h3><p>Blender-style modeling: Inset, Bevel, Loop Cut, Bridge, Spin, Poke, Duplicate, Separate, Merge by Distance, Dissolve, Triangulate, Tris to Quads, Recalculate Normals, Smooth and Randomize, with an Adjust Last Operation panel. Select Linked, Edge Loops, Select More/Less. Booleans (difference, union, intersect), Join, Set Origin, Apply Transform, Snap and a movable 3D cursor. New Bevel, Wireframe, Weld and Triangulate modifiers. Exports now appear in Android's Downloads and open a Save to Files sheet on iPhone and iPad. The AI can use every new tool.</p></div>
-      <div class="v"><h3>0.12.0<time>Dec 19, 2026</time></h3><p>Split screen, pop-up view and Slide Over on Android and iPad no longer close the app. Android exports go to Download/NexusWorks and the export message shows the full place. Lighter Roblox exports (flat faces as single parts, a shared triangle budget). R15 characters with all animations and full Roblox export. Import .rbxm, .rbxmx, .glb and .obj; export .glb. Roblox part types (Wedge, Corner Wedge, Spawn Location, Seat, Truss), Snap to Studs and Roblox Check. A new blocky theme with a pixel font as the default. Faster drawing of textured models.</p></div>
-      <div class="v"><h3>0.11.0<time>Dec 18, 2026</time></h3><p>Image importing (links from Google, your NexusWorks folder, or drag-and-drop on PC) as pictures, reference boards, textures, 3D logos or terrain; the AI can import pictures too. A Mesh Generator with 17 one-piece models for Roblox, and Roblox mesh export (.obj + texture, kept under 20,000 triangles) or joining any build into one mesh. A Tools window with every tool by name and a search box (Tools button, F3). Stability: errors are caught instead of closing the app, undo uses less memory on phones, deleted pictures are freed, and Help → Copy Crash Report.</p></div>
+      <div class="v"><h3>0.12.0<time>Dec 19, 2026</time></h3><p>Split screen, pop-up view and Slide Over on Android and iPad no longer close the app. Android exports go to Download/Zalinius and the export message shows the full place. Lighter Roblox exports (flat faces as single parts, a shared triangle budget). R15 characters with all animations and full Roblox export. Import .rbxm, .rbxmx, .glb and .obj; export .glb. Roblox part types (Wedge, Corner Wedge, Spawn Location, Seat, Truss), Snap to Studs and Roblox Check. A new blocky theme with a pixel font as the default. Faster drawing of textured models.</p></div>
+      <div class="v"><h3>0.11.0<time>Dec 18, 2026</time></h3><p>Image importing (links from Google, your Zalinius folder, or drag-and-drop on PC) as pictures, reference boards, textures, 3D logos or terrain; the AI can import pictures too. A Mesh Generator with 17 one-piece models for Roblox, and Roblox mesh export (.obj + texture, kept under 20,000 triangles) or joining any build into one mesh. A Tools window with every tool by name and a search box (Tools button, F3). Stability: errors are caught instead of closing the app, undo uses less memory on phones, deleted pictures are freed, and Help → Copy Crash Report.</p></div>
       <div class="v"><h3>0.10.6 <time>Dec 16, 2026</time></h3><p>Auto landscape. On iPhone, iPad and Android the app now always opens sideways and flips by itself when you turn the phone the other way, so the phone layout always has the full width.</p></div>
       <div class="v"><h3>0.10.5 <time>Dec 16, 2026</time></h3><p>New phone layout and speed. On phones held sideways (and tablets) the app has one icon bar on top (menu, undo, redo, mode, shading), a side rail with Outliner, Properties, Add, Tools, AI and Play, and the Outliner and Properties float over the 3D view only when opened, so the view gets the whole screen. The 3D view is now shaded on the graphics chip and each object's geometry is kept between frames: big scenes take about a fifth of the work per frame, and the Outliner only draws the rows you can see.</p></div>
       <div class="v"><h3>0.10.4<time>Dec 16, 2026</time></h3><p>Roblox and AI update. Export to Roblox (File → Export to Roblox, or the AI): the scene becomes an .rbxm (or .rbxmx / place) with Parts, triangle-built meshes, lights and sounds, and R6 rigs become real Roblox characters with Humanoid, Motor6Ds and their animation. Roblox R6 rigs with 9 animation presets. Timeline sound effects: 24 presets or your own designed sounds. Object parenting: children follow their parent when it moves, turns or is animated. New Displace, Taper, Inflate and Decimate modifiers; subdivision is capped so phones stay fast. AI screenshots now show the real 3D view instead of a black image, and the AI's mesh edits work.</p></div>
       <div class="v"><h3>0.10.3<time>Dec 16, 2026</time></h3><p>Fast builds for everything: 30+ more ready-made builds that the AI (or Add → Builds) makes in one step: truck, bus, airplane, helicopter, boat, rocket, UFO, train, motorbike, person, robot, dog, cat, horse, bird, fish, skyscraper, apartment block, road, traffic light, mailbox, campfire, tent, mountain, volcano, flower, cactus, lighthouse, windmill, playground and fountain. The AI is told to check these first, and the app answers the AI link faster.</p></div>
       <div class="v"><h3>0.10.2 <small>Fixes</small><time>Dec 16, 2026</time></h3><p>Build in the background: if you leave the app while an AI is building, its work is queued and appears when you come back, with no errors for the AI. Fixed deformed AI models over the hosted link: shapes are now the same size as in RuBlender (they came out half size before, leaving gaps), size settings like radius and depth work, and wedges face the right way. New Sports Car build, and AIs are told to send whole models in one batch, so detailed models like cars take seconds instead of minutes.</p></div>
       <div class="v"><h3>0.10.1 <small>Speed</small><time>Dec 16, 2026</time></h3><p>Faster AI building: AIs are told to do whole builds in one step, can make a stack or row of blocks in a single command, and get new Stack, Block Pyramid and Brick Wall builds. The app also picks up AI commands faster.</p></div>
-      <div class="v"><h3>0.10 <small>Builds</small><time>Dec 16, 2026</time></h3><p>Builds: one command (or Add &gt; Builds) makes a whole detailed model: houses with furnished interiors (living room, bedroom, kitchen, dining, stairs for extra floors), single rooms (living room, bedroom, kitchen, dining, office, bathroom), about 40 furniture and outdoor pieces (sofa, bed, desk, TV, fridge, trees, cars, street lamps, castles, bridges, obby courses...). AIs now see every NexusWorks tool, including over the hosted link: ask for "a house with an interior" and they build it. Builds can be moved, turned, copied, recoloured or opened up as one group.</p></div>
+      <div class="v"><h3>0.10 <small>Builds</small><time>Dec 16, 2026</time></h3><p>Builds: one command (or Add &gt; Builds) makes a whole detailed model: houses with furnished interiors (living room, bedroom, kitchen, dining, stairs for extra floors), single rooms (living room, bedroom, kitchen, dining, office, bathroom), about 40 furniture and outdoor pieces (sofa, bed, desk, TV, fridge, trees, cars, street lamps, castles, bridges, obby courses...). AIs now see every Zalinius tool, including over the hosted link: ask for "a house with an interior" and they build it. Builds can be moved, turned, copied, recoloured or opened up as one group.</p></div>
       <div class="v"><h3>0.9 <small>Multiplayer</small><time>Dec 16, 2026</time></h3><p>Multiplayer with a 6-letter game code from anywhere, a new rounded player character, fixed play-mode controls, an AI button in the top bar, a new start screen, and building shapes (pyramid, wedge, stairs, arch, dome, tube...) with exact sizes and stacking for AIs. Fixes the Android app closing on launch.</p></div>
-      <div class="v"><h3>0.8 <small>AI anywhere</small><time>Dec 16, 2026</time></h3><p>Hosted MCP: connect ChatGPT, Claude, Gemini, Grok or Claude Code from anywhere with one private link, through the NexusWorks AI relay on Cloudflare.</p></div>
+      <div class="v"><h3>0.8 <small>AI anywhere</small><time>Dec 16, 2026</time></h3><p>Hosted MCP: connect ChatGPT, Claude, Gemini, Grok or Claude Code from anywhere with one private link, through the Zalinius AI relay on Cloudflare.</p></div>
       <div class="v"><h3>0.7.1 <small>Fixes</small><time>Dec 15, 2026</time></h3><p>Right-sized UI on big iPhones (16, Plus, Pro Max), landscape that stays clear of the Dynamic Island, scrolling windows, and the downloads website.</p></div>
       <div class="v old"><h3>0.7 <small>Accounts</small><time>Dec 15, 2026</time></h3><p>Log in with Discord, Discord names and avatars in multiplayer, and Discord-only rooms.</p></div>
       <div class="v old"><h3>0.6 <small>Game maker</small><time>Dec 15, 2026</time></h3><p>Play mode, 15 game behaviours, scripting, Team Create, internet multiplayer through a relay, Discord invites, and much richer VFX.</p></div>
@@ -886,14 +893,14 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
       <h2>Start creating <span class="grad">today.</span></h2>
       <p class="lead" style="margin: 0 auto 30px;">Free for Android, iPhone, iPad and Windows.</p>
       <a class="btn go" id="final-dl" href="#download">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>Download NexusWorks</a>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>Download Zalinius</a>
     </div>
   </div>
 </section>
 
 <footer>
   <div class="wrap">
-    <a class="brand" href="#top"><img src="img/logo.png" alt="" style="width:26px;height:26px;border-radius:7px">NexusWorks</a>
+    <a class="brand" href="#top"><img src="img/logo.png" alt="" style="width:26px;height:26px;border-radius:7px">Zalinius</a>
     <a href="#download">Download</a>
     <a href="#features">Features</a>
     <a href="#faq">FAQ</a>
@@ -999,7 +1006,7 @@ nav .links a.on::after { content: ""; position: absolute; left: 0; right: 0; bot
   fetch("downloads/info.json", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (info) {
     if (!info) return;
     var files = info.files || {};
-    [["android", "NexusWorks.apk"], ["ios", "NexusWorks.ipa"], ["windows", "NexusWorks-Windows-x64.exe"]].forEach(function (p) {
+    [["android", "Zalinius.apk"], ["ios", "Zalinius.ipa"], ["windows", "Zalinius-Windows-x64.exe"]].forEach(function (p) {
       var f = files[p[1]], btn = document.getElementById("dl-" + p[0]), meta = document.getElementById("size-" + p[0]);
       if (f) meta.textContent = mb(f.size) + (info.version ? "  ·  v" + info.version : "");
       else { btn.classList.add("off"); btn.lastChild.textContent = "Coming soon"; meta.textContent = "This build isn't ready yet"; }

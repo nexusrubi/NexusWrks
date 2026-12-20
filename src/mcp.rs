@@ -1,4 +1,4 @@
-//! Built-in MCP (Model Context Protocol) server so AI agents can drive NexusWorks.
+//! Built-in MCP (Model Context Protocol) server so AI agents can drive Zalinius.
 //!
 //! Transport: MCP "Streamable HTTP" (JSON responses) at `http://127.0.0.1:9876/mcp`.
 //! A background thread accepts connections and forwards each JSON-RPC message to
@@ -170,7 +170,7 @@ fn handle_conn(stream: TcpStream, tx: Sender<Request>, token: Option<String>) ->
     }
     match (method.as_str(), path) {
         ("POST", "/mcp") | ("POST", "/") => {}
-        ("GET", "/") => return respond(&mut out, 200, "OK", "text/plain", b"NexusWorks MCP server - POST JSON-RPC to /mcp\n", ""),
+        ("GET", "/") => return respond(&mut out, 200, "OK", "text/plain", b"Zalinius MCP server - POST JSON-RPC to /mcp\n", ""),
         ("GET", "/mcp") | ("DELETE", "/mcp") => return respond(&mut out, 405, "Method Not Allowed", "text/plain", b"", "Allow: POST\r\n"),
         ("OPTIONS", _) => return respond(&mut out, 204, "No Content", "text/plain", b"", ""),
         _ => return respond(&mut out, 404, "Not Found", "text/plain", b"not found", ""),
@@ -227,7 +227,7 @@ fn tools_list() -> Value {
     json!([
         {
             "name": "scene_inspect",
-            "description": "Describe the NexusWorks scene: every object (name, type, transform, material, light/camera settings, vertex/face counts, modifiers, keyframes), plus timeline, world, render settings, Edit Mode state and the current file. Pass name to inspect one object; include_mesh=true also returns its vertices and faces (object space, Z up). Parts of builds (scene_command build: furnished houses, rooms, furniture, trees, cars...) are summed up under groups; pass group to list one build's parts or full=true for all.",
+            "description": "Describe the Zalinius scene: every object (name, type, transform, material, light/camera settings, vertex/face counts, modifiers, keyframes), plus timeline, world, render settings, Edit Mode state and the current file. Pass name to inspect one object; include_mesh=true also returns its vertices and faces (object space, Z up). Parts of builds (scene_command build: furnished houses, rooms, furniture, trees, cars...) are summed up under groups; pass group to list one build's parts or full=true for all.",
             "inputSchema": {"type": "object", "properties": {
                 "name": {"type": "string", "description": "Only this object"},
                 "group": {"type": "string", "description": "Only the parts of this build group, e.g. House"},
@@ -252,7 +252,7 @@ fn tools_list() -> Value {
         },
         {
             "name": "scene_screenshot",
-            "description": "PNG screenshot of the NexusWorks window (viewport and UI) as it looks right now. Use after changes to check your work. render_image=true instead returns the latest path-traced render.",
+            "description": "PNG screenshot of the Zalinius window (viewport and UI) as it looks right now. Use after changes to check your work. render_image=true instead returns the latest path-traced render.",
             "inputSchema": {"type": "object", "properties": {
                 "max_width": {"type": "integer", "description": "Downscale to at most this width (default 1280)"},
                 "render_image": {"type": "boolean"}
@@ -270,7 +270,7 @@ const ACTIONS: &[&str] = &[
     "build", "group", "guide", "rig", "sound", "sfx", "export_roblox", "import_image", "generate_mesh", "roblox_mesh", "import_model", "export_glb", "roblox_check", "ui",
 ];
 
-const COMMAND_HELP: &str = "Run one command in NexusWorks (a Blender-like 3D editor; Z is up, units are metres, rotations are Euler XYZ degrees, colours are [r,g,b] 0-1 or \"#rrggbb\"). Objects are addressed by \"name\" (default: the active object). Actions:\n\
+const COMMAND_HELP: &str = "Run one command in Zalinius (a Blender-like 3D editor; Z is up, units are metres, rotations are Euler XYZ degrees, colours are [r,g,b] 0-1 or \"#rrggbb\"). Objects are addressed by \"name\" (default: the active object). Actions:\n\
 - build: what, location [x,y,z] (default: a free spot), yaw (degrees), name (group name), plus the build's params. ONE command makes a whole detailed, furnished model out of named parts. Use it first whenever the prompt names one of these, then add your own details: house (interior true by default: living room with sofa/TV/rug/lamp, bedroom with bed/wardrobe, kitchen with counter/sink/hob/fridge and dining table + chairs, ceiling lights; floors 1-5 with stairs; width, depth, wall_height, roof gable|flat|none, wall_color, roof_color, trim_color, floor_color), room (type living_room|bedroom|kitchen|dining|office|bathroom, width, depth: open cutaway room), furniture (table, chair, sofa, armchair, bed, nightstand, wardrobe, bookshelf, desk, office_chair, tv, counter, fridge, lamp, ceiling_light, rug, plant, toilet, bathtub, sink), outdoor (tree, pine, bush, rock, fence length, street_lamp, bench, car, crate, chest, sword, well, tower, castle, bridge length, obby count, shop), blocks (stack count/size/rainbow/twist, block_pyramid levels, brick_wall length/height). Returns the group name and its parts.\n\
 - group: name (a build's group, e.g. \"House\"), op move (offset [x,y,z] or location [x,y,z] for its bottom centre)|rotate (yaw degrees, around its centre)|delete|duplicate (offset)|hide|show|color (color, part: only parts whose name contains this)|list. Parts are named Group/Room/Item/Part (\"House/Kitchen/Fridge/Body\") and can also be edited one by one.\n\
 - guide: the full list of builds, shapes and building tips.\n\
@@ -513,8 +513,8 @@ impl App {
                     Ok(json!({
                         "protocolVersion": ver,
                         "capabilities": {"tools": {"listChanged": false}},
-                        "serverInfo": {"name": "nexusworks", "title": "NexusWorks", "version": env!("CARGO_PKG_VERSION")},
-                        "instructions": "NexusWorks is a Blender-like 3D editor and game maker. Call scene_inspect first, change the scene with scene_command / scene_batch (many commands at once, one undo step; every tool call costs seconds, so put whole builds in one scene_batch), and check results with scene_screenshot. Z is up, metres, rotations in degrees. For houses (with interiors), rooms, furniture, trees, cars, castles and more use the build action first (one command = a whole detailed model, see guide), then move whole builds with group. Build other models from several parts: size them with dimensions, stack them with place, smooth them with a subsurf modifier, and give each part its own color/metallic/roughness/emission."
+                        "serverInfo": {"name": "nexusworks", "title": "Zalinius", "version": env!("CARGO_PKG_VERSION")},
+                        "instructions": "Zalinius is a Blender-like 3D editor and game maker. Call scene_inspect first, change the scene with scene_command / scene_batch (many commands at once, one undo step; every tool call costs seconds, so put whole builds in one scene_batch), and check results with scene_screenshot. Z is up, metres, rotations in degrees. For houses (with interiors), rooms, furniture, trees, cars, castles and more use the build action first (one command = a whole detailed model, see guide), then move whole builds with group. Build other models from several parts: size them with dimensions, stack them with place, smooth them with a subsurf modifier, and give each part its own color/metallic/roughness/emission."
                     }))
                 }
                 "ping" => Ok(json!({})),
@@ -613,7 +613,7 @@ impl App {
             let v = match res {
                 Ok(png) => json!({"jsonrpc": "2.0", "id": id, "result": {"content": [
                     {"type": "image", "data": base64(&png), "mimeType": "image/png"},
-                    {"type": "text", "text": format!("Screenshot {}x{} of the NexusWorks 3D view.", w.min(mw), if w > mw { (h as f32 * mw as f32 / w as f32).round() as u32 } else { h })}
+                    {"type": "text", "text": format!("Screenshot {}x{} of the Zalinius 3D view.", w.min(mw), if w > mw { (h as f32 * mw as f32 / w as f32).round() as u32 } else { h })}
                 ]}}),
                 Err(e) => json!({"jsonrpc": "2.0", "id": id, "result": {"content": [{"type": "text", "text": e}], "isError": true}}),
             };
@@ -622,6 +622,12 @@ impl App {
     }
 
     fn mcp_tool(&mut self, name: &str, args: &Value) -> Result<Value, String> {
+        let r = self.mcp_tool_run(name, args);
+        self.ai_log_tool(name, args, &r);
+        r
+    }
+
+    fn mcp_tool_run(&mut self, name: &str, args: &Value) -> Result<Value, String> {
         let text = |v: Value| json!({"content": [{"type": "text", "text": v.to_string()}]});
         match name {
             "scene_inspect" => {
@@ -1053,7 +1059,7 @@ impl App {
     pub fn mcp_cmd(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
         let action = str_arg(c, "action").ok_or("missing \"action\"")?.to_ascii_lowercase();
         if self.in_background && crate::background::NEEDS_SCREEN.contains(&action.as_str()) {
-            return Err(format!("\"{action}\" needs NexusWorks on screen and the phone app is in the background right now. Everything else (create, edit, materials, builds, booleans, animation, UI, export...) keeps working; do this step when the app is opened."));
+            return Err(format!("\"{action}\" needs Zalinius on screen and the phone app is in the background right now. Everything else (create, edit, materials, builds, booleans, animation, UI, export...) keeps working; do this step when the app is opened."));
         }
         // Commands that restructure objects leave Edit Mode.
         if !matches!(action.as_str(), "view" | "render_status" | "list_files" | "get_mesh" | "timeline" | "world" | "select" | "mode" | "undo" | "redo" | "theme" | "anim_editor" | "render" | "save" | "export_obj" | "export_roblox" | "export" | "keyframe" | "insert_keyframe" | "keyframe_edit" | "sculpt" | "paint" | "texture" | "sculpt_detail" | "set" | "transform" | "material" | "rename" | "shade" | "visibility" | "light" | "camera" | "look_at" | "bone" | "bones" | "pose" | "parent" | "unparent" | "physics" | "simulate" | "play_sound" | "behavior" | "script" | "game" | "team" | "discord" | "account") {
@@ -1633,7 +1639,7 @@ impl App {
                 use crate::rbx_export::What;
                 let ty = str_arg(c, "type").or_else(|| str_arg(c, "what")).unwrap_or("scene").to_ascii_lowercase();
                 let mut format = str_arg(c, "format").unwrap_or("rbxm").to_ascii_lowercase().trim_start_matches('.').to_string();
-                let n = str_arg(c, "name").or_else(|| str_arg(c, "file")).map(String::from).or_else(|| self.current_file.clone()).unwrap_or_else(|| "NexusWorks".into());
+                let n = str_arg(c, "name").or_else(|| str_arg(c, "file")).map(String::from).or_else(|| self.current_file.clone()).unwrap_or_else(|| "Zalinius".into());
                 if ty == "mesh" || ty == "meshpart" {
                     return self.mcp_roblox_mesh(c, undo);
                 }
@@ -1816,7 +1822,7 @@ impl App {
                 Ok(json!({"imported": r, "from": src, "objects": names}))
             }
             "export_glb" | "glb" => {
-                let n = str_arg(c, "name").map(String::from).or_else(|| self.current_file.clone()).unwrap_or_else(|| "NexusWorks".into());
+                let n = str_arg(c, "name").map(String::from).or_else(|| self.current_file.clone()).unwrap_or_else(|| "Zalinius".into());
                 let sel = c.get("selected").and_then(|v| v.as_bool()).unwrap_or(false);
                 let p = self.export_glb_named(&n, sel)?;
                 Ok(json!({"exported": p.display().to_string(), "format": "glb"}))

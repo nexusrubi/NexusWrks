@@ -1,8 +1,8 @@
 //! Puts exported files where people can see them:
-//! - Android: the shared Downloads folder (Files app > Downloads > NexusWorks), through
+//! - Android: the shared Downloads folder (Files app > Downloads > Zalinius), through
 //!   Android's MediaStore on Android 10+, or a direct write plus media scan before that.
 //! - iPhone / iPad: the "Save to Files" sheet (the file also stays in
-//!   Files > On My iPhone > NexusWorks).
+//!   Files > On My iPhone > Zalinius).
 //!
 //! Everything here fails softly: the file is always saved in the app folder first.
 
@@ -253,7 +253,7 @@ mod android {
         Some(out)
     }
 
-    /// Android 10+: a new item in MediaStore.Downloads under Download/NexusWorks.
+    /// Android 10+: a new item in MediaStore.Downloads under Download/Zalinius.
     /// Returns its name and content:// uri.
     unsafe fn media_store(env: Env, activity: Obj, p: &Path) -> Result<(String, String), String> {
         let bytes = std::fs::read(p).map_err(|e| e.to_string())?;
@@ -272,7 +272,7 @@ mod android {
         let coll = ((**env).GetStaticObjectField.unwrap())(env, dl, f);
         if let Some(del) = method(env, resolver, c"delete", c"(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I") {
             let wh = jstr(env, "_display_name=? AND relative_path=?");
-            if let Some(args) = string_array(env, &[&name, "Download/NexusWorks/"]) {
+            if let Some(args) = string_array(env, &[&name, "Download/Zalinius/"]) {
                 ((**env).CallIntMethod.unwrap())(env, resolver, del, wh, args);
                 clear(env);
             }
@@ -287,7 +287,7 @@ mod android {
             o
         };
         let put = method(env, cv, c"put", c"(Ljava/lang/String;Ljava/lang/String;)V").ok_or("ContentValues.put missing")?;
-        for (k, v) in [("_display_name", name.as_str()), ("mime_type", mime_of(p)), ("relative_path", "Download/NexusWorks")] {
+        for (k, v) in [("_display_name", name.as_str()), ("mime_type", mime_of(p)), ("relative_path", "Download/Zalinius")] {
             let (jk, jv) = (jstr(env, k), jstr(env, v));
             ((**env).CallVoidMethod.unwrap())(env, cv, put, jk, jv);
             clear(env);
@@ -325,7 +325,7 @@ mod android {
         Ok((name, uri))
     }
 
-    /// Android 9 and older: asks for storage permission, writes Download/NexusWorks
+    /// Android 9 and older: asks for storage permission, writes Download/Zalinius
     /// directly and tells the media scanner so the Files app sees it.
     unsafe fn legacy(env: Env, activity: Obj, sdk: i32, p: &Path) -> Result<(String, String), String> {
         const PERM: &str = "android.permission.WRITE_EXTERNAL_STORAGE";
@@ -344,7 +344,7 @@ mod android {
             }
         }
         let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("export").to_string();
-        let dir = PathBuf::from("/storage/emulated/0/Download/NexusWorks");
+        let dir = PathBuf::from("/storage/emulated/0/Download/Zalinius");
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let dst = dir.join(&name);
         std::fs::copy(p, &dst).map_err(|e| e.to_string())?;

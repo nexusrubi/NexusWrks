@@ -1,11 +1,11 @@
-//! Translates RuBlender MCP commands into NexusWorks ones.
+//! Translates RuBlender MCP commands into Zalinius ones.
 //!
 //! The AI relay at rublender-mcp (a Cloudflare Worker) speaks RuBlender's tool
 //! schema: Y is up, rotations are radians (three.js Euler XYZ), and shapes have
 //! RuBlender names. Both use Blender's primitive sizes (2 m cube); RuBlender's
-//! size params (radius, depth, size...) reshape the mesh. NexusWorks is Z-up
+//! size params (radius, depth, size...) reshape the mesh. Zalinius is Z-up
 //! with Blender-style Euler XYZ degrees. Everything is converted here, both
-//! ways, so an AI driving the relay builds the same scene in NexusWorks.
+//! ways, so an AI driving the relay builds the same scene in Zalinius.
 
 use glam::{EulerRot, Quat, Vec3};
 use serde_json::{json, Map, Value};
@@ -13,7 +13,7 @@ use serde_json::{json, Map, Value};
 /// One piece of work for the app.
 #[derive(Debug, PartialEq)]
 pub enum Step {
-    /// NexusWorks scene_command objects, run as one batch (one undo step).
+    /// Zalinius scene_command objects, run as one batch (one undo step).
     Cmds(Vec<Value>),
     Inspect,
     Screenshot,
@@ -21,7 +21,7 @@ pub enum Step {
 
 // ------------------------------------------------------------------ axes
 
-/// RuBlender (Y up) to NexusWorks (Z up): a +90° turn about X.
+/// RuBlender (Y up) to Zalinius (Z up): a +90° turn about X.
 fn axis_quat() -> Quat {
     Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)
 }
@@ -82,7 +82,7 @@ fn arg_v3(op: &Value, k: &str) -> Result<Option<Vec3>, String> {
     }
 }
 
-/// Copies position / rotation / scale into a NexusWorks command.
+/// Copies position / rotation / scale into a Zalinius command.
 fn put_transform(op: &Value, out: &mut Map<String, Value>) -> Result<(), String> {
     // RuBlender (three.js) transforms of a child are relative to its parent.
     if op.get("position").is_some() || op.get("rotation").is_some() || op.get("scale").is_some() {
@@ -103,7 +103,7 @@ fn put_transform(op: &Value, out: &mut Map<String, Value>) -> Result<(), String>
     Ok(())
 }
 
-/// Copies material fields; returns the ones NexusWorks can't show.
+/// Copies material fields; returns the ones Zalinius can't show.
 fn put_material(op: &Value, out: &mut Map<String, Value>) -> Vec<&'static str> {
     let mut skipped = Vec::new();
     if let Some(c) = op.get("color").and_then(|v| v.as_str()) {
@@ -160,7 +160,7 @@ fn ease(e: Option<&str>) -> &'static str {
     }
 }
 
-/// RuBlender shape -> NexusWorks type. Both use Blender's sizes (2 m cube,
+/// RuBlender shape -> Zalinius type. Both use Blender's sizes (2 m cube,
 /// radius-1 spheres/cylinders/cones, torus 1 / 0.25, capsule 0.5 x 2 m tall).
 fn shape(s: &str) -> Option<&'static str> {
     Some(match s.to_ascii_lowercase().as_str() {
@@ -180,7 +180,7 @@ fn shape(s: &str) -> Option<&'static str> {
     })
 }
 
-/// How to stretch the NexusWorks mesh (NW axes, Z up) so it matches RuBlender's
+/// How to stretch the Zalinius mesh (NW axes, Z up) so it matches RuBlender's
 /// geometry for these size params, and the half height RuBlender lifts a new
 /// shape by when it has no position (so it rests on the ground).
 fn shape_fit(t: &str, p: &Value) -> (Vec3, f32) {
@@ -268,7 +268,7 @@ fn modifier_cmd(name: String, op: &Value, kind: &str) -> Value {
         "subsurf" => c["levels"] = json!(num("levels").or_else(|| op.get("count").and_then(|v| v.as_f64())).unwrap_or(1.0).clamp(1.0, 4.0) as i64),
         "mirror" => {
             let axis = op.get("axis").and_then(|v| v.as_str()).or_else(|| p.get("axis").and_then(|v| v.as_str())).unwrap_or("x");
-            // RuBlender Y (up) is NexusWorks Z, and Z is Y.
+            // RuBlender Y (up) is Zalinius Z, and Z is Y.
             let nw = match axis {
                 "y" => "z",
                 "z" => "y",
@@ -286,7 +286,7 @@ fn modifier_cmd(name: String, op: &Value, kind: &str) -> Value {
             c["factor"] = json!(num("factor").or(amount).unwrap_or(0.5));
             c["repeat"] = json!(op.get("count").and_then(|v| v.as_u64()).unwrap_or(3));
         }
-        // RuBlender's twist angle is in degrees, around its Y (up) axis = NexusWorks Z.
+        // RuBlender's twist angle is in degrees, around its Y (up) axis = Zalinius Z.
         "twist" => c["angle"] = json!(num("angle").unwrap_or(90.0)),
         "displace" => {
             c["strength"] = json!(num("strength").or(amount).unwrap_or(0.2));
@@ -355,7 +355,7 @@ fn import_cmd(op: &Value) -> Result<Value, String> {
     Ok(c)
 }
 
-/// What NexusWorks should do for one RuBlender operation.
+/// What Zalinius should do for one RuBlender operation.
 pub fn translate(op: &Value) -> Result<Step, String> {
     let action = op.get("action").and_then(|v| v.as_str()).ok_or("missing \"action\"")?;
     // Pictures from the web (the AI finds them on Google): on a material, a new
@@ -625,7 +625,7 @@ pub fn translate(op: &Value) -> Result<Step, String> {
                 },
                 (_, "add") => {
                     let t = t.ok_or("modifier add needs type")?;
-                    let k = modifier_kind(t).ok_or_else(|| format!("the {t} modifier isn't available in NexusWorks (it has subsurf, mirror, array, solidify, smooth, twist, displace, taper, inflate, decimate)"))?;
+                    let k = modifier_kind(t).ok_or_else(|| format!("the {t} modifier isn't available in Zalinius (it has subsurf, mirror, array, solidify, smooth, twist, displace, taper, inflate, decimate)"))?;
                     one(modifier_cmd(name, op, k))
                 }
                 (_, "clear") => one(json!({"action": "modifier", "name": name, "op": "clear"})),
@@ -698,7 +698,7 @@ pub fn translate(op: &Value) -> Result<Step, String> {
                 "Fire" | "Smoke" => "campfire",
                 "Magic" | "Portal" | "Sparkles" => "portal",
                 "Fountain" | "Bubbles" | "Rain" => "fountain",
-                _ => return Err(format!("the {p} effect isn't in NexusWorks yet (try Fire, Magic, Portal or Fountain)")),
+                _ => return Err(format!("the {p} effect isn't in Zalinius yet (try Fire, Magic, Portal or Fountain)")),
             };
             let mut c = json!({"action": "add_game_part", "part": part});
             if let Some(n) = name_of(op) {
@@ -740,7 +740,7 @@ pub fn translate(op: &Value) -> Result<Step, String> {
                 "Torch" => "torch",
                 "Coin" => "coin",
                 "Spawn Pad" => "spawn point",
-                _ => return Err(format!("no \"{p}\" prefab. NexusWorks prefabs (preset, with params): {}. Also Campfire, Torch, Coin, Spawn Pad.", crate::blueprints::CATALOG)),
+                _ => return Err(format!("no \"{p}\" prefab. Zalinius prefabs (preset, with params): {}. Also Campfire, Torch, Coin, Spawn Pad.", crate::blueprints::CATALOG)),
             };
             let mut c = json!({"action": "add_game_part", "part": part});
             if let Some(n) = name_of(op) {
@@ -850,14 +850,14 @@ pub fn translate(op: &Value) -> Result<Step, String> {
             one(c)
         }
         "guide" | "help" => one(json!({"action": "guide"})),
-        // NexusWorks modeling commands, when the relay passes them through as they are.
+        // Zalinius modeling commands, when the relay passes them through as they are.
         "boolean" | "join_objects" | "set_origin" | "apply_transform" | "edit" | "ui" => one(op.clone()),
-        a => Err(format!("unknown action \"{a}\". NexusWorks extras: prefab with preset = {} (one command builds a whole detailed model, e.g. preset House + params {{interior:true, floors:2}}).", crate::blueprints::CATALOG)),
+        a => Err(format!("unknown action \"{a}\". Zalinius extras: prefab with preset = {} (one command builds a whole detailed model, e.g. preset House + params {{interior:true, floors:2}}).", crate::blueprints::CATALOG)),
     }
 }
 
 /// The AI tools (surface, custom_shape, animate) from RuBlender axes (Y up) to
-/// NexusWorks (Z up): points, positions, offsets and axes are turned over.
+/// Zalinius (Z up): points, positions, offsets and axes are turned over.
 fn ai_tool_cmd(op: &Value, action: &str) -> Result<Value, String> {
     let mut c = op.clone();
     c["action"] = json!(action);
@@ -881,7 +881,7 @@ fn ai_tool_cmd(op: &Value, action: &str) -> Result<Value, String> {
             m.insert(k.into(), json!(pts));
         }
     }
-    // Axis names: RuBlender's Y (up) is NexusWorks' Z, and its Z is NexusWorks' -Y.
+    // Axis names: RuBlender's Y (up) is Zalinius' Z, and its Z is Zalinius' -Y.
     if let Some(a) = m.get("axis").and_then(|v| v.as_str()).map(|s| s.to_ascii_lowercase()) {
         let na = if a.starts_with('y') { "z" } else if a.starts_with('z') { "y" } else { "x" };
         m.insert("axis".into(), json!(na));
@@ -889,7 +889,7 @@ fn ai_tool_cmd(op: &Value, action: &str) -> Result<Value, String> {
     Ok(c)
 }
 
-/// A NexusWorks build command from a RuBlender prefab: position (Y up) and a
+/// A Zalinius build command from a RuBlender prefab: position (Y up) and a
 /// turn about Y (radians) become location (Z up) and yaw (degrees).
 fn build_cmd(op: &Value, what: &str) -> Result<Value, String> {
     let mut c = json!({"action": "build", "what": what});
@@ -929,7 +929,7 @@ fn with_action(op: &Value, a: &str) -> Value {
     o
 }
 
-/// Turns NexusWorks' scene_inspect answer into RuBlender's terms (Y up, radians).
+/// Turns Zalinius' scene_inspect answer into RuBlender's terms (Y up, radians).
 /// Makes a whole-scene answer small, so AIs (ChatGPT especially) read it in seconds:
 /// leaves out values that are just the defaults, rounds numbers, and when there are many
 /// objects folds runs of numbered parts ("Brick 1".."Brick 150") into one line each.
@@ -1145,8 +1145,8 @@ pub fn inspect_to_rb(nw: &Value) -> Value {
         })
         .unwrap_or_default();
     let mut r = json!({
-        "app": "NexusWorks",
-        "note": "Y is up, metres, rotations in radians. Unnamed: NexusWorks objects keep their own names.",
+        "app": "Zalinius",
+        "note": "Y is up, metres, rotations in radians. Unnamed: Zalinius objects keep their own names.",
         "objects": out,
         "groups": groups,
         "nexusworks_extras": {
@@ -1213,7 +1213,7 @@ mod tests {
                 a.dot(b).abs() > 0.9999
             });
         }
-        // Turning about RuBlender's up axis (Y) is turning about NexusWorks' up axis (Z).
+        // Turning about RuBlender's up axis (Y) is turning about Zalinius' up axis (Z).
         assert!(close(rot_to_nw(Vec3::new(0.0, std::f32::consts::FRAC_PI_2, 0.0)), Vec3::new(0.0, 0.0, 90.0)));
         // A point carried by the same rotation lands in the same place in both worlds.
         let r = Vec3::new(0.4, 0.9, -0.3);

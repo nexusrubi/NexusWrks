@@ -33,7 +33,7 @@ pub struct Palette {
     pub dark: bool,
 }
 
-pub const THEMES: [Palette; 7] = [
+pub const THEMES: [Palette; 8] = [
     Palette {
         name: "Blender Dark", gap: 0x161616, header: 0x303030, region: 0x2b2b2b, panel: 0x3a3a3a, panel_head: 0x424242, widget: 0x545454,
         widget_hover: 0x656565, field: 0x1d1d1d, accent: 0x4772b3, text: 0xe6e6e6, text_dim: 0x9a9a9a, viewport: 0x3d3d3d, grid: 0x545454,
@@ -70,9 +70,18 @@ pub const THEMES: [Palette; 7] = [
         widget_hover: 0x868686, field: 0x121212, accent: 0x5b9a35, text: 0xfcfcfc, text_dim: 0xb0b0b0, viewport: 0x34414f, grid: 0x56636f,
         sel: 0xffaa00, active: 0xffff55, key: 0xffcc33, row: 0x242424, row_hover: 0x333333, outline: 0x0c0c0c, menu: 0x1c1c1c, dark: true,
     },
+    // Flat greys with a bright blue accent, in the spirit of Roblox Studio's dark theme.
+    Palette {
+        name: "Studio", gap: 0x1b1b1b, header: 0x353535, region: 0x2e2e2e, panel: 0x2e2e2e, panel_head: 0x383838, widget: 0x3d3d3d,
+        widget_hover: 0x4b4b4b, field: 0x232323, accent: 0x0e8ef0, text: 0xeaeaea, text_dim: 0xa8a8a8, viewport: 0x575757, grid: 0x6b6b6b,
+        sel: 0x1fa2ff, active: 0x7ccbff, key: 0xffc21a, row: 0x2a2a2a, row_hover: 0x393939, outline: 0x1f1f1f, menu: 0x2b2b2b, dark: true,
+    },
 ];
 
-/// Index of the Blocky theme, the default look.
+/// Index of the Studio theme, the default look.
+pub const STUDIO: usize = 7;
+
+/// Index of the Blocky (voxel-game) theme.
 pub const BLOCKY: usize = 6;
 
 /// True when widgets should be square and bevelled, with the pixel font.
@@ -80,7 +89,7 @@ pub fn blocky() -> bool {
     theme_index() == BLOCKY
 }
 
-static THEME_IDX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(BLOCKY);
+static THEME_IDX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(STUDIO);
 
 pub fn set_theme(i: usize) {
     THEME_IDX.store(i.min(THEMES.len() - 1), std::sync::atomic::Ordering::Relaxed);
@@ -99,6 +108,7 @@ pub fn theme_by_name(n: &str) -> Option<usize> {
         "orange" | "black" => Some(3),
         "green" => Some(4),
         "contrast" | "high" => Some(5),
+        "roblox" | "roblox studio" | "zalinius" => Some(STUDIO),
         "minecraft" | "pixel" | "voxel" | "block" | "blocks" => Some(BLOCKY),
         _ => None,
     })
@@ -138,6 +148,20 @@ impl Theme {
     /// Text on accent-coloured widgets.
     pub fn on_accent() -> Color { WHITE }
     pub fn dark() -> bool { pal().dark }
+}
+
+/// A rectangle fading from `top` to `bottom`.
+pub fn vgradient(r: Rect, top: Color, bottom: Color) {
+    if r.h <= 0.0 || r.w <= 0.0 {
+        return;
+    }
+    let v = |x: f32, y: f32, c: Color| Vertex::new(x, y, 0.0, 0.0, 0.0, c);
+    let mesh = Mesh {
+        vertices: vec![v(r.x, r.y, top), v(r.x + r.w, r.y, top), v(r.x + r.w, r.y + r.h, bottom), v(r.x, r.y + r.h, bottom)],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        texture: None,
+    };
+    draw_mesh(&mesh);
 }
 
 pub fn with_alpha(c: Color, a: f32) -> Color {

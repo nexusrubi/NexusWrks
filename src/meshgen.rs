@@ -765,7 +765,7 @@ impl App {
         // Centre at the bottom middle so it sits on the ground in Studio.
         let (lo, hi) = j.mesh.bounds();
         let org = Vec3::new((lo.x + hi.x) / 2.0, (lo.y + hi.y) / 2.0, lo.z);
-        let mut s = format!("# NexusWorks mesh for Roblox ({} triangles). Import with Studio's 3D Importer.\nmtllib {clean}.mtl\no {clean}\n", j.tris);
+        let mut s = format!("# Zalinius mesh for Roblox ({} triangles). Import with Studio's 3D Importer.\nmtllib {clean}.mtl\no {clean}\n", j.tris);
         for v in &j.mesh.verts {
             let p = *v - org;
             s.push_str(&format!("v {:.5} {:.5} {:.5}\n", p.x, p.z, -p.y));

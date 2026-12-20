@@ -13,7 +13,7 @@ import android.os.PowerManager;
 
 /**
  * Background AI building: a foreground service (with its notification) that keeps
- * NexusWorks running while an AI app builds and the user is in another app.
+ * Zalinius running while an AI app builds and the user is in another app.
  * The building itself happens in the native code (src/background.rs).
  */
 public class NexusBuildService extends Service {
@@ -28,7 +28,7 @@ public class NexusBuildService extends Service {
             NotificationManager m = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
             if (m != null && m.getNotificationChannel(CHANNEL) == null) {
                 NotificationChannel ch = new NotificationChannel(CHANNEL, "AI building", NotificationManager.IMPORTANCE_LOW);
-                ch.setDescription("Shows while an AI app builds in NexusWorks, and when it finishes");
+                ch.setDescription("Shows while an AI app builds in Zalinius, and when it finishes");
                 m.createNotificationChannel(ch);
             }
         }
@@ -54,7 +54,7 @@ public class NexusBuildService extends Service {
     static void update(Context c, String text) {
         if (!running) return;
         NotificationManager m = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (m != null) m.notify(ID, make(c, "NexusWorks AI", text, true));
+        if (m != null) m.notify(ID, make(c, "Zalinius AI", text, true));
     }
 
     /** A notification that stays after the service ends ("title\nbody"). */
@@ -73,12 +73,12 @@ public class NexusBuildService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String text = intent != null ? intent.getStringExtra("text") : null;
         if (text == null) text = "AI link ready";
-        startForeground(ID, make(this, "NexusWorks AI", text, true));
+        startForeground(ID, make(this, "Zalinius AI", text, true));
         running = true;
         try {
             if (lock == null) {
                 PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-                lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NexusWorks:AI");
+                lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Zalinius:AI");
                 lock.setReferenceCounted(false);
             }
             // Renewed while the AI keeps working; released when the service stops.

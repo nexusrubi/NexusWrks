@@ -635,8 +635,7 @@ impl App {
             self.game_stop(false);
         }
         self.phys_stop_quiet();
-        let mut sc = Scene::default_scene();
-        sc.objects.retain(|o| o.kind != Kind::Cube);
+        let mut sc = Scene::camera_and_light();
         if let Some(l) = sc.objects.iter_mut().find(|o| o.kind == Kind::Light) {
             l.pos = vec3(10.0, -6.0, 14.0);
         }

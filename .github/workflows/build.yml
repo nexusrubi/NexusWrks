@@ -20,8 +20,8 @@ jobs:
         run: ./scripts/build_android.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: NexusWorks-android
-          path: dist/NexusWorks.apk
+          name: Zalinius-android
+          path: dist/Zalinius.apk
 
   ios:
     name: iOS IPA
@@ -35,8 +35,8 @@ jobs:
         run: ./scripts/build_ios.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: NexusWorks-ios
-          path: dist/NexusWorks.ipa
+          name: Zalinius-ios
+          path: dist/Zalinius.ipa
 
   windows:
     name: Windows x64
@@ -52,11 +52,11 @@ jobs:
       - name: Package portable executable
         run: |
           New-Item -ItemType Directory -Path dist
-          Copy-Item target/release/nexusworks.exe dist/NexusWorks-Windows-x64.exe
+          Copy-Item target/release/nexusworks.exe dist/Zalinius-Windows-x64.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: NexusWorks-windows
-          path: dist/NexusWorks-Windows-x64.exe
+          name: Zalinius-windows
+          path: dist/Zalinius-Windows-x64.exe
           if-no-files-found: error
 
   release:
@@ -72,16 +72,16 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-${{ github.ref_name }}
-          name: NexusWorks (latest ${{ github.ref_name }} build)
+          name: Zalinius (latest ${{ github.ref_name }} build)
           prerelease: true
           make_latest: false
           body: |
             Automatic build of `${{ github.ref_name }}` at ${{ github.sha }}.
 
-            * **NexusWorks-Windows-x64.exe** – Portable Windows x64 app. Download and run directly.
-            * **NexusWorks.apk** – Android 5.0+ (arm64, armv7, x86_64). Allow "install unknown apps" and open it.
-            * **NexusWorks.ipa** – iOS/iPadOS 13+, **unsigned**: sign/sideload it with your Apple ID (e.g. Sideloadly or AltStore).
+            * **Zalinius-Windows-x64.exe** – Portable Windows x64 app. Download and run directly.
+            * **Zalinius.apk** – Android 5.0+ (arm64, armv7, x86_64). Allow "install unknown apps" and open it.
+            * **Zalinius.ipa** – iOS/iPadOS 13+, **unsigned**: sign/sideload it with your Apple ID (e.g. Sideloadly or AltStore).
           files: |
-            dist/NexusWorks.apk
-            dist/NexusWorks.ipa
-            dist/NexusWorks-Windows-x64.exe
+            dist/Zalinius.apk
+            dist/Zalinius.ipa
+            dist/Zalinius-Windows-x64.exe

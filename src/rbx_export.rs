@@ -410,7 +410,7 @@ fn write_values(b: &mut Vec<u8>, vals: &[PV]) {
 
 // ------------------------------------------------------------------ maths
 
-/// NexusWorks (Z up) to Roblox (Y up): (x, y, z) -> (x, z, -y).
+/// Zalinius (Z up) to Roblox (Y up): (x, y, z) -> (x, z, -y).
 fn to_rb(v: Vec3) -> Vec3 {
     vec3(v.x, v.z, -v.y)
 }
@@ -1082,7 +1082,7 @@ impl App {
         let styles = ["Linear", "Constant", "Elastic", "Cubic", "Bounce"];
         let dirs = ["In", "Out", "InOut"];
         let mut l = vec![
-            "-- Made in NexusWorks. Paste into the Roblox Studio command bar and press Enter.".to_string(),
+            "-- Made in Zalinius. Paste into the Roblox Studio command bar and press Enter.".to_string(),
             "local seq = Instance.new(\"KeyframeSequence\")".into(),
             format!("seq.Name = {:?}", format!("{rig} Animation")),
             "seq.Loop = true".into(),
@@ -1114,7 +1114,7 @@ impl App {
             l.push("end".into());
         }
         l.push("seq.Parent = game:GetService(\"ServerStorage\")".into());
-        l.push("print(\"NexusWorks: KeyframeSequence '\" .. seq.Name .. \"' added to ServerStorage.\")".into());
+        l.push("print(\"Zalinius: KeyframeSequence '\" .. seq.Name .. \"' added to ServerStorage.\")".into());
         Ok(l.join("\n"))
     }
 }

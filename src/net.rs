@@ -857,7 +857,7 @@ impl App {
             (Role::Host, Msg::Hello { name, version, token }) => {
                 let n = self.net.as_mut().unwrap();
                 if version != PROTOCOL {
-                    n.send_to(conn, &Msg::Reject { reason: format!("Different NexusWorks version (protocol {version}, host has {PROTOCOL}). Update both apps.") });
+                    n.send_to(conn, &Msg::Reject { reason: format!("Different Zalinius version (protocol {version}, host has {PROTOCOL}). Update both apps.") });
                     return;
                 }
                 if n.peers.len() + 1 >= self.game_settings.max_players.max(2) as usize {
@@ -906,7 +906,7 @@ impl App {
                 self.net_system_chat(&format!("{name} joined"));
                 if self.discord_announce {
                     let title = self.game_settings.title.clone();
-                    self.discord_post(format!("👋 **{name}** joined the NexusWorks session for **{title}**"));
+                    self.discord_post(format!("👋 **{name}** joined the Zalinius session for **{title}**"));
                 }
             }
             (Role::Host, Msg::Obj { o, .. }) => {
@@ -1461,7 +1461,7 @@ impl App {
         }
         let tx = self.discord_tx.clone();
         std::thread::spawn(move || {
-            let body = serde_json::json!({ "content": text, "username": "NexusWorks", "allowed_mentions": { "parse": [] } });
+            let body = serde_json::json!({ "content": text, "username": "Zalinius", "allowed_mentions": { "parse": [] } });
             let r = ureq::post(&url).timeout(Duration::from_secs(10)).set("Content-Type", "application/json").send_string(&body.to_string());
             let msg = match r {
                 Ok(_) => "Posted to Discord".to_string(),
@@ -1483,7 +1483,7 @@ impl App {
         let code = self.net.as_ref().map(|n| n.invite.clone()).unwrap_or_default();
         let lan = !code.contains('@');
         format!(
-            "🎮 **{}** is hosting **{}** in NexusWorks!\nJoin: open NexusWorks → **Multiplayer** → enter the game code `{}`{}",
+            "🎮 **{}** is hosting **{}** in Zalinius!\nJoin: open Zalinius → **Multiplayer** → enter the game code `{}`{}",
             match &self.net {
                 Some(n) if n.role == Role::Client => n.peer_name(1),
                 _ => self.player_name_or_default(),

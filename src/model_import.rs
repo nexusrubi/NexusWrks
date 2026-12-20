@@ -373,7 +373,7 @@ fn xml_value(ty: &str, k: &HashMap<String, String>, own: &str) -> Option<Val> {
 
 // ------------------------------------------------------------------ Roblox -> scene
 
-/// Roblox (Y up, studs) to NexusWorks (Z up).
+/// Roblox (Y up, studs) to Zalinius (Z up).
 fn rb_to_nw(v: Vec3) -> Vec3 {
     vec3(v.x, -v.z, v.y)
 }
@@ -394,12 +394,12 @@ fn wedge_mesh(corner: bool) -> MeshData {
     }
 }
 
-/// Turns Roblox axes into NexusWorks axes: (x, y, z) -> (x, -z, y).
+/// Turns Roblox axes into Zalinius axes: (x, y, z) -> (x, -z, y).
 fn rb_basis() -> Mat3 {
     Mat3::from_cols(vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(0.0, -1.0, 0.0))
 }
 
-/// A Roblox wedge (or corner wedge) as a NexusWorks mesh spanning -1..1 like the cube, so
+/// A Roblox wedge (or corner wedge) as a Zalinius mesh spanning -1..1 like the cube, so
 /// object scale = half its size, and it exports back as a real WedgePart.
 pub fn wedge_nw(corner: bool) -> MeshData {
     let mut w = wedge_mesh(corner);
@@ -551,7 +551,7 @@ impl App {
             if o.kind != Kind::Mesh {
                 o.mesh = o.kind.primitive();
             }
-            // NexusWorks exports detailed meshes as many thin "Tri" wedges and "Face" parts in
+            // Zalinius exports detailed meshes as many thin "Tri" wedges and "Face" parts in
             // one Model: join those back into one mesh.
             let leaf = it.name();
             if (leaf == "Tri" && o.kind == Kind::Mesh) || (leaf == "Face" && o.kind == Kind::Cube) {
@@ -601,7 +601,7 @@ impl App {
     // ------------------------------------------------------------------ glTF
 
     fn add_gltf(&mut self, bytes: &[u8], file: &str) -> Result<Vec<usize>, String> {
-        let g = gltf::Gltf::from_slice(bytes).map_err(|e| format!("not a glTF file NexusWorks can read: {e}"))?;
+        let g = gltf::Gltf::from_slice(bytes).map_err(|e| format!("not a glTF file Zalinius can read: {e}"))?;
         let blob = g.blob.clone();
         let doc = &g.document;
         let mut buffers: Vec<Vec<u8>> = Vec::new();
@@ -782,7 +782,7 @@ impl App {
         } else if ext == "obj" {
             self.add_obj(&String::from_utf8_lossy(&bytes), src)
         } else {
-            Err("NexusWorks imports .rbxm, .rbxmx, .glb, .gltf and .obj".into())
+            Err("Zalinius imports .rbxm, .rbxmx, .glb, .gltf and .obj".into())
         };
         let added = match res {
             Ok(v) => v,
@@ -916,7 +916,7 @@ impl App {
             return Err("nothing to export: no visible meshes".into());
         }
         let mut doc = serde_json::json!({
-            "asset": {"version": "2.0", "generator": format!("NexusWorks {}", env!("CARGO_PKG_VERSION"))},
+            "asset": {"version": "2.0", "generator": format!("Zalinius {}", env!("CARGO_PKG_VERSION"))},
             "scene": 0,
             "scenes": [{"nodes": (0..nodes.len()).collect::<Vec<_>>()}],
             "nodes": nodes, "meshes": meshes, "materials": materials, "accessors": accessors, "bufferViews": views,

@@ -1,6 +1,6 @@
-# NexusWorks
+# Zalinius
 
-NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. It's written in Rust with [macroquad](https://github.com/not-fl3/macroquad).
+Zalinius is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. It's written in Rust with [macroquad](https://github.com/not-fl3/macroquad).
 
 **Website and downloads: https://nexusrubi.github.io/NexusWrks/**
 
@@ -13,7 +13,7 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
 * **Split screen:** Android split screen / pop-up view and iPad Split View / Slide Over keep the app running (the APK build patches cargo-quad-apk's `configChanges`, see `scripts/quad_apk_patch.sh`; the iOS build allows every iPad orientation without `UIRequiresFullScreen`).
 * **Blender-style modeling (Edit Mode):** Inset (I / Shift I), Bevel (Ctrl B), Loop Cut (Ctrl R), Bridge Edge Loops (V), Spin around the 3D cursor, Poke, Duplicate (Shift D), Separate (P), Merge by Distance, Dissolve Faces / Vertices, Triangulate (Ctrl T), Tris to Quads (Alt J), Recalculate Normals (Shift N), Smooth and Randomize, with an **Adjust Last Operation** panel. Select Linked (Ctrl L), edge loops (Alt click), Select More / Less (Ctrl + / −). Code: `src/modeling.rs`.
 * **Object tools:** Booleans (difference / union / intersect, BSP CSG in `src/csg.rs`), Join (Ctrl J), Set Origin, Apply Transform (Ctrl A), Snap (Shift S) and a movable 3D cursor. New modifiers: Bevel, Wireframe, Weld, Triangulate. MCP: `mesh_edit` takes every new op (`inset`, `bevel`, `loop_cut`, `spin`, …), plus `boolean`, `join_objects`, `set_origin`, `apply_transform` and `cursor`.
-* **Exports you can find:** everything is written to the app folder first, then Android copies it into `Downloads/NexusWorks` through MediaStore (Android 10+; older phones ask for storage permission and get a media scan), and iPhone / iPad open the Save to Files sheet (`src/share.rs`). Desktop uses the Documents folder. Roblox exports keep part counts down: flat rectangles become single Parts and detailed meshes share a triangle budget.
+* **Exports you can find:** everything is written to the app folder first, then Android copies it into `Downloads/Zalinius` through MediaStore (Android 10+; older phones ask for storage permission and get a media scan), and iPhone / iPad open the Save to Files sheet (`src/share.rs`). Desktop uses the Documents folder. Roblox exports keep part counts down: flat rectangles become single Parts and detailed meshes share a triangle budget.
 * **Roblox characters:** R6 and R15 rigs (Add → Roblox R6 / R15 Character, or the AI's `rig` with `type: "r15"`), 9 animation presets on both, exported with Humanoid, Motor6Ds and KeyframeSequences.
 * **Model import:** File → Import Model (or `import_model`): Roblox `.rbxm` (LZ4 / Zstandard chunks) and `.rbxmx`, glTF `.glb` / `.gltf` with colours and textures, and `.obj`. **Export `.glb`** (`export_glb`).
 * **Roblox tools:** Wedge, Corner Wedge, Spawn Location, Seat and Truss parts that export as their real classes, Snap to Studs, and Roblox Check (`roblox_check`).
@@ -63,7 +63,7 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
 * **Multiplayer** (people button in the top bar, Multiplayer on the start screen, or File → Multiplayer):
   * **Host a game** gives a 6-letter game code; friends type it and tap **Join** from anywhere. Everyone edits the same scene live, sees each other's selections in their own colour, and can chat.
   * **Play together** and everyone plays the game. The host runs the game and the others join as players.
-  * Games go through the NexusWorks relay, a Cloudflare Worker in `relay-worker/` (see [below](#internet-play-relay-server)). **More options** has same-Wi-Fi hosting (no internet), your own relay, and Discord.
+  * Games go through the Zalinius relay, a Cloudflare Worker in `relay-worker/` (see [below](#internet-play-relay-server)). **More options** has same-Wi-Fi hosting (no internet), your own relay, and Discord.
   * **Discord:** paste a channel webhook URL (Discord: Server Settings → Integrations → Webhooks). Then **Post invite to Discord** posts the join code to the channel, and winners and new sessions can be announced automatically. **Copy invite for Discord** copies a message you can paste into any chat.
 * **Physics playtest** (`F8`, Object → Play Physics Test or the Physics tab):
   * **Add → Physics:** Part, Bouncy Ball, Jelly Cube, Squishy Ball, Metal Crate, Bomb, Fireball, and anchored Platform and Ramp pieces. Any mesh can get physics in **Properties → Physics** (the green ball tab).
@@ -75,7 +75,7 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
   * **Explode on impact:** blows the part up and knocks nearby parts away.
   * Stop (`F5`, `Esc` or the red button) puts everything back where it started. World settings: gravity, floor, speed, effects on/off and volume.
 * **Rendering:** F12 renders through the scene camera with the **Nexus Path Tracer**: a progressive, multi-threaded CPU path tracer with a BVH, soft shadows, glossy metals, emission, world lighting and filmic tone mapping. Samples, bounces and resolution % are in Properties → Render. **Save PNG** writes the image to `renders/`. The fast **Raster** engine is still there.
-* **Files:** File → Save / Save As / Open (`Ctrl S`, `Ctrl Shift S`, `Ctrl O`) with `.nexus` files (JSON), and File → Export OBJ (`Ctrl E`). Files go to `Documents/NexusWorks` on desktop, the Files app on iPhone/iPad (*On My iPhone → NexusWorks*), and the app's own storage on Android.
+* **Files:** File → Save / Save As / Open (`Ctrl S`, `Ctrl Shift S`, `Ctrl O`) with `.nexus` files (JSON), and File → Export OBJ (`Ctrl E`). Files go to `Documents/Zalinius` on desktop, the Files app on iPhone/iPad (*On My iPhone → Zalinius*), and the app's own storage on Android.
 * **AI control (MCP):** a built-in [Model Context Protocol](https://modelcontextprotocol.io) server lets AI agents build, edit, animate and render scenes. See [below](#ai-control-mcp).
 * **Mobile-friendly:**
   * Large touch targets.
@@ -89,9 +89,9 @@ NexusWorks is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. I
 
 ## AI control (MCP)
 
-To control NexusWorks from anywhere, tap **AI** in the top bar (or File → Preferences → Connect AI), turn it on and tap Copy link, then add that link to ChatGPT, Claude, Gemini, Grok or Claude Code as a custom MCP connector. It connects through the RuBlender AI relay on Cloudflare (`rublender-mcp.roblenderstudio.workers.dev`). Anyone with the link can edit your scene, so keep it private; New link replaces it.
+To control Zalinius from anywhere, tap **AI** in the top bar (or File → Preferences → Connect AI), turn it on and tap Copy link, then add that link to ChatGPT, Claude, Gemini, Grok or Claude Code as a custom MCP connector. It connects through the RuBlender AI relay on Cloudflare (`rublender-mcp.roblenderstudio.workers.dev`). Anyone with the link can edit your scene, so keep it private; New link replaces it.
 
-Over the hosted link, shapes keep RuBlender's Blender sizes (a 2 m cube at scale 1, radius-1 spheres and cylinders) and its size params (`radius`, `depth`, `size`...), so models built for RuBlender come out the same. If the app goes to the background on a phone while an AI is building, its edits are queued (the AI gets `queued: true`, and inspect answers from the last known scene) and they appear when the app comes back. Android keeps the link going in the background for a while; iOS freezes apps a few seconds after you leave them, so on iPhone keep NexusWorks open while the AI builds.
+Over the hosted link, shapes keep RuBlender's Blender sizes (a 2 m cube at scale 1, radius-1 spheres and cylinders) and its size params (`radius`, `depth`, `size`...), so models built for RuBlender come out the same. If the app goes to the background on a phone while an AI is building, its edits are queued (the AI gets `queued: true`, and inspect answers from the last known scene) and they appear when the app comes back. Android keeps the link going in the background for a while; iOS freezes apps a few seconds after you leave them, so on iPhone keep Zalinius open while the AI builds.
 
 
 ### Builds: whole models in one command
@@ -104,7 +104,7 @@ AIs (and you, from **Add → Builds**) can make a complete, detailed model in on
 
 Locally: `scene_command {"action":"build","what":"house","floors":2,"location":[0,0,0],"yaw":0}`. Over the hosted link (whose tool list is fixed): `{"action":"prefab","preset":"House","params":{"interior":true,"floors":2}}`. The parts are named `Group/Room/Item/Part` (for example `House/Kitchen/Fridge/Body`). Use the group name, or a prefix such as `House/Roof`, with `transform`, `delete`, `duplicate`, `visibility` or `material` to change the whole build at once, or use `group` (`move`, `rotate`, `delete`, `duplicate`, `hide`, `show`, `color`, `list`). `scene_inspect` sums builds up under `groups`, and the `guide` action lists everything an AI can build.
 
-NexusWorks runs an MCP server inside the app, at **`http://127.0.0.1:9876/mcp`** (Streamable HTTP, JSON responses). On desktop it starts automatically. On a phone, turn it on in **File → Preferences → Local MCP**.
+Zalinius runs an MCP server inside the app, at **`http://127.0.0.1:9876/mcp`** (Streamable HTTP, JSON responses). On desktop it starts automatically. On a phone, turn it on in **File → Preferences → Local MCP**.
 
 **File → Preferences → Local MCP** has **Copy** buttons for the endpoint and the token, plus **Copy Claude Code command** and **Copy JSON config** (for Cursor, Claude Desktop and other clients). Paste the result where your AI client asks for it.
 
@@ -211,13 +211,13 @@ cd relay
 cargo run --release            # or: docker build -t nexus-relay . && docker run -p 9881:9881 nexus-relay
 ```
 
-Then in NexusWorks: **Team → Relay** = `your-server:9881`, **Host via Relay (Internet)**, and send the invite code (`ROOM@your-server:9881`) to your friends, for example with **Post invite to Discord**. The relay only forwards data between the players of a room; the scene lives on the host's device. Port-forwarding TCP 9880 on the host's router also works without a relay.
+Then in Zalinius: **Team → Relay** = `your-server:9881`, **Host via Relay (Internet)**, and send the invite code (`ROOM@your-server:9881`) to your friends, for example with **Post invite to Discord**. The relay only forwards data between the players of a room; the scene lives on the host's device. Port-forwarding TCP 9880 on the host's router also works without a relay.
 
 ## Discord login (accounts)
 
 The relay server also runs the "Log in with Discord" service. Discord only gives accounts to a server that holds your Discord app's secret, so this can't live inside the app.
 
-1. Go to <https://discord.com/developers/applications> → **New Application** (name it e.g. *NexusWorks*).
+1. Go to <https://discord.com/developers/applications> → **New Application** (name it e.g. *Zalinius*).
 2. **OAuth2** page: copy the **Client ID**, reset and copy the **Client Secret**, and under **Redirects** add `https://YOUR-SERVER/auth/callback`.
 3. Run the relay with these settings:
 
@@ -237,9 +237,9 @@ In the app: **Team → Login server** = `https://YOUR-SERVER` (left blank, it us
 
 Each push runs [`.github/workflows/build.yml`](.github/workflows/build.yml). It builds:
 
-* `NexusWorks-Windows-x64.exe`: portable Windows x64 executable.
-* `NexusWorks.apk`: Android 5.0+ (arm64-v8a, armeabi-v7a, x86_64), signed with a debug key so it can be sideloaded.
-* `NexusWorks.ipa`: iOS/iPadOS 13+, **unsigned**. Sign it with your Apple ID (Sideloadly, AltStore) or your developer certificate before installing.
+* `Zalinius-Windows-x64.exe`: portable Windows x64 executable.
+* `Zalinius.apk`: Android 5.0+ (arm64-v8a, armeabi-v7a, x86_64), signed with a debug key so it can be sideloaded.
+* `Zalinius.ipa`: iOS/iPadOS 13+, **unsigned**. Sign it with your Apple ID (Sideloadly, AltStore) or your developer certificate before installing.
 
 You can download all three files from the repository's **Releases** page (pre-release `latest-<branch>`) or from the workflow run's artifacts.
 
@@ -264,8 +264,8 @@ CI runs this script automatically.
 ```sh
 cargo run --release                 # desktop (Linux / macOS / Windows)
 NEXUS_MOBILE=1 cargo run --release  # desktop window with phone-sized UI
-./scripts/build_android.sh          # -> dist/NexusWorks.apk (needs Docker)
-./scripts/build_ios.sh              # -> dist/NexusWorks.ipa (needs macOS + Xcode)
+./scripts/build_android.sh          # -> dist/Zalinius.apk (needs Docker)
+./scripts/build_ios.sh              # -> dist/Zalinius.ipa (needs macOS + Xcode)
 ```
 
 On Linux, sound needs the ALSA headers (`sudo apt install libasound2-dev`). The app still runs on a machine with no sound card.

@@ -13,7 +13,9 @@ logo = Image.open(os.path.join(ROOT, "assets", "logo.png")).convert("RGBA")
 
 # Make it square (pad with the corner colour) so any logo shape works.
 corner = logo.getpixel((2, 2))
-bg_rgb = corner[:3] if corner[3] > 0 else (20, 22, 28)
+# A transparent logo stays transparent on Android; iOS needs an opaque icon, so it gets a dark plate.
+transparent_bg = "#00000000" if corner[3] == 0 else None
+bg_rgb = corner[:3] if corner[3] > 0 else (16, 20, 32)
 w, h = logo.size
 if w != h:
     side = max(w, h)
@@ -27,18 +29,22 @@ def opaque(size):
     im.alpha_composite(logo)
     return im.convert("RGB").resize((size, size), Image.LANCZOS)
 
+def clear(size):
+    """Logo keeping its transparent background (Android, desktop and in-app)."""
+    return logo.resize((size, size), Image.LANCZOS)
+
 # ---------------- Android ----------------
 res = os.path.join(ROOT, "android", "res")
 dens = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
 for name, f in dens.items():
     d = os.path.join(res, f"mipmap-{name}")
     os.makedirs(d, exist_ok=True)
-    opaque(int(48 * f)).save(os.path.join(d, "ic_launcher.png"))
-    # Adaptive foreground: 108dp canvas, logo inside the 72dp safe zone.
+    clear(int(48 * f)).save(os.path.join(d, "ic_launcher.png"))
+    # Adaptive foreground: 108dp canvas, logo inside the 72dp safe zone, no plate behind it.
     size = int(108 * f)
     inner = int(size * 0.70)
-    fg = Image.new("RGBA", (size, size), bg_rgb + (255,))
-    fg.paste(opaque(inner), ((size - inner) // 2, (size - inner) // 2))
+    fg = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    fg.alpha_composite(clear(inner), ((size - inner) // 2, (size - inner) // 2))
     fg.save(os.path.join(d, "ic_launcher_foreground.png"))
 any_dir = os.path.join(res, "mipmap-anydpi-v26")
 os.makedirs(any_dir, exist_ok=True)
@@ -52,7 +58,7 @@ vals = os.path.join(res, "values")
 os.makedirs(vals, exist_ok=True)
 with open(os.path.join(vals, "colors.xml"), "w") as fh:
     fh.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
-             '    <color name="ic_launcher_background">#%02X%02X%02X</color>\n</resources>\n' % bg_rgb)
+             '    <color name="ic_launcher_background">%s</color>\n</resources>\n' % (transparent_bg or '#%02X%02X%02X' % bg_rgb))
 
 # ---------------- iOS ----------------
 icon_dir = os.path.join(ROOT, "ios", "Assets.xcassets", "AppIcon.appiconset")
@@ -75,8 +81,9 @@ with open(os.path.join(icon_dir, "Contents.json"), "w") as fh:
 with open(os.path.join(ROOT, "ios", "Assets.xcassets", "Contents.json"), "w") as fh:
     json.dump({"info": {"version": 1, "author": "xcode"}}, fh, indent=2)
 # ---------------- In-app / desktop ----------------
-opaque(128).save(os.path.join(ROOT, "assets", "logo_128.png"))
+clear(128).save(os.path.join(ROOT, "assets", "logo_128.png"))
+clear(512).save(os.path.join(ROOT, "assets", "logo_512.png"))
 for n in (16, 32, 64):
     with open(os.path.join(ROOT, "assets", f"icon{n}.rgba"), "wb") as fh:
-        fh.write(opaque(n).convert("RGBA").tobytes())
+        fh.write(clear(n).convert("RGBA").tobytes())
 print("icons generated")

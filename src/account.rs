@@ -1,4 +1,4 @@
-//! "Log in with Discord": a NexusWorks account for multiplayer.
+//! "Log in with Discord": a Zalinius account for multiplayer.
 //!
 //! The login goes through the relay server (`relay/`, which holds the Discord app
 //! secret): the app opens `SERVER/auth/login?s=SESSION` in the browser, the player
@@ -129,7 +129,7 @@ fn http_get_json(url: &str) -> Result<Value, String> {
         e => format!("can't reach the login server ({e})"),
     })?;
     let t = r.into_string().map_err(|e| e.to_string())?;
-    serde_json::from_str(&t).map_err(|_| "the login server sent something odd - is it a NexusWorks relay?".to_string())
+    serde_json::from_str(&t).map_err(|_| "the login server sent something odd - is it a Zalinius relay?".to_string())
 }
 
 fn fetch_key(server: &str) -> Result<(String, String), String> {

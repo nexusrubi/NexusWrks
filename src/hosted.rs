@@ -1,6 +1,6 @@
 //! Hosted MCP: connects this device to the RuBlender AI relay on Cloudflare
 //! (https://rublender-mcp.roblenderstudio.workers.dev) so ChatGPT, Claude,
-//! Gemini, Grok or any MCP app can drive NexusWorks from anywhere, phone or PC.
+//! Gemini, Grok or any MCP app can drive Zalinius from anywhere, phone or PC.
 //!
 //! Pairing: `POST /session` gives a private AI link (`/mcp/<token>`) and an
 //! owner key only this device knows. The app then asks `POST /poll/<token>` for
@@ -401,18 +401,18 @@ fn sleep_unless(stop: &AtomicBool, d: Duration) {
 
 // ------------------------------------------------------------------ running a job
 
-/// Calls a NexusWorks MCP tool on the main thread and returns its text/image result.
+/// Calls a Zalinius MCP tool on the main thread and returns its text/image result.
 /// If the app is paused (phone in the background), edits stay queued and run
 /// when it comes back; the AI gets `queued: true` instead of a time-out.
 fn call(tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>, tool: &str, args: Value) -> Result<Value, String> {
     let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}});
     let (rtx, rrx) = std::sync::mpsc::channel();
-    tx.send(Request { msg, reply: rtx }).map_err(|_| "NexusWorks is closing".to_string())?;
+    tx.send(Request { msg, reply: rtx }).map_err(|_| "Zalinius is closing".to_string())?;
     let start = std::time::Instant::now();
     let v = loop {
         match rrx.recv_timeout(Duration::from_millis(200)) {
             Ok(v) => break v,
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err("NexusWorks is closing".into()),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err("Zalinius is closing".into()),
             Err(_) => {
                 let awake = shared.lock().unwrap().app_awake();
                 if (!awake && start.elapsed() > Duration::from_millis(800)) || start.elapsed() > Duration::from_secs(120) {
@@ -438,7 +438,7 @@ fn call(tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>, tool: &str, args: Val
     Ok(serde_json::from_str(text).unwrap_or_else(|_| json!(text)))
 }
 
-const PAUSED: &str = "NexusWorks is in the background on the phone, so this was queued: it is saved and appears in the scene as soon as the app is opened. Keep building; nothing needs to be sent again.";
+const PAUSED: &str = "Zalinius is in the background on the phone, so this was queued: it is saved and appears in the scene as soon as the app is opened. Keep building; nothing needs to be sent again.";
 
 fn awake(shared: &Arc<Mutex<Shared>>) -> bool {
     shared.lock().unwrap().app_awake()
@@ -446,11 +446,11 @@ fn awake(shared: &Arc<Mutex<Shared>>) -> bool {
 
 fn screenshot(tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>) -> Result<Value, String> {
     if !awake(shared) || shared.lock().unwrap().in_background {
-        return Ok(json!({"ok": true, "paused": true, "note": "NexusWorks is in the background, so no picture can be taken right now. Use inspect to check the scene; queued edits appear when the app is opened."}));
+        return Ok(json!({"ok": true, "paused": true, "note": "Zalinius is in the background, so no picture can be taken right now. Use inspect to check the scene; queued edits appear when the app is opened."}));
     }
     let v = call(tx, shared, "scene_screenshot", json!({"max_width": 640}))?;
     if v.get("queued").is_some() {
-        return Ok(json!({"ok": true, "paused": true, "note": "NexusWorks went to the background before the picture was taken."}));
+        return Ok(json!({"ok": true, "paused": true, "note": "Zalinius went to the background before the picture was taken."}));
     }
     let b64 = v["image"].as_str().ok_or("no image")?;
     // The relay passes results on as text, so keep it small: JPEG.
@@ -475,7 +475,7 @@ fn inspect(tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>, op: &Value) -> Res
             if sh.queued.iter().any(|q| q == n) {
                 return Ok(json!({"name": n, "queued": true, "note": PAUSED}));
             }
-            return Err(format!("No object named \"{n}\" (NexusWorks is in the background; queued: {})", sh.queued.join(", ")));
+            return Err(format!("No object named \"{n}\" (Zalinius is in the background; queued: {})", sh.queued.join(", ")));
         }
         crate::rublender::compact_scene(&mut snap);
         snap["paused"] = json!(true);
@@ -547,7 +547,7 @@ fn run_one(op: &Value, tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>) -> Res
             let mut out = json!({"ok": true, "name": name, "results": results});
             if matches!(op["action"].as_str(), Some("create" | "transform" | "material" | "duplicate" | "mesh")) {
                 // Each call costs over a second on the relay: a car part by part takes minutes.
-                out["tip"] = json!("Faster: send all the remaining parts in ONE scene_batch (up to 500 operations); NexusWorks adds 300 parts in well under a second. Before building by hand, use a ready-made prefab if one fits (one operation each): House, Room, Sports Car, Truck, Bus, Airplane, Helicopter, Boat, Rocket, Train, Person, Robot, Dog, Cat, Horse, Skyscraper, Road, Castle, Mountain, Campfire... (inspect lists them all).");
+                out["tip"] = json!("Faster: send all the remaining parts in ONE scene_batch (up to 500 operations); Zalinius adds 300 parts in well under a second. Before building by hand, use a ready-made prefab if one fits (one operation each): House, Room, Sports Car, Truck, Bus, Airplane, Helicopter, Boat, Rocket, Train, Person, Robot, Dog, Cat, Horse, Skyscraper, Road, Castle, Mountain, Campfire... (inspect lists them all).");
             }
             Ok(out)
         }
@@ -562,7 +562,7 @@ fn slim(v: &mut Value) {
 }
 
 /// Runs the operations in order; edits between inspect/screenshot steps go in
-/// one NexusWorks batch, so a failure rolls that part back.
+/// one Zalinius batch, so a failure rolls that part back.
 fn run_batch(ops: Vec<Value>, tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>) -> Result<Value, String> {
     let mut results = Vec::new();
     // (operation index, command) waiting to go to the app as one batch.

@@ -354,6 +354,8 @@ impl App {
                 Item("Camera", "Numpad 0", Action::ViewCamera),
                 Item("Perspective / Orthographic", "Numpad 5", Action::TogglePersp),
                 Sep,
+                Item("AI Output", "", Action::AiOutput),
+                Item("Joystick (move around)", if self.joystick_on { "✓" } else { "" }, Action::Joystick),
                 Item("Play Animation", "Space", Action::Play),
             ],
             MenuId::Select => vec![
@@ -836,6 +838,59 @@ impl App {
 
     // ------------------------------------------------------------------ viewport
 
+    /// The sun of a daylight scene (the startup baseplate has one).
+    fn sun(&self) -> Option<&Object> {
+        self.scene.objects.iter().find(|o| o.kind == Kind::Light && o.visible && o.name.starts_with("Sun"))
+    }
+
+    /// Daylight sky in Solid view when the scene has a sun, like Roblox Studio.
+    pub fn daylight(&self) -> bool {
+        self.sun().is_some()
+    }
+
+    fn draw_sky(&self, vp: Rect, rv: &RenderView) {
+        let zenith = hex(0x4f8fdc);
+        let horizon = hex(0xd3e8f8);
+        let below = hex(0xa7bfd2);
+        let flat = vec3(rv.fwd.x, rv.fwd.y, 0.0);
+        let hy = if rv.ortho {
+            if rv.fwd.z < -0.7 { vp.y - 1.0 } else { vp.y + vp.h * 0.5 }
+        } else if flat.length() < 1e-3 {
+            if rv.fwd.z < 0.0 { vp.y - 1.0 } else { vp.y + vp.h + 1.0 }
+        } else {
+            match rv.project(rv.eye + flat.normalize() * 5000.0) {
+                Some(p) => p.y,
+                None => if rv.fwd.z < 0.0 { vp.y - 1.0 } else { vp.y + vp.h + 1.0 },
+            }
+        };
+        let hy = hy.clamp(vp.y - 1.0, vp.y + vp.h + 1.0);
+        // The zenith colour sits a fixed height above the horizon, so tilting up deepens the blue.
+        let span = vp.h * 0.9;
+        let t_top = ((hy - vp.y) / span).clamp(0.0, 1.0);
+        let top_col = Color::new(
+            horizon.r + (zenith.r - horizon.r) * t_top,
+            horizon.g + (zenith.g - horizon.g) * t_top,
+            horizon.b + (zenith.b - horizon.b) * t_top,
+            1.0,
+        );
+        vgradient(Rect::new(vp.x, vp.y, vp.w, hy - vp.y), top_col, horizon);
+        vgradient(Rect::new(vp.x, hy, vp.w, vp.y + vp.h - hy), horizon, below);
+        // The sun: a soft glow and a bright disc in its direction.
+        if let Some(sun) = self.sun() {
+            let dir = sun.pos.normalize_or_zero();
+            if !rv.ortho && dir.dot(rv.fwd) > 0.05 {
+                if let Some(p) = rv.project(rv.eye + dir * 5000.0) {
+                    let s = self.s();
+                    let warm = Color::new(1.0, 0.97, 0.86, 1.0);
+                    draw_circle(p.x, p.y, 70.0 * s, with_alpha(warm, 0.10));
+                    draw_circle(p.x, p.y, 40.0 * s, with_alpha(warm, 0.22));
+                    draw_circle(p.x, p.y, 22.0 * s, with_alpha(warm, 0.55));
+                    draw_circle(p.x, p.y, 14.0 * s, Color::new(1.0, 0.99, 0.94, 1.0));
+                }
+            }
+        }
+    }
+
     pub fn draw_viewport(&mut self) {
         let vp = self.lay.viewport;
         let s = self.s();
@@ -845,6 +900,10 @@ impl App {
                 let top = lighten(self.world_color, 0.08);
                 draw_rectangle(vp.x, vp.y, vp.w, vp.h, top);
                 draw_rectangle(vp.x, vp.y + vp.h * 0.5, vp.w, vp.h * 0.5, self.world_color);
+            }
+            _ if self.daylight() => {
+                let rv = self.main_render_view();
+                self.draw_sky(vp, &rv);
             }
             _ => draw_rectangle(vp.x, vp.y, vp.w, vp.h, Theme::viewport()),
         }
@@ -897,6 +956,7 @@ impl App {
         self.draw_brush_cursor(&rv);
         self.draw_view_info(vp);
         self.draw_adjust_last(vp);
+        self.draw_ai_feed(vp);
         clip(None);
         if !self.lay.phone {
             self.draw_viewport_header(vp);
@@ -908,6 +968,75 @@ impl App {
             _ => vp,
         };
         self.draw_nav(nav_vp);
+        self.draw_joystick(nav_vp);
+    }
+
+    /// On-screen joystick (bottom right of the 3D view): drag the stick to walk the
+    /// view around like a game camera; hold the arrows to go up and down.
+    fn draw_joystick(&mut self, vp: Rect) {
+        // Hidden in Edit Mode, where the corner holds the Adjust Last Operation panel.
+        if !self.joystick_on || self.modal != Modal::None || self.edit.is_some() {
+            self.joy_hold = None;
+            return;
+        }
+        let s = self.s();
+        let r = 52.0 * s;
+        // Bottom left, beside the tool columns (the right side holds the view buttons).
+        let c = vec2(self.toolbar_right.max(vp.x) + r + 18.0 * s, vp.y + vp.h - r - 18.0 * s);
+        if c.x + r + 60.0 * s > vp.x + vp.w - 100.0 * s || c.y - r < vp.y + 160.0 * s {
+            return;
+        }
+        let base = Rect::new(c.x - r, c.y - r, r * 2.0, r * 2.0);
+        let bs = 34.0 * s;
+        let up = Rect::new(c.x + r + 12.0 * s, c.y - bs - 3.0 * s, bs, bs);
+        let down = Rect::new(up.x, c.y + 3.0 * s, bs, bs);
+        for rr in [base, up, down] {
+            self.overlay(rr);
+        }
+        if self.ptr.pressed && self.input_layer(self.ptr.pos) == 0 {
+            if self.ptr.pos.distance(c) <= r {
+                self.joy_hold = Some(0);
+            } else if hit(up, self.ptr.pos) {
+                self.joy_hold = Some(1);
+            } else if hit(down, self.ptr.pos) {
+                self.joy_hold = Some(2);
+            }
+        }
+        if !self.ptr.down {
+            self.joy_hold = None;
+        }
+        let mut knob = c;
+        let dt = get_frame_time().min(0.05);
+        let speed = (self.view.dist * 0.8).clamp(3.0, 60.0);
+        match self.joy_hold {
+            Some(0) => {
+                let d = self.ptr.pos - c;
+                let v = if d.length() > r { d.normalize() * r } else { d };
+                knob = c + v;
+                let rv = self.main_render_view();
+                let fwd = vec3(rv.fwd.x, rv.fwd.y, 0.0).normalize_or_zero();
+                let right = vec3(rv.right.x, rv.right.y, 0.0).normalize_or_zero();
+                let m = v / r;
+                // Small dead zone, then a smooth ramp.
+                let mag = ((m.length() - 0.12) / 0.88).clamp(0.0, 1.0);
+                let dir = (right * m.x - fwd * m.y).normalize_or_zero();
+                self.view.target += dir * mag * mag * speed * dt;
+                self.view.cam_view = false;
+            }
+            Some(1) => self.view.target.z += speed * 0.6 * dt,
+            Some(2) => self.view.target.z -= speed * 0.6 * dt,
+            _ => {}
+        }
+        let held = self.joy_hold.is_some();
+        draw_poly(c.x, c.y, 48, r, 0.0, Color::new(0.08, 0.09, 0.11, if held { 0.55 } else { 0.38 }));
+        draw_poly_lines(c.x, c.y, 48, r, 0.0, 2.0 * s, Color::new(1.0, 1.0, 1.0, 0.35));
+        draw_poly(knob.x, knob.y, 36, r * 0.42, 0.0, Color::new(1.0, 1.0, 1.0, if self.joy_hold == Some(0) { 0.85 } else { 0.6 }));
+        for (rr, upward, id) in [(up, true, 1u8), (down, false, 2u8)] {
+            round_rect(rr, 8.0 * s, Color::new(0.08, 0.09, 0.11, if self.joy_hold == Some(id) { 0.75 } else { 0.45 }));
+            let m = rr.center();
+            let k = 7.0 * s * if upward { 1.0 } else { -1.0 };
+            draw_triangle(vec2(m.x, m.y - k), vec2(m.x - 7.0 * s, m.y + k * 0.6), vec2(m.x + 7.0 * s, m.y + k * 0.6), Color::new(1.0, 1.0, 1.0, 0.85));
+        }
     }
 
     fn draw_gizmo(&self, rv: &RenderView) {
@@ -2522,11 +2651,11 @@ impl App {
         let name = self.scene.active_obj().map(|o| o.name.clone()).unwrap_or_default();
         let info = if self.in_edit() {
             let (sel, total) = self.edit_sel_count();
-            format!("{}  |  Verts {}/{}  |  Edit Mode  |  NexusWorks {}", name, sel, total, VERSION)
+            format!("{}  |  Verts {}/{}  |  Edit Mode  |  Zalinius {}", name, sel, total, VERSION)
         } else {
             let (verts, faces) = self.scene.objects.iter().filter(|o| o.visible).filter_map(|o| self.eval(o)).fold((0, 0), |a, e| (a.0 + e.nverts, a.1 + e.nfaces));
             format!(
-                "{}  |  Verts {}  |  Faces {}  |  Objects {}/{}  |  NexusWorks {}",
+                "{}  |  Verts {}  |  Faces {}  |  Objects {}/{}  |  Zalinius {}",
                 name,
                 verts,
                 faces,
@@ -2631,72 +2760,175 @@ impl App {
         r
     }
 
+    /// The home screen: a page of its own (not over the editor) to start new
+    /// projects, open saved ones, play with friends or connect an AI.
     fn draw_splash(&mut self) {
         let s = self.s();
         let (sw, sh) = (screen_width(), screen_height());
         let fs = self.fs();
-        let w = (560.0 * s).min(sw - 20.0 * s);
-        // Six big tiles in two (or three, when wide) columns.
-        let cols = if w > 520.0 * s && sh < sw { 3 } else { 2 };
-        let rows = 6 / cols;
-        let gap = 8.0 * s;
-        let tile_h = if self.mobile { 62.0 } else { 56.0 } * s;
-        let tiles_h = rows as f32 * tile_h + (rows - 1) as f32 * gap;
-        let foot_h = 44.0 * s;
-        let banner_h = (w * 0.42).min((sh - tiles_h - foot_h - 60.0 * s).max(0.0));
-        let h = (banner_h + tiles_h + foot_h + 30.0 * s).min(sh - 20.0 * s);
-        let r = self.modal_box(w, h);
-        // Banner: crop the logo around the wordmark.
-        if banner_h > 30.0 * s {
-            let tex_w = self.logo.width();
-            let tex_h = self.logo.height();
-            let src_h = tex_w * banner_h / w;
-            let src = Rect::new(0.0, (tex_h - src_h) / 2.0 + tex_h * 0.02, tex_w, src_h);
-            draw_texture_ex(&self.logo, r.x, r.y, WHITE, DrawTextureParams { dest_size: Some(vec2(w, banner_h)), source: Some(src), ..Default::default() });
-            self.fonts.draw_right(&format!("v{VERSION}"), r.x + r.w - 12.0 * s, r.y + banner_h - 14.0 * s, fs * 0.85, Theme::text_dim());
+        if self.prev_modal != Modal::Splash || self.home_files.is_none() {
+            self.home_files = Some(crate::files::list_files());
         }
-        let tiles: [(&str, &str, Icon, u32, Action); 6] = [
-            ("New scene", "Start modelling", Icon::Object, 0x4d7fd6, Action::New),
-            ("Make a game", "Obby, coins, goal", Icon::Play, 0x2f9e55, Action::NewGame),
-            ("Open", "Your saved files", Icon::Folder, 0x8a6d3b, Action::Open),
-            ("Demo scene", "See what it can do", Icon::Sparkle, 0xc27c2c, Action::Demo),
-            ("Multiplayer", "Play with friends", Icon::People, 0x2a9d8f, Action::Team),
-            ("Connect AI", "ChatGPT, Claude...", Icon::Ai, 0x6a4fd0, Action::Ai),
+        vgradient(Rect::new(0.0, 0.0, sw, sh), hex(0x151821), hex(0x1f2433));
+        let sa = self.safe;
+        let safe = Rect::new(sa[0], sa[1], sw - sa[0] - sa[2], sh - sa[1] - sa[3]);
+        let pad = 18.0 * s;
+        let area = Rect::new(safe.x + pad, safe.y + pad, safe.w - pad * 2.0, safe.h - pad * 2.0);
+        let wide = area.w > area.h * 1.15 && area.w > 620.0 * s;
+        // Brand column (left when wide, top when tall).
+        let (brand, main) = if wide {
+            let bw = (area.w * 0.36).min(420.0 * s);
+            (Rect::new(area.x, area.y, bw, area.h), Rect::new(area.x + bw + pad, area.y, area.w - bw - pad, area.h))
+        } else {
+            let bh = (area.h * 0.24).clamp(120.0 * s, 210.0 * s);
+            (Rect::new(area.x, area.y, area.w, bh), Rect::new(area.x, area.y + bh + 8.0 * s, area.w, area.h - bh - 8.0 * s))
+        };
+        let logo_sz = if wide { (brand.w * 0.5).min(brand.h * 0.32) } else { (brand.h * 0.52).min(110.0 * s) };
+        let has_work = !self.undo.is_empty() || self.current_file.is_some();
+        let bh = 40.0 * s;
+        // Wide: logo, name and buttons centred as one block in the column.
+        let block = logo_sz + 80.0 * s + (3.0 + if has_work { 1.0 } else { 0.0 }) * (bh + 8.0 * s);
+        let lc = if wide {
+            vec2(brand.center().x, brand.y + ((brand.h - block) / 2.0).max(0.0) + logo_sz / 2.0)
+        } else {
+            vec2(brand.center().x, brand.y + logo_sz * 0.55)
+        };
+        draw_poly(lc.x, lc.y, 72, logo_sz * 0.66, 0.0, Color::new(0.1, 0.55, 1.0, 0.06));
+        draw_texture_ex(&self.logo, lc.x - logo_sz / 2.0, lc.y - logo_sz / 2.0, WHITE, DrawTextureParams { dest_size: Some(vec2(logo_sz, logo_sz)), ..Default::default() });
+        let ty = lc.y + logo_sz * 0.5 + 22.0 * s;
+        self.fonts.draw_centered("Zalinius", brand.center().x, ty, fs * if wide { 2.5 } else { 2.0 }, WHITE);
+        self.fonts.draw_centered(&format!("Build, model and make games  ·  v{VERSION}"), brand.center().x, ty + 26.0 * s, fs * 0.85, Theme::text_dim());
+        // Side buttons: multiplayer, AI, help.
+        let side: [(&str, Icon, u32, Action); 3] = [
+            ("Multiplayer", Icon::People, 0x2a9d8f, Action::Team),
+            ("Connect AI", Icon::Ai, 0x6a4fd0, Action::Ai),
+            ("Gestures & shortcuts", Icon::List, 0x5a6275, Action::Shortcuts),
         ];
-        let x0 = r.x + 12.0 * s;
-        let tw = (w - 24.0 * s - gap * (cols - 1) as f32) / cols as f32;
-        let y0 = r.y + banner_h + 12.0 * s;
-        for (i, (title, sub, ic, col, act)) in tiles.into_iter().enumerate() {
-            let tr = Rect::new(x0 + (i % cols) as f32 * (tw + gap), y0 + (i / cols) as f32 * (tile_h + gap), tw, tile_h);
-            let hov = self.hover(tr);
-            round_rect(tr, 10.0 * s, if hov { Theme::widget_hover() } else { Theme::widget() });
-            let c = hex(col);
-            let ir = tile_h * 0.32;
-            let ic_c = vec2(tr.x + 10.0 * s + ir, tr.center().y);
-            draw_circle(ic_c.x, ic_c.y, ir, c);
-            icon(ic, ic_c, ir * 1.1, WHITE);
-            let tx = ic_c.x + ir + 10.0 * s;
-            let tmax = tr.x + tr.w - tx - 6.0 * s;
-            self.fonts.draw_fit(title, tx, tr.center().y - 9.0 * s, fs * 1.02, tmax, Theme::text());
-            self.fonts.draw_fit(sub, tx, tr.center().y + 10.0 * s, fs * 0.8, tmax, Theme::text_dim());
-            if self.click(tr) {
-                self.modal = Modal::None;
-                // "New scene" on a fresh start just closes this screen.
-                if !(matches!(act, Action::New) && self.undo.is_empty()) {
-                    self.act(act);
+        let mut pressed: Option<Action> = None;
+        if wide {
+            let mut y = ty + 52.0 * s;
+            if has_work {
+                if self.button(Rect::new(brand.x + 10.0 * s, y, brand.w - 20.0 * s, bh), "Back to my project", true) {
+                    self.modal = Modal::None;
+                    return;
                 }
-                return;
+                y += bh + 8.0 * s;
+            }
+            for (label, ic, col, act) in side {
+                let r = Rect::new(brand.x + 10.0 * s, y, brand.w - 20.0 * s, bh);
+                if self.home_pill(r, label, ic, col) {
+                    pressed = Some(act);
+                }
+                y += bh + 8.0 * s;
             }
         }
-        // Footer: gestures help and continue.
-        let fy = y0 + tiles_h + 10.0 * s;
-        let half = (w - 24.0 * s - gap) / 2.0;
-        if self.button(Rect::new(x0, fy, half, 34.0 * s), "Gestures & shortcuts", false) {
-            self.modal = Modal::Shortcuts;
+        // Main column: new project cards, then recent projects.
+        let mut y = main.y + 4.0 * s;
+        self.fonts.draw("Start something new", main.x, y + 10.0 * s, fs * 1.15, WHITE);
+        y += 28.0 * s;
+        let cards: [(&str, &str, Icon, u32, Action); 4] = [
+            ("Baseplate", "Grey plate, sky and sun", Icon::Object, 0x1b8ff0, Action::New),
+            ("Game", "Obby with coins and a goal", Icon::Play, 0x2f9e55, Action::NewGame),
+            ("Demo", "See what it can do", Icon::Sparkle, 0xc27c2c, Action::Demo),
+            ("Open file", "Every saved project", Icon::Folder, 0x8a6d3b, Action::Open),
+        ];
+        let gap = 10.0 * s;
+        let cols = if main.w > 560.0 * s { 4 } else { 2 };
+        let cw = (main.w - gap * (cols - 1) as f32) / cols as f32;
+        let ch = (cw * 0.62).clamp(84.0 * s, 120.0 * s).min((main.h * 0.24).max(70.0 * s));
+        for (i, (title, sub, ic, col, act)) in cards.into_iter().enumerate() {
+            let r = Rect::new(main.x + (i % cols) as f32 * (cw + gap), y + (i / cols) as f32 * (ch + gap), cw, ch);
+            let hov = self.hover(r);
+            round_rect(r, 12.0 * s, if hov { hex(0x323a4d) } else { hex(0x272d3b) });
+            let c = hex(col);
+            // A coloured band on top, like a thumbnail.
+            let band = Rect::new(r.x, r.y, r.w, r.h * 0.5);
+            round_rect(band, 12.0 * s, c);
+            draw_rectangle(band.x, band.y + band.h - 12.0 * s, band.w, 12.0 * s, c);
+            icon(ic, band.center(), band.h * 0.5, WHITE);
+            let tx = r.x + 10.0 * s;
+            self.fonts.draw_fit(title, tx, r.y + r.h * 0.5 + 15.0 * s, fs * 1.02, r.w - 20.0 * s, WHITE);
+            self.fonts.draw_fit(sub, tx, r.y + r.h * 0.5 + 33.0 * s, fs * 0.78, r.w - 20.0 * s, Theme::text_dim());
+            if self.click(r) {
+                pressed = Some(act);
+            }
         }
-        if self.button(Rect::new(x0 + half + gap, fy, half, 34.0 * s), "Continue", true) {
+        y += ((cards.len() + cols - 1) / cols) as f32 * (ch + gap) + 12.0 * s;
+        // Recent projects.
+        self.fonts.draw("Recent projects", main.x, y + 10.0 * s, fs * 1.15, WHITE);
+        y += 28.0 * s;
+        let bottom = if wide { main.y + main.h } else { main.y + main.h - bh - 10.0 * s - if has_work { bh + 8.0 * s } else { 0.0 } };
+        let files = self.home_files.clone().unwrap_or_default();
+        let row = 46.0 * s;
+        let mut open: Option<String> = None;
+        if files.is_empty() {
+            self.fonts.draw("Projects you save show up here.", main.x + 2.0 * s, y + 12.0 * s, fs * 0.9, Theme::text_dim());
+        }
+        for f in files.iter() {
+            if y + row > bottom {
+                break;
+            }
+            let r = Rect::new(main.x, y, main.w, row - 6.0 * s);
+            round_rect(r, 9.0 * s, if self.hover(r) { hex(0x323a4d) } else { hex(0x232836) });
+            icon(Icon::Folder, vec2(r.x + 20.0 * s, r.center().y), 16.0 * s, hex(0x8fb8ff));
+            let right = crate::files::ago(f.modified);
+            let rw = self.fonts.width(&right, fs * 0.8);
+            self.fonts.draw_fit(&f.name, r.x + 40.0 * s, r.center().y, fs, r.w - 60.0 * s - rw, WHITE);
+            self.fonts.draw_right(&right, r.x + r.w - 12.0 * s, r.center().y, fs * 0.8, Theme::text_dim());
+            if self.click(r) {
+                open = Some(f.name.clone());
+            }
+            y += row;
+        }
+        // Tall screens: the side buttons sit in a row at the bottom.
+        if !wide {
+            let by = main.y + main.h - bh;
+            if has_work {
+                if self.button(Rect::new(main.x, by - bh - 8.0 * s, main.w, bh), "Back to my project", true) {
+                    self.modal = Modal::None;
+                    return;
+                }
+            }
+            let w3 = (main.w - gap * 2.0) / 3.0;
+            for (i, (label, ic, col, act)) in side.into_iter().enumerate() {
+                let label = if label.starts_with("Gestures") { "Help" } else { label };
+                let r = Rect::new(main.x + i as f32 * (w3 + gap), by, w3, bh);
+                if self.home_pill(r, label, ic, col) {
+                    pressed = Some(act);
+                }
+            }
+        }
+        if let Some(n) = open {
             self.modal = Modal::None;
+            match self.open_named(&n) {
+                Ok(_) => self.toast(format!("Opened \"{n}\"")),
+                Err(e) => self.toast(e),
+            }
+            return;
         }
+        if let Some(act) = pressed {
+            if matches!(act, Action::Shortcuts) {
+                self.modal = Modal::Shortcuts;
+                return;
+            }
+            self.modal = Modal::None;
+            // A fresh start already shows a new baseplate.
+            if !(matches!(act, Action::New) && self.undo.is_empty() && self.current_file.is_none()) {
+                self.act(act);
+            }
+        }
+    }
+
+    /// A rounded home-screen button with a coloured icon.
+    fn home_pill(&mut self, r: Rect, label: &str, ic: Icon, col: u32) -> bool {
+        let s = self.s();
+        let fs = self.fs();
+        round_rect(r, r.h / 2.0, if self.hover(r) { hex(0x323a4d) } else { hex(0x272d3b) });
+        let c = vec2(r.x + r.h / 2.0, r.center().y);
+        draw_circle(c.x, c.y, r.h * 0.34, hex(col));
+        icon(ic, c, r.h * 0.4, WHITE);
+        self.fonts.draw_fit(label, r.x + r.h + 4.0 * s, r.center().y, fs, r.w - r.h - 12.0 * s, WHITE);
+        self.click(r)
     }
 
     fn draw_shortcuts(&mut self) {
@@ -2773,7 +3005,7 @@ impl App {
         let th = 34.0 * s;
         draw_rectangle(0.0, 0.0, sw, th, Theme::header());
         draw_texture_ex(&self.logo_small, 6.0 * s, 4.0 * s, WHITE, DrawTextureParams { dest_size: Some(vec2(th - 8.0 * s, th - 8.0 * s)), ..Default::default() });
-        self.fonts.draw("NexusWorks Render", th + 4.0 * s, th / 2.0, self.fs(), Theme::text());
+        self.fonts.draw("Zalinius Render", th + 4.0 * s, th / 2.0, self.fs(), Theme::text());
         let close = Rect::new(sw - th - 4.0 * s, 3.0 * s, th, th - 6.0 * s);
         if self.button(close, "X", false) {
             self.close_modal();

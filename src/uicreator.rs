@@ -1441,7 +1441,7 @@ pub fn lua(d: &Doc, names: &[String]) -> String {
             n(e.parallax),
         );
     }
-    format!("-- Made with NexusWorks UI Creator. Animations, effects and buttons for this screen.\n-- Edit the table below or the elements themselves; the runtime under it plays them.\nlocal D = {{\n{data}}}\n{LUA_RUNTIME}")
+    format!("-- Made with Zalinius UI Creator. Animations, effects and buttons for this screen.\n-- Edit the table below or the elements themselves; the runtime under it plays them.\nlocal D = {{\n{data}}}\n{LUA_RUNTIME}")
 }
 
 const LUA_RUNTIME: &str = r#"

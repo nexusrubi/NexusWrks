@@ -5,7 +5,7 @@
 //! ("R6 Rig/Right Arm", parented to the torso joint, the torso to the root),
 //! and the visible part under each joint ("R6 Rig/Right Arm Mesh"). Posing turns
 //! the joints. Rig-space data below is in Roblox/RuBlender axes (studs, Y up,
-//! the character faces -Z) and converted to NexusWorks (Z up) when used.
+//! the character faces -Z) and converted to Zalinius (Z up) when used.
 
 use crate::app::App;
 use crate::rublender::{pos_to_nw, rot_to_nw};
@@ -105,6 +105,40 @@ fn def(part: &str) -> Def {
         "Right Leg" => d(Some("Torso"), [1.0, 2.0, 1.0], [1.0, -1.0, 0.0], [-0.5, -1.0, 0.0], 0xa4bd47),
         _ => d(Some("Torso"), [1.0, 2.0, 1.0], [-1.0, -1.0, 0.0], [0.5, -1.0, 0.0], 0xa4bd47),
     }
+}
+
+/// The classic head: a cylinder with rounded top and bottom edges, 1.2 studs tall
+/// and 1.25 wide, centred on its part (Zalinius axes: Z up).
+fn head_mesh() -> crate::mesh::MeshData {
+    let (r, h) = (0.625f32, 0.6f32);
+    let mut prof = vec![(0.0, -h)];
+    // Rounded bottom rim, straight side, rounded top rim.
+    let bevel = 0.16f32;
+    for k in 0..=5 {
+        let a = std::f32::consts::FRAC_PI_2 * k as f32 / 5.0;
+        prof.push((r - bevel + bevel * a.sin(), -h + bevel - bevel * a.cos()));
+    }
+    for k in 0..=5 {
+        let a = std::f32::consts::FRAC_PI_2 * k as f32 / 5.0;
+        prof.push((r - bevel + bevel * a.cos(), h - bevel + bevel * a.sin()));
+    }
+    prof.push((0.0, h));
+    crate::meshgen::lathe(&prof, 28)
+}
+
+/// A smile as a thin curved tube on the head's front, in head-joint space
+/// (Roblox axes turned to Zalinius ones by `nw`, like every other rig point).
+fn smile_mesh() -> crate::mesh::MeshData {
+    let r = 0.625f32;
+    let path: Vec<Vec3> = (0..=12)
+        .map(|i| {
+            let x = -0.24 + 0.48 * i as f32 / 12.0;
+            let y = 0.32 + 1.39 * x * x;
+            let z = -(r * r - x * x).sqrt() + 0.012;
+            nw([x, y, z])
+        })
+        .collect();
+    crate::aitools::sweep(&path, &|_| 0.026, 8)
 }
 
 fn nw(v: [f32; 3]) -> Vec3 {
@@ -300,7 +334,7 @@ impl App {
         }
     }
 
-    /// Sets a joint's pose: rotation (degrees, NexusWorks axes relative to the rig)
+    /// Sets a joint's pose: rotation (degrees, Zalinius axes relative to the rig)
     /// and offset from its rest pivot.
     fn r6_pose(&mut self, rig: &str, part: &str, rot: Vec3, off: Vec3) -> Result<usize, String> {
         let i = self.r6_joint(rig, part)?;
@@ -349,8 +383,11 @@ impl App {
                     self.scene.set_parent(ji, Some(pi))?;
                     // The visible part, hanging from the joint (limbs a hair thinner: no z-fighting).
                     let size = nw(d.size).abs();
-                    let (kind, scale) = if part == "Head" { (Kind::Cylinder, vec3(0.625, 0.625, 0.625)) } else if part.contains("Torso") { (Kind::Cube, size / 2.0) } else { (Kind::Cube, size * vec3(0.99, 0.99, 1.0) / 2.0) };
+                    let (kind, scale) = if part == "Head" { (Kind::Mesh, Vec3::ONE) } else if part.contains("Torso") { (Kind::Cube, size / 2.0) } else { (Kind::Cube, size * vec3(0.99, 0.99, 1.0) / 2.0) };
                     let mut m = Object::new(format!("{jn} Mesh"), kind);
+                    if part == "Head" {
+                        m.mesh = Some(head_mesh());
+                    }
                     let mm = jm * Mat4::from_translation(nw(d.offset));
                     let (_, r, t) = mm.to_scale_rotation_translation();
                     m.pos = t;
@@ -365,14 +402,18 @@ impl App {
                     self.scene.set_parent(mi, Some(ji))?;
                     created.push(jn.clone());
                     if part == "Head" {
-                        // A simple face on the front of the head.
+                        // A classic smiling face on the front of the head: two oval eyes and a curved smile.
                         let face: [(&str, [f32; 3], Vec3, Kind); 3] = [
-                            ("Eye L", [-0.22, 0.62, -0.6], vec3(0.08, 0.04, 0.14), Kind::UvSphere),
-                            ("Eye R", [0.22, 0.62, -0.6], vec3(0.08, 0.04, 0.14), Kind::UvSphere),
-                            ("Mouth", [0.0, 0.3, -0.61], vec3(0.22, 0.03, 0.04), Kind::Cube),
+                            ("Eye L", [-0.2, 0.62, -0.57], vec3(0.065, 0.05, 0.12), Kind::UvSphere),
+                            ("Eye R", [0.2, 0.62, -0.57], vec3(0.065, 0.05, 0.12), Kind::UvSphere),
+                            ("Mouth", [0.0, 0.0, 0.0], Vec3::ONE, Kind::Mesh),
                         ];
                         for (fname, at, sc, k) in face {
                             let mut f = Object::new(format!("{jn} {fname}"), k);
+                            if fname == "Mouth" {
+                                f.mesh = Some(smile_mesh());
+                                f.smooth = true;
+                            }
                             let fm = jm * Mat4::from_translation(nw(at));
                             let (_, r, t) = fm.to_scale_rotation_translation();
                             f.pos = t;

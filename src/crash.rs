@@ -89,8 +89,8 @@ pub fn report() -> String {
     let log = std::fs::read_to_string(crate::files::docs_dir().join(FILE)).unwrap_or_default();
     let os = if cfg!(target_os = "android") { "Android" } else if cfg!(target_os = "ios") { "iOS" } else if cfg!(windows) { "Windows" } else { std::env::consts::OS };
     if log.trim().is_empty() {
-        return format!("NexusWorks v{} on {os}: no errors logged.", env!("CARGO_PKG_VERSION"));
+        return format!("Zalinius v{} on {os}: no errors logged.", env!("CARGO_PKG_VERSION"));
     }
     let tail: Vec<&str> = log.lines().rev().take(15).collect();
-    format!("NexusWorks v{} on {os} - last errors:\n{}", env!("CARGO_PKG_VERSION"), tail.into_iter().rev().collect::<Vec<_>>().join("\n"))
+    format!("Zalinius v{} on {os} - last errors:\n{}", env!("CARGO_PKG_VERSION"), tail.into_iter().rev().collect::<Vec<_>>().join("\n"))
 }

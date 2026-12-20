@@ -40,7 +40,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p site/downloads
-          for f in NexusWorks.apk NexusWorks.ipa NexusWorks-Windows-x64.exe; do
+          for f in Zalinius.apk Zalinius.ipa Zalinius-Windows-x64.exe; do
             gh release download latest-main --repo "$GITHUB_REPOSITORY" \
               --pattern "$f" --dir site/downloads --clobber \
               || echo "::warning::$f is not in the latest-main release yet"

@@ -93,7 +93,7 @@ pub(crate) fn load_bytes(src: &str) -> Result<Vec<u8>, String> {
     if s.starts_with("http://") || s.starts_with("https://") {
         let r = ureq::get(s)
             .timeout(Duration::from_secs(25))
-            .set("User-Agent", "Mozilla/5.0 (NexusWorks image import)")
+            .set("User-Agent", "Mozilla/5.0 (Zalinius image import)")
             .set("Accept", "image/png,image/jpeg,image/webp,image/gif,image/*;q=0.8")
             .call()
             .map_err(|e| match e {
@@ -124,7 +124,7 @@ pub(crate) fn load_bytes(src: &str) -> Result<Vec<u8>, String> {
 
 /// Decodes and turns the image into a square texture.
 pub fn decode(bytes: &[u8]) -> Result<Picture, String> {
-    let img = image::load_from_memory(bytes).map_err(|e| format!("not a picture NexusWorks can read (PNG, JPEG, WebP, GIF, BMP): {e}"))?;
+    let img = image::load_from_memory(bytes).map_err(|e| format!("not a picture Zalinius can read (PNG, JPEG, WebP, GIF, BMP): {e}"))?;
     let (w, h) = (img.width(), img.height());
     if w == 0 || h == 0 {
         return Err("the image is empty".into());

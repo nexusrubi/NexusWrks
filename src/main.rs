@@ -1,4 +1,4 @@
-//! NexusWorks — a Blender-style 3D creation app for phones, tablets and desktops.
+//! Zalinius — a Blender-style 3D creation app for phones, tablets and desktops.
 
 mod anim;
 mod app;
@@ -30,6 +30,7 @@ mod uicreator;
 mod uicreator_ui;
 mod share;
 mod shapes;
+mod aioutput;
 mod aitools;
 mod blueprints;
 mod mcp_build;
@@ -85,7 +86,7 @@ fn window_conf() -> Conf {
         .and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
         .unwrap_or((1280, 760));
     Conf {
-        window_title: "NexusWorks".to_owned(),
+        window_title: "Zalinius".to_owned(),
         window_width: ww,
         window_height: wh,
         high_dpi: true,

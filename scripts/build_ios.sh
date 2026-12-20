@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds dist/NexusWorks.ipa (unsigned) on macOS with Xcode installed.
+# Builds dist/Zalinius.ipa (unsigned) on macOS with Xcode installed.
 # Sign it with your own Apple ID / certificate (e.g. Sideloadly, AltStore, or
 # `codesign` + a provisioning profile) before installing on a device.
 set -euo pipefail
@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 rustup target add aarch64-apple-ios
 cargo build --release --target aarch64-apple-ios
 
-APP=build/Payload/NexusWorks.app
+APP=build/Payload/Zalinius.app
 rm -rf build && mkdir -p "$APP"
 cp target/aarch64-apple-ios/release/nexusworks "$APP/nexusworks"
 cp ios/Info.plist "$APP/Info.plist"
@@ -30,8 +30,8 @@ chmod 755 "$APP/nexusworks"
 # Zip it the way Xcode's export does (ditto, deflated, no macOS extras), so
 # signing apps such as ESign, Feather and Sideloadly all accept it.
 mkdir -p dist
-rm -f dist/NexusWorks.ipa
-(cd build && ditto -c -k --norsrc --noextattr --keepParent Payload ../dist/NexusWorks.ipa)
-unzip -tq dist/NexusWorks.ipa
-unzip -l dist/NexusWorks.ipa | grep -q "Payload/NexusWorks.app/nexusworks"
-echo "Built dist/NexusWorks.ipa"
+rm -f dist/Zalinius.ipa
+(cd build && ditto -c -k --norsrc --noextattr --keepParent Payload ../dist/Zalinius.ipa)
+unzip -tq dist/Zalinius.ipa
+unzip -l dist/Zalinius.ipa | grep -q "Payload/Zalinius.app/nexusworks"
+echo "Built dist/Zalinius.ipa"

@@ -1221,7 +1221,7 @@ impl App {
         let msg = if g.players.len() > 1 { format!("{name} wins!") } else { self.game_settings.win_message.clone() };
         g.over = Some(msg.clone());
         g.events.push(GameEvent::Over { text: msg });
-        let hook = self.discord_announce.then(|| format!("🏆 **{name}** won **{}** in NexusWorks!", self.game_settings.title));
+        let hook = self.discord_announce.then(|| format!("🏆 **{name}** won **{}** in Zalinius!", self.game_settings.title));
         if let Some(h) = hook {
             self.discord_post(h);
         }
