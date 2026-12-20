@@ -39,6 +39,13 @@ pub struct Editor {
     pub appear: HashMap<u32, f64>,
 }
 
+/// The starter "Main Menu" older versions put in, never edited.
+fn is_untouched_starter(d: &Doc) -> bool {
+    let mut fresh = Doc::default();
+    let _ = template(&mut fresh, "Main Menu");
+    d.els.len() == fresh.els.len() && serde_json::to_value(&d.els).ok() == serde_json::to_value(&fresh.els).ok()
+}
+
 fn file() -> std::path::PathBuf {
     crate::files::docs_dir().join("ui_creator.json")
 }
@@ -396,10 +403,10 @@ impl App {
         if !self.uic.loaded {
             self.uic.loaded = true;
             match std::fs::read_to_string(file()).ok().and_then(|t| serde_json::from_str::<Doc>(&t).ok()) {
-                Some(d) => self.uic.doc = d,
-                None => {
-                    let _ = template(&mut self.uic.doc, "Main Menu");
-                }
+                // Start empty. A saved screen that is still the old untouched
+                // starter menu is cleared too, so nobody has to delete it first.
+                Some(d) if !is_untouched_starter(&d) => self.uic.doc = d,
+                _ => self.uic.doc = Doc::default(),
             }
         }
     }
@@ -600,6 +607,14 @@ impl App {
                     self.uic.sel = None;
                 }
             }
+        }
+        let cx = ux - 60.0 * s;
+        if cx > x && !self.uic.doc.els.is_empty() && self.button(Rect::new(cx, by, 56.0 * s, bh), "Clear", false) {
+            self.ui_push_undo(true);
+            self.uic.doc.els.clear();
+            self.uic.sel = None;
+            self.ui_save();
+            self.toast("Cleared. Undo brings it back");
         }
 
         // ---------------------------------------------------------------- columns
