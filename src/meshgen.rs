@@ -152,7 +152,7 @@ fn trs(pos: Vec3, rot: Quat, scale: Vec3) -> Mat4 {
 }
 
 /// A shape turned around Z from (radius, height) points, bottom to top, capped.
-fn lathe(profile: &[(f32, f32)], n: usize) -> MeshData {
+pub(crate) fn lathe(profile: &[(f32, f32)], n: usize) -> MeshData {
     let mut m = MeshData::default();
     for &(r, z) in profile {
         for s in 0..n {
@@ -204,7 +204,7 @@ fn star_outline(points: usize, r_out: f32, r_in: f32) -> Vec<(f32, f32)> {
 }
 
 /// A flat outline (x, z) made thick along Y (centre fan, so concave stars work).
-fn extrude_outline(pts: &[(f32, f32)], depth: f32) -> MeshData {
+pub(crate) fn extrude_outline(pts: &[(f32, f32)], depth: f32) -> MeshData {
     let mut m = MeshData::default();
     // Counter-clockwise in (x, z) so the caps face front (-Y) and back (+Y).
     let area: f32 = (0..pts.len()).map(|i| {

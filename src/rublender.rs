@@ -509,6 +509,15 @@ pub fn translate(op: &Value) -> Result<Step, String> {
             one(Value::Object(m))
         }
         "keyframe" => one(keyframe_cmd(&need_name(op)?, op, op.get("ease").and_then(|v| v.as_str()))?),
+        "animate" if op.get("preset").is_some() || op.get("keys").is_none() => one(ai_tool_cmd(op, "animate")?),
+        "surface" | "texture_preset" | "pattern" => one(ai_tool_cmd(op, "surface")?),
+        "custom_shape" | "sweep" | "lathe" | "extrude_shape" => {
+            let mut o = op.clone();
+            if o.get("type").is_none() && action != "custom_shape" {
+                o["type"] = json!(if action == "extrude_shape" { "extrude" } else { action });
+            }
+            one(ai_tool_cmd(&o, "custom_shape")?)
+        }
         "animate" => {
             let name = need_name(op)?;
             let keys = op.get("keys").and_then(|v| v.as_array()).ok_or("animate needs keys")?;
@@ -845,6 +854,39 @@ pub fn translate(op: &Value) -> Result<Step, String> {
         "boolean" | "join_objects" | "set_origin" | "apply_transform" | "edit" | "ui" => one(op.clone()),
         a => Err(format!("unknown action \"{a}\". NexusWorks extras: prefab with preset = {} (one command builds a whole detailed model, e.g. preset House + params {{interior:true, floors:2}}).", crate::blueprints::CATALOG)),
     }
+}
+
+/// The AI tools (surface, custom_shape, animate) from RuBlender axes (Y up) to
+/// NexusWorks (Z up): points, positions, offsets and axes are turned over.
+fn ai_tool_cmd(op: &Value, action: &str) -> Result<Value, String> {
+    let mut c = op.clone();
+    c["action"] = json!(action);
+    if let Some(n) = name_of(op) {
+        c["name"] = json!(n);
+    }
+    let m = c.as_object_mut().ok_or("expected an object")?;
+    for k in ["position", "location", "to", "offset", "center", "pivot"] {
+        if let Some(v) = m.get(k).and_then(v3) {
+            let nk = if k == "position" { "location" } else { k };
+            m.remove(k);
+            m.insert(nk.into(), j(pos_to_nw(v)));
+        }
+    }
+    if let Some(r) = m.get("rotation").and_then(v3) {
+        m.insert("rotation".into(), j(rot_to_nw(r)));
+    }
+    for k in ["points", "path"] {
+        if let Some(a) = m.get(k).and_then(|v| v.as_array()).cloned() {
+            let pts: Vec<Value> = a.iter().map(|p| v3(p).map(|p| j(pos_to_nw(p))).unwrap_or_else(|| p.clone())).collect();
+            m.insert(k.into(), json!(pts));
+        }
+    }
+    // Axis names: RuBlender's Y (up) is NexusWorks' Z, and its Z is NexusWorks' -Y.
+    if let Some(a) = m.get("axis").and_then(|v| v.as_str()).map(|s| s.to_ascii_lowercase()) {
+        let na = if a.starts_with('y') { "z" } else if a.starts_with('z') { "y" } else { "x" };
+        m.insert("axis".into(), json!(na));
+    }
+    Ok(c)
 }
 
 /// A NexusWorks build command from a RuBlender prefab: position (Y up) and a

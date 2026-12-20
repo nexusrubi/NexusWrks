@@ -331,7 +331,7 @@ GAME MAKER:\n\
 
 // ---------------------------------------------------------------- value helpers
 
-fn num(v: &Value) -> Option<f32> {
+pub(crate) fn num(v: &Value) -> Option<f32> {
     v.as_f64().map(|f| f as f32)
 }
 
@@ -347,7 +347,7 @@ fn vec3_of(v: &Value) -> Result<Vec3, String> {
     Ok(vec3(g(0)?, g(1)?, g(2)?))
 }
 
-fn color_of(v: &Value) -> Result<Color, String> {
+pub(crate) fn color_of(v: &Value) -> Result<Color, String> {
     if let Some(s) = v.as_str() {
         let h = s.trim_start_matches('#');
         let n = u32::from_str_radix(h, 16).map_err(|_| format!("bad colour {s}"))?;
@@ -386,7 +386,7 @@ fn v3j(v: Vec3) -> Value {
     json!([r(v.x), r(v.y), r(v.z)])
 }
 
-fn str_arg<'a>(c: &'a Value, k: &str) -> Option<&'a str> {
+pub(crate) fn str_arg<'a>(c: &'a Value, k: &str) -> Option<&'a str> {
     c.get(k).and_then(|v| v.as_str())
 }
 
@@ -898,7 +898,7 @@ impl App {
         }))
     }
 
-    fn target(&self, c: &Value) -> Result<usize, String> {
+    pub(crate) fn target(&self, c: &Value) -> Result<usize, String> {
         match str_arg(c, "name").or_else(|| str_arg(c, "object")) {
             Some(n) => self.scene.find(n).ok_or_else(|| format!("no object named \"{n}\"")),
             None => self.scene.active.filter(|&a| a < self.scene.objects.len()).ok_or_else(|| "no name given and no active object".into()),
@@ -1823,6 +1823,15 @@ impl App {
             }
             "roblox_check" | "check" => Ok(json!({"issues": self.roblox_check()})),
             "ui" | "ui_creator" | "gui" | "screen_gui" => self.mcp_ui(c),
+            "surface" | "texture_preset" | "pattern" => self.mcp_surface(c, undo),
+            "custom_shape" | "sweep" | "lathe" | "extrude_shape" => {
+                let mut c2 = c.clone();
+                if c2.get("type").is_none() && action != "custom_shape" {
+                    c2["type"] = json!(if action == "extrude_shape" { "extrude" } else { action.as_str() });
+                }
+                self.mcp_custom_shape(&c2, undo)
+            }
+            "animate" | "animation" | "anim_preset" => self.mcp_animate(c, undo),
             "boolean" | "bool" | "cut" | "csg" => {
                 let t = str_arg(c, "target").or(str_arg(c, "object")).or(str_arg(c, "name")).ok_or("boolean needs target and cutters")?;
                 let ti = self.scene.find(t).ok_or(format!("no object named \"{t}\""))?;
