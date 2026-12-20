@@ -119,8 +119,6 @@ pub struct State {
     asked_permission: bool,
 }
 
-/// How recently an AI job keeps the background service running.
-const ACTIVE_FOR: Duration = Duration::from_secs(10 * 60);
 
 impl App {
     /// Background work: AI jobs only (nothing is drawn).
@@ -149,7 +147,11 @@ impl App {
             let sh = self.hosted.shared.lock().unwrap();
             (sh.jobs_done, sh.jobs_failed, sh.last_job, sh.tasks.back().map(|t| t.what.clone()).unwrap_or_default(), sh.last_error.clone())
         };
-        let active = link_on && last_job.map_or(false, |t| t.elapsed() < ACTIVE_FOR);
+        // On whenever the AI link is on: the phone must keep NexusWorks running from the
+        // moment the user leaves, even if the AI has not sent anything yet (Android
+        // freezes background apps within seconds, and the service can only be started
+        // while the app is on screen).
+        let active = link_on;
         let busy = last_job.map_or(false, |t| t.elapsed() < Duration::from_secs(20));
         let text = if busy { format!("AI is building - {jobs} steps done. Last: {last_what}") } else { format!("AI link ready - {jobs} steps done. It keeps building if you leave the app.") };
 

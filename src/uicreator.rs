@@ -1047,6 +1047,114 @@ pub fn to_rbxmx(d: &Doc) -> String {
     x.s
 }
 
+/// The ScreenGui as a binary Roblox model (.rbxm). Built from the same items as
+/// the .rbxmx, so both files always hold the same UI.
+pub fn to_rbxm(d: &Doc) -> Vec<u8> {
+    xml_to_tree(&to_rbxmx(d)).to_rbxm()
+}
+
+fn intern(s: &str) -> &'static str {
+    static SEEN: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let mut v = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(x) = v.iter().find(|x| **x == s) {
+        return x;
+    }
+    let x: &'static str = Box::leak(s.to_string().into_boxed_str());
+    v.push(x);
+    x
+}
+
+fn unesc(s: &str) -> String {
+    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+}
+
+/// Text between <tag> and </tag> inside `s`.
+fn sub<'a>(s: &'a str, tag: &str) -> &'a str {
+    let (o, c) = (format!("<{tag}>"), format!("</{tag}>"));
+    s.find(&o).and_then(|i| s[i + o.len()..].find(&c).map(|j| &s[i + o.len()..i + o.len() + j])).unwrap_or("")
+}
+
+/// Reads back the XML this module writes (not a general XML parser).
+fn xml_to_tree(x: &str) -> crate::rbx_export::Tree {
+    use crate::rbx_export::{Tree, PV};
+    let f = |s: &str| s.trim().parse::<f32>().unwrap_or(0.0);
+    let i = |s: &str| s.trim().parse::<f32>().map(|v| v.round() as i32).unwrap_or(0);
+    let mut t = Tree::default();
+    let mut stack: Vec<usize> = Vec::new();
+    let mut o = 0;
+    while let Some(k) = x[o..].find('<') {
+        let at = o + k;
+        let rest = &x[at..];
+        if rest.starts_with("<Item ") {
+            let end = rest.find('>').unwrap_or(rest.len() - 1);
+            let head = &rest[..end];
+            let cls = head.split("class=\"").nth(1).and_then(|r| r.split('"').next()).unwrap_or("Folder");
+            let pstart = at + end + 1;
+            let body_end = x[pstart..].find("</Properties>").map_or(pstart, |j| pstart + j);
+            let body = x[pstart..body_end].strip_prefix("<Properties>").unwrap_or(&x[pstart..body_end]);
+            let mut props: Vec<(&'static str, PV)> = Vec::new();
+            let mut name = cls.to_string();
+            let mut q = 0;
+            while let Some(k2) = body[q..].find('<') {
+                let b = &body[q + k2..];
+                let Some(sp) = b.find(' ') else { break };
+                let ty = &b[1..sp];
+                let Some(nm) = b.split("name=\"").nth(1).and_then(|r| r.split('"').next()) else { break };
+                let open_end = b.find('>').unwrap_or(0) + 1;
+                let close = format!("</{ty}>");
+                let inner_full = &b[open_end..];
+                let (inner, used) = if let Some(cd) = inner_full.strip_prefix("<![CDATA[") {
+                    let e = cd.find(&format!("]]>{close}")).unwrap_or(cd.len());
+                    (&cd[..e], open_end + 9 + e + 3 + close.len())
+                } else {
+                    let e = inner_full.find(&close).unwrap_or(inner_full.len());
+                    (&inner_full[..e], open_end + e + close.len())
+                };
+                q += k2 + used.min(b.len());
+                let v = match ty {
+                    "string" => PV::Str(unesc(inner)),
+                    "ProtectedString" => PV::Str(inner.to_string()),
+                    "bool" => PV::Bool(inner.trim() == "true"),
+                    "int" => PV::Int(i(inner)),
+                    "float" => PV::Float(f(inner)),
+                    "token" => PV::Token(inner.trim().parse().unwrap_or(0)),
+                    "Color3" => PV::Color3([f(sub(inner, "R")), f(sub(inner, "G")), f(sub(inner, "B"))]),
+                    "UDim" => PV::UDim(f(sub(inner, "S")), i(sub(inner, "O"))),
+                    "UDim2" => PV::UDim2(f(sub(inner, "XS")), i(sub(inner, "XO")), f(sub(inner, "YS")), i(sub(inner, "YO"))),
+                    "Vector2" => PV::V2([f(sub(inner, "X")), f(sub(inner, "Y"))]),
+                    "Content" => PV::Content(unesc(sub(inner, "url"))),
+                    "Font" => PV::Font(unesc(sub(sub(inner, "Family"), "url")), sub(inner, "Weight").trim().parse().unwrap_or(400), (sub(inner, "Style").trim() == "Italic") as u8),
+                    "ColorSequence" | "NumberSequence" => {
+                        let nums: Vec<f32> = inner.split_whitespace().map(f).collect();
+                        if ty == "ColorSequence" {
+                            PV::ColorSeq(nums.chunks_exact(5).map(|c| [c[0], c[1], c[2], c[3], c[4]]).collect())
+                        } else {
+                            PV::NumSeq(nums.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect())
+                        }
+                    }
+                    _ => continue,
+                };
+                if nm == "Name" {
+                    if let PV::Str(s) = &v {
+                        name = s.clone();
+                    }
+                    continue;
+                }
+                props.push((intern(nm), v));
+            }
+            let id = t.add(stack.last().copied(), intern(cls), &name, props);
+            stack.push(id);
+            o = body_end + "</Properties>".len().min(x.len() - body_end);
+        } else if rest.starts_with("</Item>") {
+            stack.pop();
+            o = at + 7;
+        } else {
+            o = at + 1;
+        }
+    }
+    t
+}
+
 /// The LocalScript: a data table of every animated element plus the runtime.
 pub fn lua(d: &Doc, names: &[String]) -> String {
     let mut data = String::new();
@@ -1439,6 +1547,28 @@ mod tests {
         assert!(apply_json(&mut d, b, &json!({"idle": "nope"})).is_err());
         let x = to_rbxmx(&d);
         assert!(x.contains("p=\"Shop/Open\""));
+    }
+
+    #[test]
+    fn binary_matches_xml() {
+        let mut d = Doc::default();
+        for t in TEMPLATES {
+            template(&mut d, t).unwrap();
+        }
+        let xml = to_rbxmx(&d);
+        let tree = xml_to_tree(&xml);
+        assert_eq!(tree.nodes.len(), xml.matches("<Item ").count());
+        assert_eq!(tree.nodes.iter().filter(|n| n.parent.is_none()).count(), 1);
+        assert_eq!(tree.nodes[0].cls, "ScreenGui");
+        let src = tree.nodes.iter().find(|n| n.cls == "LocalScript").unwrap();
+        let has_src = src.props.iter().any(|(k, v)| *k == "Source" && matches!(v, crate::rbx_export::PV::Str(s) if s.contains("RenderStepped")));
+        assert!(has_src);
+        let b = to_rbxm(&d);
+        if let Ok(p) = std::env::var("NEXUS_DUMP_RBXM") {
+            std::fs::write(p, &b).unwrap();
+        }
+        assert!(b.starts_with(b"<roblox!"));
+        assert!(b.ends_with(b"</roblox>"));
     }
 
     #[test]

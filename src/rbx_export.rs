@@ -26,6 +26,18 @@ pub enum PV {
     CF([f32; 3], [f32; 9]),
     Color3([f32; 3]),
     C3u8([f32; 3]),
+    // UI types (ScreenGui exports from the UI Creator).
+    /// Scale, offset.
+    UDim(f32, i32),
+    /// X scale, X offset, Y scale, Y offset.
+    UDim2(f32, i32, f32, i32),
+    V2([f32; 2]),
+    /// Family (rbxasset://fonts/families/...json), weight (100..900), style (0 normal, 1 italic).
+    Font(String, u16, u8),
+    /// Keypoints: time, r, g, b, envelope.
+    ColorSeq(Vec<[f32; 5]>),
+    /// Keypoints: time, value, envelope.
+    NumSeq(Vec<[f32; 3]>),
 }
 
 impl PV {
@@ -41,6 +53,12 @@ impl PV {
             PV::Token(_) => 0x12,
             PV::Ref(_) => 0x13,
             PV::C3u8(_) => 0x1a,
+            PV::UDim(..) => 0x06,
+            PV::UDim2(..) => 0x07,
+            PV::V2(_) => 0x0d,
+            PV::NumSeq(_) => 0x15,
+            PV::ColorSeq(_) => 0x16,
+            PV::Font(..) => 0x20,
         }
     }
     fn default_like(&self) -> PV {
@@ -56,6 +74,12 @@ impl PV {
             PV::CF(..) => PV::CF([0.0; 3], IDENT),
             PV::Color3(_) => PV::Color3([1.0; 3]),
             PV::C3u8(_) => PV::C3u8([0.64, 0.64, 0.65]),
+            PV::UDim(..) => PV::UDim(0.0, 0),
+            PV::UDim2(..) => PV::UDim2(0.0, 0, 0.0, 0),
+            PV::V2(_) => PV::V2([0.0; 2]),
+            PV::NumSeq(_) => PV::NumSeq(vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]),
+            PV::ColorSeq(_) => PV::ColorSeq(vec![[0.0, 1.0, 1.0, 1.0, 0.0], [1.0, 1.0, 1.0, 1.0, 0.0]]),
+            PV::Font(..) => PV::Font("rbxasset://fonts/families/SourceSansPro.json".into(), 400, 0),
         }
     }
 }
@@ -218,6 +242,12 @@ fn xml_prop(name: &str, v: &PV) -> String {
         }
         PV::Color3(c) => format!("<Color3 name=\"{n}\"><R>{}</R><G>{}</G><B>{}</B></Color3>", num(c[0]), num(c[1]), num(c[2])),
         PV::C3u8(c) => format!("<Color3uint8 name=\"{n}\">{}</Color3uint8>", 0xff00_0000u32 | (u8c(c[0]) as u32) << 16 | (u8c(c[1]) as u32) << 8 | u8c(c[2]) as u32),
+        PV::UDim(s, o) => format!("<UDim name=\"{n}\"><S>{}</S><O>{o}</O></UDim>", num(*s)),
+        PV::UDim2(xs, xo, ys, yo) => format!("<UDim2 name=\"{n}\"><XS>{}</XS><XO>{xo}</XO><YS>{}</YS><YO>{yo}</YO></UDim2>", num(*xs), num(*ys)),
+        PV::V2(v) => format!("<Vector2 name=\"{n}\"><X>{}</X><Y>{}</Y></Vector2>", num(v[0]), num(v[1])),
+        PV::Font(f, w, st) => format!("<Font name=\"{n}\"><Family><url>{}</url></Family><Weight>{w}</Weight><Style>{}</Style></Font>", esc(f), if *st == 1 { "Italic" } else { "Normal" }),
+        PV::ColorSeq(k) => format!("<ColorSequence name=\"{n}\">{}</ColorSequence>", k.iter().map(|p| p.iter().map(|v| num(*v)).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join(" ")),
+        PV::NumSeq(k) => format!("<NumberSequence name=\"{n}\">{}</NumberSequence>", k.iter().map(|p| p.iter().map(|v| num(*v)).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join(" ")),
     }
 }
 
@@ -319,6 +349,47 @@ fn write_values(b: &mut Vec<u8>, vals: &[PV]) {
         PV::C3u8(_) => {
             for k in 0..3 {
                 b.extend(vals.iter().map(|v| if let PV::C3u8(c) = v { u8c(c[k]) } else { 0 }));
+            }
+        }
+        PV::UDim(..) => {
+            b.extend(floats_i(vals.iter().map(|v| if let PV::UDim(s, _) = v { *s } else { 0.0 })));
+            b.extend(interleave(&vals.iter().map(|v| if let PV::UDim(_, o) = v { zig(*o) } else { 0 }).collect::<Vec<_>>()));
+        }
+        PV::UDim2(..) => {
+            // X scales, Y scales, X offsets, Y offsets.
+            b.extend(floats_i(vals.iter().map(|v| if let PV::UDim2(xs, ..) = v { *xs } else { 0.0 })));
+            b.extend(floats_i(vals.iter().map(|v| if let PV::UDim2(_, _, ys, _) = v { *ys } else { 0.0 })));
+            b.extend(interleave(&vals.iter().map(|v| if let PV::UDim2(_, xo, ..) = v { zig(*xo) } else { 0 }).collect::<Vec<_>>()));
+            b.extend(interleave(&vals.iter().map(|v| if let PV::UDim2(.., yo) = v { zig(*yo) } else { 0 }).collect::<Vec<_>>()));
+        }
+        PV::V2(_) => {
+            for k in 0..2 {
+                b.extend(floats_i(vals.iter().map(|v| if let PV::V2(a) = v { a[k] } else { 0.0 })));
+            }
+        }
+        PV::NumSeq(_) | PV::ColorSeq(_) => {
+            for v in vals {
+                let pts: Vec<&[f32]> = match v {
+                    PV::NumSeq(k) => k.iter().map(|p| &p[..]).collect(),
+                    PV::ColorSeq(k) => k.iter().map(|p| &p[..]).collect(),
+                    _ => Vec::new(),
+                };
+                u32w(b, pts.len() as u32);
+                for p in pts {
+                    for x in p {
+                        b.extend_from_slice(&x.to_le_bytes());
+                    }
+                }
+            }
+        }
+        PV::Font(..) => {
+            for v in vals {
+                if let PV::Font(f, w, st) = v {
+                    strw(b, f);
+                    b.extend_from_slice(&w.to_le_bytes());
+                    b.push(*st);
+                    strw(b, "");
+                }
             }
         }
         PV::CF(..) => {
