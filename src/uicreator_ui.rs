@@ -114,6 +114,54 @@ fn outline(pts: &[Vec2], t: f32, col: Color) {
     }
 }
 
+/// Outline with a colour per edge (taken at each edge's middle; edges are short on
+/// rounded shapes, so it reads as a smooth gradient).
+fn outline_grad(pts: &[Vec2], t: f32, col: impl Fn(Vec2) -> Color) {
+    for k in 0..pts.len() {
+        let a = pts[k];
+        let b = pts[(k + 1) % pts.len()];
+        let len = (b - a).length();
+        let n = ((len / 12.0).ceil() as usize).clamp(1, 16);
+        for j in 0..n {
+            let p0 = a + (b - a) * (j as f32 / n as f32);
+            let p1 = a + (b - a) * ((j + 1) as f32 / n as f32);
+            draw_line(p0.x, p0.y, p1.x, p1.y, t, col((p0 + p1) * 0.5));
+        }
+    }
+}
+
+/// A parallelogram: the top edge shifted right by h * tan(slant) (left when negative).
+fn slant_pts(r: Rect, slant: f32, rot: f32) -> Vec<Vec2> {
+    let d = (r.h * slant.abs().clamp(1.0, 45.0).to_radians().tan()).min(r.w * 0.45);
+    let p = if slant > 0.0 {
+        [vec2(r.x + d, r.y), vec2(r.x + r.w, r.y), vec2(r.x + r.w - d, r.y + r.h), vec2(r.x, r.y + r.h)]
+    } else {
+        [vec2(r.x, r.y), vec2(r.x + r.w - d, r.y), vec2(r.x + r.w, r.y + r.h), vec2(r.x + d, r.y + r.h)]
+    };
+    let c = r.center();
+    let (sn, cs) = rot.to_radians().sin_cos();
+    p.iter().map(|q| {
+        let v = *q - c;
+        c + vec2(v.x * cs - v.y * sn, v.x * sn + v.y * cs)
+    }).collect()
+}
+
+/// Adds points where the outline crosses the line through `c` across `dir`, so a
+/// fan fill shows a colour stop in the middle.
+fn split_mid(pts: &[Vec2], c: Vec2, dir: Vec2) -> Vec<Vec2> {
+    let mut out = Vec::with_capacity(pts.len() + 2);
+    for k in 0..pts.len() {
+        let a = pts[k];
+        let b = pts[(k + 1) % pts.len()];
+        out.push(a);
+        let (da, db) = ((a - c).dot(dir), (b - c).dot(dir));
+        if da * db < 0.0 {
+            out.push(a + (b - a) * (da / (da - db)));
+        }
+    }
+    out
+}
+
 fn star_pts(c: Vec2, r: f32, inner: f32, n: usize, rot: f32) -> Vec<Vec2> {
     (0..n * 2)
         .map(|k| {
@@ -270,7 +318,7 @@ pub fn draw_ui_icon(i: usize, c: Vec2, s: f32, alpha: f32) {
 
 /// Where each element is on screen (before animation), honouring list / grid layouts
 /// and kept aspect ratios. `anim_of` may move a parent, which moves its children too.
-fn place(d: &Doc, screen: Rect, k: f32, anim_of: &dyn Fn(&El) -> Option<Anim>) -> HashMap<u32, (Rect, f32, Option<Anim>)> {
+fn place(d: &Doc, screen: Rect, k: f32, anim_of: &dyn Fn(&El, Rect) -> Option<Anim>) -> HashMap<u32, (Rect, f32, Option<Anim>)> {
     let mut out = HashMap::new();
     fn fit(e: &El, mut w: f32, mut h: f32) -> (f32, f32) {
         if e.aspect > 0.0 && w > 0.0 && h > 0.0 {
@@ -283,7 +331,7 @@ fn place(d: &Doc, screen: Rect, k: f32, anim_of: &dyn Fn(&El) -> Option<Anim>) -
         (w, h)
     }
     #[allow(clippy::too_many_arguments)]
-    fn walk(d: &Doc, pid: u32, pr: Rect, layout: u8, k: f32, anim_of: &dyn Fn(&El) -> Option<Anim>, out: &mut HashMap<u32, (Rect, f32, Option<Anim>)>, depth: usize) {
+    fn walk(d: &Doc, pid: u32, pr: Rect, layout: u8, k: f32, anim_of: &dyn Fn(&El, Rect) -> Option<Anim>, out: &mut HashMap<u32, (Rect, f32, Option<Anim>)>, depth: usize) {
         if depth > 32 {
             return;
         }
@@ -325,12 +373,12 @@ fn place(d: &Doc, screen: Rect, k: f32, anim_of: &dyn Fn(&El) -> Option<Anim>) -
             };
             let (w, h) = if layout == 3 { fit(e, cell[0] * inner.w, cell[1] * inner.h) } else { (w, h) };
             let mut r = Rect::new(centre.x - w / 2.0, centre.y - h / 2.0, w, h);
-            let a = anim_of(e);
+            let a = anim_of(e, r);
             let mut rot = e.rot;
             if let Some(a) = a {
                 let cx = r.center().x + a.off[0] * pr.w + a.px[0] * k;
                 let cy = r.center().y + a.off[1] * pr.h + a.px[1] * k;
-                let (w, h) = (r.w * a.scale, r.h * a.scale);
+                let (w, h) = (r.w * a.scale * a.sx, r.h * a.scale * a.sy);
                 r = Rect::new(cx - w / 2.0, cy - h / 2.0, w, h);
                 rot += a.rot;
             }
@@ -723,14 +771,17 @@ impl App {
             }
         };
         let ed = &self.uic;
-        let anim_of = |e: &El| -> Option<Anim> {
+        let pp = self.ptr.pos;
+        let screen_ptr = [(pp.x - canvas.center().x) / (canvas.w / 2.0).max(1.0), (pp.y - canvas.center().y) / (canvas.h / 2.0).max(1.0)];
+        let anim_of = |e: &El, r: Rect| -> Option<Anim> {
             if !preview {
                 return None;
             }
-            let t = (now - ed.appear.get(&e.id).copied().unwrap_or(t0)) as f32;
+            let t = (now - ed.appear.get(&e.id).copied().unwrap_or(t0)) as f32 - stagger_delay(&ed.doc, e);
             let h = ed.hover.get(&e.id).copied().unwrap_or(0.0);
             let c = ed.clicks.get(&e.id).map(|c| (now - c) as f32);
-            Some(anim(e, t, h, c, e.text.chars().count()))
+            let rel = [(pp.x - r.center().x) / (r.w / 2.0).max(1.0), (pp.y - r.center().y) / (r.h / 2.0).max(1.0)];
+            Some(anim(e, t, h, c, e.text.chars().count(), rel, screen_ptr))
         };
         let placed = place(&self.uic.doc, canvas, k, &anim_of);
         let order = self.uic.doc.draw_order();
@@ -863,21 +914,26 @@ impl App {
             return;
         }
         let rad = e.corner.min(0.5) * r.w.min(r.h);
-        let pts = round_pts(r, rad, rot);
+        let slant = slanted(e);
+        let pts = if slant { slant_pts(r, e.slant, rot) } else { round_pts(r, rad, rot) };
         let ce = r.center();
         let mut f1 = c(e.fill);
         let mut f2 = c(e.fill2);
+        let mut f3 = c(e.fill3);
         let text_only = e.fill[3] < 0.01;
         if let (Some(h), false) = (a.hue, text_only) {
             f1 = with_alpha(hsv(h, 0.75, 1.0), f1.a);
             f2 = f1;
+            f3 = f1;
         }
         if a.bright > 0.0 {
             f1 = mix(f1, with_alpha(WHITE, f1.a), a.bright);
             f2 = mix(f2, with_alpha(WHITE, f2.a), a.bright);
+            f3 = mix(f3, with_alpha(WHITE, f3.a), a.bright);
         }
         f1.a *= alpha;
         f2.a *= alpha;
+        f3.a = f1.a;
         // Fill (with gradient)
         if f1.a > 0.003 && e.kind != Kind::Icon || (e.kind == Kind::Icon && f1.a > 0.003) {
             if e.gradient && e.kind != Kind::Bar || e.bg == 1 || e.bg == 2 {
@@ -886,15 +942,29 @@ impl App {
                 let ext = (r.w * dir.x.abs() + r.h * dir.y.abs()).max(1.0) / 2.0;
                 let off = if e.bg == 1 { (u * 0.5).sin() * 0.5 } else { 0.0 };
                 let three = e.bg == 1;
+                let tri = e.grad3 && e.gradient && !three;
                 let g2 = if e.gradient { f2 } else { with_alpha(c(e.fill2), f1.a) };
-                fill_fan(&pts, ce, |p| {
+                let col_at = |p: Vec2| {
                     let t = ((p - ce).dot(dir) / ext * 0.5 + 0.5 - off).clamp(0.0, 1.0);
                     if three {
                         mix(f1, g2, 1.0 - (t * 2.0 - 1.0).abs())
+                    } else if tri {
+                        if t < 0.5 {
+                            mix(f1, g2, t * 2.0)
+                        } else {
+                            mix(g2, f3, t * 2.0 - 1.0)
+                        }
                     } else {
                         mix(f1, g2, t)
                     }
-                });
+                };
+                if tri {
+                    // Split at the middle so the middle colour shows.
+                    let pts2 = split_mid(&pts, ce, dir);
+                    fill_fan(&pts2, ce, col_at);
+                } else {
+                    fill_fan(&pts, ce, col_at);
+                }
             } else {
                 fill_fan(&pts, ce, |_| f1);
             }
@@ -975,11 +1045,30 @@ impl App {
             clip(Some(canvas));
         }
         // Stroke (+ glow)
-        if e.stroke > 0.0 || a.glow > 0.0 {
+        if (e.stroke > 0.0 || a.glow > 0.0) && !slant {
             let th = (if e.stroke > 0.0 { e.stroke } else { 3.0 }) * k;
             let mut col = c(e.stroke_col);
-            col.a *= alpha * if e.idle == 5 { a.glow.max(0.0) * 0.8 + 0.2 } else { 1.0 };
-            outline(&pts, th.max(1.0), col);
+            let f = if e.idle == 5 {
+                a.glow.max(0.0) * 0.8 + 0.2
+            } else if e.hover == 7 && e.stroke <= 0.0 {
+                a.glow
+            } else {
+                1.0
+            };
+            col.a *= alpha * f;
+            if e.stroke_grad && e.stroke > 0.0 {
+                let mut c2 = c(e.stroke_col2);
+                c2.a *= alpha * f;
+                let ang = e.grad_rot.to_radians();
+                let dir = vec2(ang.cos(), ang.sin());
+                let ext = (r.w * dir.x.abs() + r.h * dir.y.abs()).max(1.0) / 2.0;
+                outline_grad(&pts, th.max(1.0), |p| mix(col, c2, ((p - ce).dot(dir) / ext * 0.5 + 0.5).clamp(0.0, 1.0)));
+            } else {
+                outline(&pts, th.max(1.0), col);
+            }
+            if a.glow > 0.01 && (e.hover == 7 || e.idle == 5) {
+                outline(&pts, th.max(1.0) * 3.0, with_alpha(c(e.stroke_col), 0.18 * a.glow * alpha));
+            }
         }
         // Click ripple (preview)
         if e.click == 2 {
@@ -995,32 +1084,68 @@ impl App {
         }
         // Content
         match e.kind {
-            Kind::Text | Kind::Button => {
+            Kind::Text | Kind::Button | Kind::Input => {
                 let txt: String = if a.typed < 1.0 { e.text.chars().take((a.typed * e.text.chars().count() as f32).floor() as usize).collect() } else { e.text.clone() };
                 if !txt.is_empty() {
-                    let base = r.h * 0.62;
+                    // Slanted shapes keep their text inside the straight middle.
+                    let tr = if slant { Rect::new(r.x + r.w * 0.08, r.y, r.w * 0.84, r.h) } else { r };
+                    let base = tr.h * 0.62;
                     let w1 = self.fonts.width(&e.text, base).max(1.0);
-                    let size = base.min(base * r.w * 0.9 / w1).max(4.0);
-                    let tw = self.fonts.width(&txt, size);
+                    let size = base.min(base * tr.w * 0.9 / w1).max(4.0);
                     let tx = match e.align {
-                        1 => r.x + r.w * 0.04,
-                        2 => r.x + r.w * 0.96 - self.fonts.width(&e.text, size),
+                        1 => tr.x + tr.w * 0.04,
+                        2 => tr.x + tr.w * 0.96 - self.fonts.width(&e.text, size),
                         _ => ce.x - self.fonts.width(&e.text, size) / 2.0,
                     };
-                    let _ = tw;
                     let mut tc = c(e.text_col);
                     if let (Some(h), true) = (a.hue, text_only) {
                         tc = hsv(h, 0.75, 1.0);
                     }
-                    tc.a *= alpha;
-                    if e.outline {
-                        let o = (size * 0.06).max(1.0);
-                        let oc = with_alpha(BLACK, 0.85 * alpha);
-                        for (dx, dy) in [(-o, 0.0), (o, 0.0), (0.0, -o), (0.0, o)] {
+                    let ph = if e.kind == Kind::Input { 0.6 } else { 1.0 };
+                    tc.a *= alpha * ph;
+                    let bold = if e.bold { (size * 0.035).max(0.6) } else { 0.0 };
+                    if e.outline && e.kind != Kind::Input {
+                        let o = (e.outline_w * k * 0.6).max(1.0);
+                        let oc = with_alpha(c(e.outline_col), e.outline_col[3] * 0.9 * alpha);
+                        for (dx, dy) in [(-o, 0.0), (o, 0.0), (0.0, -o), (0.0, o), (-o * 0.7, -o * 0.7), (o * 0.7, -o * 0.7), (-o * 0.7, o * 0.7), (o * 0.7, o * 0.7)] {
                             self.fonts.draw(&txt, tx + dx, ce.y + dy, size, oc);
+                            if bold > 0.0 {
+                                self.fonts.draw(&txt, tx + dx + bold, ce.y + dy, size, oc);
+                            }
                         }
                     }
-                    self.fonts.draw(&txt, tx, ce.y, size, tc);
+                    let draw = |col: Color| {
+                        self.fonts.draw(&txt, tx, ce.y, size, col);
+                        if bold > 0.0 {
+                            self.fonts.draw(&txt, tx + bold, ce.y, size, col);
+                        }
+                    };
+                    if e.text_grad && a.hue.is_none() {
+                        // Top-to-bottom colour, drawn in clipped bands.
+                        let mut c2 = c(e.text_col2);
+                        c2.a *= alpha * ph;
+                        let (top, hh) = (ce.y - size * 0.6, size * 1.2);
+                        let bands = 8;
+                        for b in 0..bands {
+                            let y0 = top + hh * b as f32 / bands as f32;
+                            let y1 = top + hh * (b + 1) as f32 / bands as f32;
+                            let y0c = if b == 0 { r.y.min(y0) - size } else { y0 };
+                            let y1c = if b == bands - 1 { (r.y + r.h).max(y1) + size } else { y1 };
+                            let band = Rect::new(canvas.x, y0c.max(canvas.y), canvas.w, (y1c.min(canvas.y + canvas.h) - y0c.max(canvas.y)).max(0.0));
+                            if band.h <= 0.0 {
+                                continue;
+                            }
+                            clip(Some(band));
+                            draw(mix(tc, c2, (b as f32 + 0.5) / bands as f32));
+                        }
+                        clip(Some(canvas));
+                    } else {
+                        draw(tc);
+                    }
+                    if e.kind == Kind::Input && self.uic.preview && (now * 2.0).fract() < 0.5 {
+                        let cx = tx + self.fonts.width(&txt, size) + 2.0;
+                        draw_line(cx, ce.y - size * 0.45, cx, ce.y + size * 0.45, 1.5, with_alpha(c(e.text_col), alpha));
+                    }
                 }
             }
             Kind::Icon => draw_ui_icon(e.icon as usize, ce, r.w.min(r.h) * 0.9, alpha),
@@ -1141,6 +1266,10 @@ impl App {
         // Content
         if e.kind.has_text() {
             head(self, "Text", &mut y);
+            if e.kind == Kind::Input {
+                self.fonts.draw_fit("Players type here. This is the hint text:", x, y + 8.0 * s, fs * 0.85, w, Theme::text_dim());
+                y += 18.0 * s;
+            }
             if self.button(Rect::new(x, y, w, rh), if e.text.is_empty() { "(tap to type)" } else { &e.text }, false) {
                 let t = e.text.clone();
                 self.begin_text(TextPurpose::Ui(0), t);
@@ -1155,12 +1284,38 @@ impl App {
                 e.align = v;
             }
             y += rh + 4.0 * s;
-            if self.checkbox(Rect::new(x, y, w, rh), "Black outline", e.outline) {
+            let hw2 = (w - 4.0 * s) / 2.0;
+            if self.checkbox(Rect::new(x, y, hw2, rh), "Bold", e.bold) {
+                e.bold = !e.bold;
+            }
+            if self.checkbox(Rect::new(x + hw2 + 4.0 * s, y, hw2, rh), "Italic", e.italic) {
+                e.italic = !e.italic;
+            }
+            y += rh + 4.0 * s;
+            if self.checkbox(Rect::new(x, y, w, rh), "Text outline", e.outline) {
                 e.outline = !e.outline;
             }
             y += rh + 4.0 * s;
+            if e.outline {
+                if let Some(v) = self.field(&format!("ui{id}.ow"), Rect::new(x, y, w, rh), "Outline size", e.outline_w, 0.05, 0.5, 1, " px", 0.5, 12.0, None) {
+                    e.outline_w = v;
+                }
+                y += rh + 4.0 * s;
+                if let Some(v) = self.ui_colors(x, &mut y, w, "Outline color", e.outline_col) {
+                    e.outline_col = v;
+                }
+            }
             if let Some(v) = self.ui_colors(x, &mut y, w, "Text color", e.text_col) {
                 e.text_col = v;
+            }
+            if self.checkbox(Rect::new(x, y, w, rh), "Gradient text", e.text_grad) {
+                e.text_grad = !e.text_grad;
+            }
+            y += rh + 4.0 * s;
+            if e.text_grad {
+                if let Some(v) = self.ui_colors(x, &mut y, w, "Text bottom color", e.text_col2) {
+                    e.text_col2 = v;
+                }
             }
         }
         if e.kind == Kind::Icon {
@@ -1217,6 +1372,16 @@ impl App {
             e.rot = v;
         }
         y += rh + 4.0 * s;
+        if e.kind.can_slant() {
+            if let Some(v) = self.field(&format!("ui{id}.sl"), Rect::new(x, y, w, rh), "Slant", e.slant, 0.25, 5.0, 0, "°", -45.0, 45.0, None) {
+                e.slant = if v.abs() < 1.0 { 0.0 } else { v };
+            }
+            y += rh + 4.0 * s;
+        }
+        if let Some(v) = self.field(&format!("ui{id}.px"), Rect::new(x, y, w, rh), "3D depth (parallax)", e.parallax, 0.1, 4.0, 0, " px", -80.0, 80.0, None) {
+            e.parallax = v;
+        }
+        y += rh + 4.0 * s;
         if self.checkbox(Rect::new(x, y, w, rh), "Keep shape on every screen", e.aspect > 0.0) {
             e.aspect = if e.aspect > 0.0 { 0.0 } else { self.ui_current_aspect(&e) };
         }
@@ -1246,6 +1411,15 @@ impl App {
                 if let Some(v) = self.ui_colors(x, &mut y, w, "Color 2", e.fill2) {
                     e.fill2 = v;
                 }
+                if self.checkbox(Rect::new(x, y, w, rh), "3 colors", e.grad3) {
+                    e.grad3 = !e.grad3;
+                }
+                y += rh + 4.0 * s;
+                if e.grad3 {
+                    if let Some(v) = self.ui_colors(x, &mut y, w, "Color 3", e.fill3) {
+                        e.fill3 = v;
+                    }
+                }
                 if let Some(v) = self.field(&format!("ui{id}.gr"), Rect::new(x, y, w, rh), "Angle", e.grad_rot, 0.5, 15.0, 0, "°", -360.0, 360.0, None) {
                     e.grad_rot = v;
                 }
@@ -1260,10 +1434,25 @@ impl App {
             e.stroke = v;
         }
         y += rh + 4.0 * s;
-        if e.stroke > 0.0 || e.idle == 5 {
+        if e.stroke > 0.0 || e.idle == 5 || e.hover == 7 {
             if let Some(v) = self.ui_colors(x, &mut y, w, "Border color", e.stroke_col) {
                 e.stroke_col = v;
             }
+        }
+        if e.stroke > 0.0 {
+            if self.checkbox(Rect::new(x, y, w, rh), "Border gradient", e.stroke_grad) {
+                e.stroke_grad = !e.stroke_grad;
+            }
+            y += rh + 4.0 * s;
+            if e.stroke_grad {
+                if let Some(v) = self.ui_colors(x, &mut y, w, "Border color 2", e.stroke_col2) {
+                    e.stroke_col2 = v;
+                }
+            }
+        }
+        if slanted(&e) {
+            self.fonts.draw_fit("Slanted: no round corners or border", x, y + 8.0 * s, fs * 0.82, w, Theme::text_dim());
+            y += 18.0 * s;
         }
 
         // Animations
@@ -1290,6 +1479,12 @@ impl App {
             e.delay = v;
         }
         y += rh + 4.0 * s;
+        if e.kind.container() {
+            if let Some(v) = self.field(&format!("ui{id}.stg"), Rect::new(x, y, w, rh), "Stagger children", e.stagger, 0.01, 0.05, 2, " s", 0.0, 5.0, None) {
+                e.stagger = v;
+            }
+            y += rh + 4.0 * s;
+        }
 
         // Background effect
         if e.kind != Kind::Text && e.kind != Kind::Icon {
@@ -1441,4 +1636,4 @@ impl App {
     }
 }
 
-pub const UI_HELP: &str = "- ui: build Roblox game UI (menus, shops, HUDs, pop-ups, loading screens) in the UI Creator; it exports a .rbxm ScreenGui (file ending .rbxmx gives XML) with a LocalScript that plays every animation. op template (template: Main Menu|Shop|HUD|Settings|Loading Screen|Daily Reward|Inventory: a whole animated screen in one command), add (kind Frame|Text|Button|Image|Icon|Scroll|Bar, name, parent), set (name + any property), delete, clear, list, export (file), open (preview true plays it). Properties: position [x,y] centre and size [w,h] in 0..1 of the parent, square true, rotation, color/color2 (gradient)/transparency/corner (0..0.5)/stroke (px)/stroke_color, text, text_color, font (Gotham, Fredoka, Luckiest Guy, Bangers, Arcade, Roboto, Roboto Mono, Merriweather, Creepster, Source Sans), outline, align, icon (Star, Heart, Coin, Gem, Settings, Home, Play, Close, Check, Lock, Trophy, Shop, Gift, Lightning, Fire, Shield, Sword, Sound, Bell, Player, Crown, Skull, Clock, Info), image (Roblox image id), value (bars 0..1), layout (Free, List Down, List Across, Grid), enter (Fade, Slide Up/Down/Left/Right, Pop, Spin In, Bounce, Typewriter, Zoom), idle (Pulse, Float, Spin, Wiggle, Glow, Rainbow, Shine, Blink, Heartbeat, Swing, Loading), hover (Grow, Shrink, Lift, Brighten, Tilt), click (Press, Ripple, Shake, Spin, Jelly), background (Gradient Scroll, Gradient Spin, Particles, Stars, Snow, Bubbles, Confetti, Stripes, Waves, Grid) + background_color, speed, delay, on_click (Open, Close, Toggle, Close Parent) + target (frame name), visible. Put many ui commands in one scene_batch.\n";
+pub const UI_HELP: &str = "- ui: build Roblox game UI (menus, shops, HUDs, pop-ups, loading screens) in the UI Creator; it exports a .rbxm ScreenGui (file ending .rbxmx gives XML) with a LocalScript that plays every animation. op template (template: Main Menu|Shop|HUD|Settings|Loading Screen|Daily Reward|Inventory: a whole animated screen in one command), add (kind Frame|Text|Button|Image|Icon|Scroll|Bar|Input (a TextBox players type in; text = its hint), name, parent), set (name + any property), delete, clear, list, export (file), open (preview true plays it). Properties: position [x,y] centre and size [w,h] in 0..1 of the parent, square true, rotation, color/color2 (gradient)/color3 (3-colour gradient)/gradient_rotation/transparency/corner (0..0.5)/stroke (px)/stroke_color/stroke_color2 (gradient border), text, text_color, text_color2 (gradient text, top to bottom), font (Gotham, Fredoka, Luckiest Guy, Bangers, Arcade, Roboto, Roboto Mono, Merriweather, Creepster, Source Sans, Oswald, Michroma, Marker, Titillium, Nunito, Amatic, Typewriter, Denk One), bold, italic, outline + outline_color + outline_thickness (px), align, slant (degrees -45..45: slanted parallelogram frames/buttons/text), parallax (px: moves against the finger/mouse for 3D depth layers), stagger (seconds: a container's children animate one after another), icon (Star, Heart, Coin, Gem, Settings, Home, Play, Close, Check, Lock, Trophy, Shop, Gift, Lightning, Fire, Shield, Sword, Sound, Bell, Player, Crown, Skull, Clock, Info), image (Roblox image id), value (bars 0..1), layout (Free, List Down, List Across, Grid), enter (Fade, Slide Up/Down/Left/Right, Pop, Spin In, Bounce, Typewriter, Zoom, Flip In, Elastic, Drop In), idle (Pulse, Float, Spin, Wiggle, Glow, Rainbow, Shine, Blink, Heartbeat, Swing, Loading, Shake, Breathe, 3D Flip, 3D Sway), hover (Grow, Shrink, Lift, Brighten, Tilt, 3D Tilt (leans toward the pointer), Glow), click (Press, Ripple, Shake, Spin, Jelly, Flash, Pop), background (Gradient Scroll, Gradient Spin, Particles, Stars, Snow, Bubbles, Confetti, Stripes, Waves, Grid) + background_color, speed, delay, on_click (Open, Close, Toggle, Close Parent) + target (frame name), visible. Put many ui commands in one scene_batch.\n";

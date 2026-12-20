@@ -4,7 +4,11 @@
 //! animation, an animated background (stars, snow, particles, gradients...) and a
 //! button action (open / close / toggle another frame).
 //!
-//! Export: a .rbxmx ScreenGui with real Frames, TextLabels, TextButtons, ImageLabels,
+//! Beyond what Roblox has built in: 3-colour, text and border gradients, slanted
+//! (parallelogram) frames, 3D tilt / flip animations, parallax depth layers,
+//! staggered children, text outlines with any colour and size, and more fonts.
+//!
+//! Export: a .rbxm (or .rbxmx) ScreenGui with real Frames, TextLabels, TextButtons, ImageLabels,
 //! UICorner, UIStroke, UIGradient and layouts, plus one LocalScript ("NexusUI") that
 //! plays every animation with the same maths the editor preview uses. In Studio:
 //! right-click StarterGui > Insert from File.
@@ -15,17 +19,17 @@ use std::fmt::Write as _;
 
 // ------------------------------------------------------------------ choices
 
-pub const KINDS: [&str; 7] = ["Frame", "Text", "Button", "Image", "Icon", "Scroll", "Bar"];
-pub const ENTER: [&str; 11] = ["None", "Fade", "Slide Up", "Slide Down", "Slide Left", "Slide Right", "Pop", "Spin In", "Bounce", "Typewriter", "Zoom"];
-pub const IDLE: [&str; 12] = ["None", "Pulse", "Float", "Spin", "Wiggle", "Glow", "Rainbow", "Shine", "Blink", "Heartbeat", "Swing", "Loading"];
-pub const HOVER: [&str; 6] = ["None", "Grow", "Shrink", "Lift", "Brighten", "Tilt"];
-pub const CLICK: [&str; 6] = ["None", "Press", "Ripple", "Shake", "Spin", "Jelly"];
+pub const KINDS: [&str; 8] = ["Frame", "Text", "Button", "Image", "Icon", "Scroll", "Bar", "Input"];
+pub const ENTER: [&str; 14] = ["None", "Fade", "Slide Up", "Slide Down", "Slide Left", "Slide Right", "Pop", "Spin In", "Bounce", "Typewriter", "Zoom", "Flip In", "Elastic", "Drop In"];
+pub const IDLE: [&str; 16] = ["None", "Pulse", "Float", "Spin", "Wiggle", "Glow", "Rainbow", "Shine", "Blink", "Heartbeat", "Swing", "Loading", "Shake", "Breathe", "3D Flip", "3D Sway"];
+pub const HOVER: [&str; 8] = ["None", "Grow", "Shrink", "Lift", "Brighten", "Tilt", "3D Tilt", "Glow"];
+pub const CLICK: [&str; 8] = ["None", "Press", "Ripple", "Shake", "Spin", "Jelly", "Flash", "Pop"];
 pub const BG: [&str; 11] = ["None", "Gradient Scroll", "Gradient Spin", "Particles", "Stars", "Snow", "Bubbles", "Confetti", "Stripes", "Waves", "Grid"];
 pub const ACTIONS: [&str; 5] = ["None", "Open", "Close", "Toggle", "Close Parent"];
 pub const LAYOUTS: [&str; 4] = ["Free", "List Down", "List Across", "Grid"];
 pub const ALIGN: [&str; 3] = ["Center", "Left", "Right"];
 /// (shown name, Roblox font family file, weight)
-pub const FONTS: [(&str, &str, u32); 10] = [
+pub const FONTS: [(&str, &str, u32); 18] = [
     ("Gotham", "GothamSSm", 700),
     ("Fredoka", "FredokaOne", 400),
     ("Luckiest Guy", "LuckiestGuy", 400),
@@ -36,6 +40,14 @@ pub const FONTS: [(&str, &str, u32); 10] = [
     ("Merriweather", "Merriweather", 700),
     ("Creepster", "Creepster", 400),
     ("Source Sans", "SourceSansPro", 700),
+    ("Oswald", "Oswald", 400),
+    ("Michroma", "Michroma", 400),
+    ("Marker", "PermanentMarker", 400),
+    ("Titillium", "TitilliumWeb", 400),
+    ("Nunito", "Nunito", 400),
+    ("Amatic", "AmaticSC", 400),
+    ("Typewriter", "SpecialElite", 400),
+    ("Denk One", "DenkOne", 400),
 ];
 /// (name, what Roblox shows: an emoji, no upload needed, natural colour for the preview)
 pub const ICONS: [(&str, &str, u32); 24] = [
@@ -89,11 +101,13 @@ pub enum Kind {
     Icon,
     Scroll,
     Bar,
+    /// A text box players type into (TextBox).
+    Input,
 }
 
 impl Kind {
     pub fn from_index(i: usize) -> Kind {
-        [Kind::Frame, Kind::Text, Kind::Button, Kind::Image, Kind::Icon, Kind::Scroll, Kind::Bar][i.min(6)]
+        [Kind::Frame, Kind::Text, Kind::Button, Kind::Image, Kind::Icon, Kind::Scroll, Kind::Bar, Kind::Input][i.min(7)]
     }
     pub fn index(self) -> usize {
         self as usize
@@ -108,11 +122,16 @@ impl Kind {
             "icon" | "emoji" => Kind::Icon,
             "scroll" | "scrollingframe" | "list" => Kind::Scroll,
             "bar" | "progress" | "progressbar" | "healthbar" => Kind::Bar,
+            "input" | "textbox" | "box" | "entry" | "typebox" | "search" => Kind::Input,
             _ => return None,
         })
     }
     pub fn has_text(self) -> bool {
-        matches!(self, Kind::Text | Kind::Button)
+        matches!(self, Kind::Text | Kind::Button | Kind::Input)
+    }
+    /// Can be drawn slanted (a parallelogram).
+    pub fn can_slant(self) -> bool {
+        matches!(self, Kind::Frame | Kind::Text | Kind::Button)
     }
     pub fn container(self) -> bool {
         matches!(self, Kind::Frame | Kind::Scroll | Kind::Button)
@@ -164,6 +183,26 @@ pub struct El {
     pub action: u8,
     pub target: String,
     pub visible: bool,
+    /// Third gradient colour (Color, Color 2, Color 3).
+    pub grad3: bool,
+    pub fill3: [f32; 4],
+    /// Text coloured top to bottom from text_col to text_col2.
+    pub text_grad: bool,
+    pub text_col2: [f32; 4],
+    /// Border coloured from stroke_col to stroke_col2.
+    pub stroke_grad: bool,
+    pub stroke_col2: [f32; 4],
+    pub outline_col: [f32; 4],
+    /// Text outline thickness in px.
+    pub outline_w: f32,
+    /// Slanted sides in degrees (-45..45); 0 = straight.
+    pub slant: f32,
+    /// Moves against the pointer by this many px (depth / parallax layers).
+    pub parallax: f32,
+    /// Each child's animations start this many seconds after the previous one.
+    pub stagger: f32,
+    pub bold: bool,
+    pub italic: bool,
 }
 
 impl Default for El {
@@ -204,6 +243,19 @@ impl Default for El {
             action: 0,
             target: String::new(),
             visible: true,
+            grad3: false,
+            fill3: [1.0, 0.45, 0.2, 1.0],
+            text_grad: false,
+            text_col2: [1.0, 0.8, 0.2, 1.0],
+            stroke_grad: false,
+            stroke_col2: [0.3, 0.6, 1.0, 1.0],
+            outline_col: [0.0, 0.0, 0.0, 1.0],
+            outline_w: 2.0,
+            slant: 0.0,
+            parallax: 0.0,
+            stagger: 0.0,
+            bold: false,
+            italic: false,
         }
     }
 }
@@ -289,6 +341,16 @@ impl Doc {
                 e.fill = rgb(0x2a2a2a);
                 e.fill2 = rgb(0x2bd46a);
                 e.corner = 0.5;
+            }
+            Kind::Input => {
+                e.size = [0.36, 0.09];
+                e.text = "Type here...".into();
+                e.fill = rgb(0x1e2230);
+                e.corner = 0.25;
+                e.stroke = 2.0;
+                e.stroke_col = rgb(0x3d8bfd);
+                e.text_col = rgb(0xd8deea);
+                e.align = 1;
             }
         }
         e.name = self.unique_name(name.unwrap_or(KINDS[kind.index()]));
@@ -501,6 +563,54 @@ pub fn apply_json(doc: &mut Doc, i: usize, c: &Value) -> Result<(), String> {
     if let Some(v) = get("visible").and_then(|v| v.as_bool()) {
         e.visible = v;
     }
+    if let Some(v) = get("color3").or(get("gradient_color3")).and_then(col) {
+        e.fill3 = v;
+        e.grad3 = true;
+        e.gradient = e.kind != Kind::Bar;
+    }
+    if let Some(v) = get("three_colors").and_then(|v| v.as_bool()) {
+        e.grad3 = v;
+    }
+    if let Some(v) = get("text_color2").or(get("text_gradient_color")).and_then(col) {
+        e.text_col2 = v;
+        e.text_grad = true;
+    }
+    if let Some(v) = get("text_gradient").and_then(|v| v.as_bool()) {
+        e.text_grad = v;
+    }
+    if let Some(v) = get("stroke_color2").or(get("border_gradient_color")).and_then(col) {
+        e.stroke_col2 = v;
+        e.stroke_grad = true;
+        if e.stroke == 0.0 {
+            e.stroke = 2.0;
+        }
+    }
+    if let Some(v) = get("stroke_gradient").and_then(|v| v.as_bool()) {
+        e.stroke_grad = v;
+    }
+    if let Some(v) = get("outline_color").and_then(col) {
+        e.outline_col = v;
+        e.outline = true;
+    }
+    if let Some(v) = num("outline_thickness").or(num("outline_width")) {
+        e.outline_w = v.clamp(0.5, 12.0);
+        e.outline = true;
+    }
+    if let Some(v) = num("slant").or(num("skew")) {
+        e.slant = v.clamp(-45.0, 45.0);
+    }
+    if let Some(v) = num("parallax").or(num("depth")) {
+        e.parallax = v.clamp(-80.0, 80.0);
+    }
+    if let Some(v) = num("stagger") {
+        e.stagger = v.clamp(0.0, 5.0);
+    }
+    if let Some(v) = get("bold").and_then(|v| v.as_bool()) {
+        e.bold = v;
+    }
+    if let Some(v) = get("italic").and_then(|v| v.as_bool()) {
+        e.italic = v;
+    }
     if let Some(p) = get("parent").or(get("inside")) {
         e.parent = match p.as_str() {
             None | Some("") | Some("screen") | Some("Screen") => 0,
@@ -538,7 +648,22 @@ pub fn el_json(d: &Doc, e: &El) -> Value {
     if !e.visible {
         v["visible"] = json!(false);
     }
+    for (k, val) in [("slant", e.slant), ("parallax", e.parallax), ("stagger", e.stagger)] {
+        if val != 0.0 {
+            v[k] = json!(val);
+        }
+    }
     v
+}
+
+/// Extra start delay from the parent's stagger (each child a bit after the last).
+pub fn stagger_delay(d: &Doc, e: &El) -> f32 {
+    let Some(pi) = d.find(e.parent) else { return 0.0 };
+    let st = d.els[pi].stagger;
+    if st <= 0.0 {
+        return 0.0;
+    }
+    d.els.iter().filter(|c| c.parent == e.parent).position(|c| c.id == e.id).unwrap_or(0) as f32 * st
 }
 
 // ------------------------------------------------------------------ templates
@@ -666,11 +791,14 @@ pub struct Anim {
     pub shine: Option<f32>,
     /// Bar fill override.
     pub fill: Option<f32>,
+    /// Width / height squash (3D flips and tilts).
+    pub sx: f32,
+    pub sy: f32,
 }
 
 impl Default for Anim {
     fn default() -> Self {
-        Anim { off: [0.0; 2], px: [0.0; 2], scale: 1.0, rot: 0.0, alpha: 1.0, typed: 1.0, hue: None, bright: 0.0, glow: 0.0, shine: None, fill: None }
+        Anim { off: [0.0; 2], px: [0.0; 2], scale: 1.0, rot: 0.0, alpha: 1.0, typed: 1.0, hue: None, bright: 0.0, glow: 0.0, shine: None, fill: None, sx: 1.0, sy: 1.0 }
     }
 }
 
@@ -678,6 +806,15 @@ fn back_out(p: f32) -> f32 {
     let c1 = 1.70158;
     let c3 = c1 + 1.0;
     1.0 + c3 * (p - 1.0).powi(3) + c1 * (p - 1.0).powi(2)
+}
+fn elastic_out(p: f32) -> f32 {
+    if p <= 0.0 {
+        return 0.0;
+    }
+    if p >= 1.0 {
+        return 1.0;
+    }
+    2f32.powf(-10.0 * p) * ((p * 10.0 - 0.75) * std::f32::consts::TAU / 3.0).sin() + 1.0
 }
 fn quad_out(p: f32) -> f32 {
     1.0 - (1.0 - p) * (1.0 - p)
@@ -699,13 +836,19 @@ fn bounce_out(mut p: f32) -> f32 {
 }
 
 /// `t`: seconds since the element appeared; `hover`: 0..1; `click`: seconds since the
-/// last click (None if never); `text_len` for the typewriter.
-pub fn anim(e: &El, t: f32, hover: f32, click: Option<f32>, text_len: usize) -> Anim {
+/// last click (None if never); `text_len` for the typewriter; `ptr`: the pointer
+/// relative to the element (-1..1 each way); `screen`: the pointer relative to the screen.
+#[allow(clippy::too_many_arguments)]
+pub fn anim(e: &El, t: f32, hover: f32, click: Option<f32>, text_len: usize, ptr: [f32; 2], screen: [f32; 2]) -> Anim {
     let mut a = Anim::default();
     let sp = e.speed.max(0.1);
     let te = t - e.delay;
     // Entrance
-    let dur = if e.enter == 9 { (text_len as f32 * 0.04).max(0.3) / sp } else { 0.5 / sp };
+    let dur = match e.enter {
+        9 => (text_len as f32 * 0.04).max(0.3) / sp,
+        12 => 0.9 / sp,
+        _ => 0.5 / sp,
+    };
     let p = (te / dur).clamp(0.0, 1.0);
     match e.enter {
         1 => a.alpha = p,
@@ -737,6 +880,17 @@ pub fn anim(e: &El, t: f32, hover: f32, click: Option<f32>, text_len: usize) -> 
             a.scale = 1.0 + (1.0 - quad_out(p)) * 1.5;
             a.alpha = p;
         }
+        11 => {
+            a.sx = back_out(p).max(0.0);
+            a.alpha = (p * 3.0).min(1.0);
+        }
+        12 => a.scale = elastic_out(p).max(0.0),
+        13 => {
+            let q = back_out(p);
+            a.off[1] = -(1.0 - q) * 0.7;
+            a.rot = (1.0 - p) * -12.0;
+            a.alpha = (p * 2.0).min(1.0);
+        }
         _ => {}
     }
     // Idle loop (starts with the element)
@@ -758,6 +912,26 @@ pub fn anim(e: &El, t: f32, hover: f32, click: Option<f32>, text_len: usize) -> 
         }
         10 => a.rot += 10.0 * (w * u / 1.6).sin(),
         11 => a.fill = Some((u / 2.0).fract()),
+        12 => {
+            a.px[0] += 2.5 * (u * 50.0).sin();
+            a.px[1] += 2.5 * (u * 43.0).cos();
+        }
+        13 => {
+            let b = (w * u / 2.4).sin();
+            a.sx *= 1.0 + 0.04 * b;
+            a.sy *= 1.0 - 0.04 * b;
+        }
+        14 => {
+            let q = ((u / 3.0).fract() / 0.25).min(1.0);
+            a.sx *= (w * q * 0.5).cos().abs().max(0.03);
+        }
+        15 => {
+            let b = (w * u / 3.0).sin();
+            a.sx *= 1.0 - 0.07 * (0.5 + 0.5 * b);
+            a.sy *= 1.0 + 0.03 * b;
+            a.rot += 2.5 * b;
+            a.px[1] -= 3.0 * (w * u / 3.0).cos();
+        }
         _ => {}
     }
     // Hover
@@ -767,7 +941,22 @@ pub fn anim(e: &El, t: f32, hover: f32, click: Option<f32>, text_len: usize) -> 
         3 => a.px[1] -= 6.0 * hover,
         4 => a.bright = 0.25 * hover,
         5 => a.rot += 4.0 * hover,
+        6 => {
+            let (rx, ry) = (ptr[0].clamp(-1.0, 1.0), ptr[1].clamp(-1.0, 1.0));
+            a.scale *= 1.0 + 0.04 * hover;
+            a.sx *= 1.0 - 0.08 * rx.abs() * hover;
+            a.sy *= 1.0 - 0.08 * ry.abs() * hover;
+            a.rot += 3.0 * rx * ry * hover;
+            a.px[0] += 4.0 * rx * hover;
+            a.px[1] += 4.0 * ry * hover;
+        }
+        7 => a.glow = a.glow.max(hover),
         _ => {}
+    }
+    // Parallax: layers move against the pointer for depth.
+    if e.parallax != 0.0 {
+        a.px[0] -= e.parallax * screen[0].clamp(-1.0, 1.0);
+        a.px[1] -= e.parallax * screen[1].clamp(-1.0, 1.0);
     }
     // Click
     if let Some(c) = click {
@@ -776,6 +965,8 @@ pub fn anim(e: &El, t: f32, hover: f32, click: Option<f32>, text_len: usize) -> 
             3 if c < 0.4 => a.px[0] += (c * 60.0).sin() * 8.0 * (1.0 - c / 0.4),
             4 if c < 0.5 => a.rot += 360.0 * quad_out(c / 0.5),
             5 if c < 0.8 => a.scale *= 1.0 + 0.15 * (c * 25.0).sin() * (-c * 6.0).exp(),
+            6 if c < 0.3 => a.bright = a.bright.max(0.6 * (1.0 - c / 0.3)),
+            7 if c < 0.35 => a.scale *= 1.0 + 0.2 * (std::f32::consts::PI * c / 0.35).sin(),
             _ => {}
         }
     }
@@ -927,6 +1118,52 @@ fn lua_col(c: [f32; 4]) -> String {
     format!("Color3.new({},{},{})", n(c[0]), n(c[1]), n(c[2]))
 }
 
+/// Drawn as a parallelogram (built by the LocalScript from slanted pieces).
+pub fn slanted(e: &El) -> bool {
+    e.kind.can_slant() && e.slant.abs() >= 1.0
+}
+
+/// Border stroke present (set, or added for a glow animation).
+fn border_stroke(e: &El) -> bool {
+    e.stroke > 0.0 || e.idle == 5 || e.hover == 7
+}
+
+/// The text goes in its own child label, so gradients, outlines and slanted shapes
+/// only touch the letters.
+pub fn split_text(e: &El) -> bool {
+    matches!(e.kind, Kind::Text | Kind::Button) && (slanted(e) || (e.text_grad && e.fill[3] >= 0.01) || (e.outline && border_stroke(e)))
+}
+
+fn seq_prop(cols: &[[f32; 4]]) -> String {
+    let mut seq = String::new();
+    let last = (cols.len().max(2) - 1) as f32;
+    for (k, c) in cols.iter().enumerate() {
+        let _ = write!(seq, "{} {} {} {} 0 ", n(k as f32 / last), n(c[0]), n(c[1]), n(c[2]));
+    }
+    format!("<ColorSequence name=\"Color\">{seq}</ColorSequence>")
+}
+
+/// Text, font, colour and alignment of a text element.
+fn text_props(e: &El) -> Vec<String> {
+    let (txt, font) = if e.kind == Kind::Icon { (ICONS[e.icon as usize % ICONS.len()].1.to_string(), 0) } else { (e.text.clone(), e.font as usize % FONTS.len()) };
+    let f = FONTS[font];
+    let weight = if e.bold && e.kind != Kind::Icon { if f.2 >= 700 { 800 } else { 700 } } else { f.2 };
+    let style = if e.italic && e.kind != Kind::Icon { "Italic" } else { "Normal" };
+    let tc = if e.text_grad && e.kind != Kind::Icon { [1.0, 1.0, 1.0, e.text_col[3]] } else { e.text_col };
+    vec![
+        st("Text", if e.kind == Kind::Input { "" } else { &txt }),
+        format!("<Font name=\"FontFace\"><Family><url>rbxasset://fonts/families/{}.json</url></Family><Weight>{}</Weight><Style>{}</Style></Font>", f.1, weight, style),
+        bo("TextScaled", true),
+        bo("TextWrapped", true),
+        fl("TextSize", 24.0),
+        c3("TextColor3", tc),
+        fl("TextTransparency", 1.0 - e.text_col[3]),
+        fl("TextStrokeTransparency", 1.0),
+        tok("TextXAlignment", [2, 0, 1][e.align as usize % 3]),
+        tok("TextYAlignment", 1),
+    ]
+}
+
 /// The ScreenGui as Roblox XML (.rbxmx).
 pub fn to_rbxmx(d: &Doc) -> String {
     let names = export_names(d);
@@ -946,7 +1183,10 @@ pub fn to_rbxmx(d: &Doc) -> String {
             Kind::Button => "TextButton",
             Kind::Image => "ImageLabel",
             Kind::Scroll => "ScrollingFrame",
+            Kind::Input => "TextBox",
         };
+        let slant = slanted(e);
+        let split = split_text(e);
         let mut p = vec![st("Name", &names[i])];
         let anchor = if parent_layout == 0 { 0.5 } else { 0.0 };
         p.push(v2x("AnchorPoint", anchor, anchor));
@@ -960,22 +1200,20 @@ pub fn to_rbxmx(d: &Doc) -> String {
         let order = d.children(e.parent).iter().position(|&c| c == i).unwrap_or(0) as i32;
         p.push(int("LayoutOrder", order));
         match e.kind {
-            Kind::Text | Kind::Button | Kind::Icon => {
-                let (txt, font) = if e.kind == Kind::Icon { (ICONS[e.icon as usize % ICONS.len()].1.to_string(), 0) } else { (e.text.clone(), e.font as usize % FONTS.len()) };
-                let f = FONTS[font];
-                p.push(st("Text", &txt));
-                p.push(format!("<Font name=\"FontFace\"><Family><url>rbxasset://fonts/families/{}.json</url></Family><Weight>{}</Weight><Style>Normal</Style></Font>", f.1, f.2));
-                p.push(bo("TextScaled", true));
-                p.push(bo("TextWrapped", true));
-                p.push(fl("TextSize", 24.0));
-                p.push(c3("TextColor3", e.text_col));
-                p.push(fl("TextTransparency", 1.0 - e.text_col[3]));
-                p.push(fl("TextStrokeTransparency", if e.outline { 0.2 } else { 1.0 }));
-                p.push(c3("TextStrokeColor3", [0.0, 0.0, 0.0, 1.0]));
-                p.push(tok("TextXAlignment", [2, 0, 1][e.align as usize % 3]));
-                p.push(tok("TextYAlignment", 1));
+            Kind::Text | Kind::Button | Kind::Icon | Kind::Input => {
+                if split {
+                    p.push(st("Text", ""));
+                    p.push(bo("TextScaled", true));
+                } else {
+                    p.extend(text_props(e));
+                }
                 if e.kind == Kind::Button {
                     p.push(bo("AutoButtonColor", e.hover == 0));
+                }
+                if e.kind == Kind::Input {
+                    p.push(st("PlaceholderText", &e.text));
+                    p.push(c3("PlaceholderColor3", [e.text_col[0] * 0.65, e.text_col[1] * 0.65, e.text_col[2] * 0.65, 1.0]));
+                    p.push(bo("ClearTextOnFocus", false));
                 }
             }
             Kind::Image => {
@@ -994,22 +1232,40 @@ pub fn to_rbxmx(d: &Doc) -> String {
             p.push(bo("ClipsDescendants", true));
         }
         x.open(class, &p);
-        if e.corner > 0.0 {
+        if e.corner > 0.0 && !slant {
             x.leaf("UICorner", &[udim("CornerRadius", e.corner.min(0.5), 0.0)]);
         }
-        if e.stroke > 0.0 || e.idle == 5 {
+        if border_stroke(e) && !slant {
             let th = if e.stroke > 0.0 { e.stroke } else { 3.0 };
             let c = if e.stroke > 0.0 { e.stroke_col } else { [1.0, 1.0, 1.0, 1.0] };
-            x.leaf("UIStroke", &[fl("Thickness", th), c3("Color", c), fl("Transparency", if e.stroke > 0.0 { 1.0 - c[3] } else { 1.0 }), tok("ApplyStrokeMode", 1)]);
+            x.open("UIStroke", &[fl("Thickness", th), c3("Color", if e.stroke_grad { [1.0; 4] } else { c }), fl("Transparency", if e.stroke > 0.0 { 1.0 - c[3] } else { 1.0 }), tok("ApplyStrokeMode", 1)]);
+            if e.stroke_grad && e.stroke > 0.0 {
+                x.leaf("UIGradient", &[st("Name", "NexusStrokeGradient"), seq_prop(&[e.stroke_col, e.stroke_col2]), fl("Rotation", e.grad_rot)]);
+            }
+            x.close();
+        }
+        if !split && e.kind.has_text() && e.outline {
+            x.leaf("UIStroke", &[st("Name", "NexusOutline"), fl("Thickness", e.outline_w), c3("Color", e.outline_col), fl("Transparency", 1.0 - e.outline_col[3]), tok("ApplyStrokeMode", 0), tok("LineJoinMode", 0)]);
+        }
+        if !split && e.kind.has_text() && e.text_grad && e.fill[3] < 0.01 {
+            x.leaf("UIGradient", &[st("Name", "NexusTextGradient"), seq_prop(&[e.text_col, e.text_col2]), fl("Rotation", 90.0)]);
         }
         if e.gradient && e.kind != Kind::Bar {
             let (a, b) = (e.fill, e.fill2);
-            let seq = if e.bg == 1 {
-                format!("0 {} {} {} 0 0.5 {} {} {} 0 1 {} {} {} 0 ", n(a[0]), n(a[1]), n(a[2]), n(b[0]), n(b[1]), n(b[2]), n(a[0]), n(a[1]), n(a[2]))
-            } else {
-                format!("0 {} {} {} 0 1 {} {} {} 0 ", n(a[0]), n(a[1]), n(a[2]), n(b[0]), n(b[1]), n(b[2]))
-            };
-            x.leaf("UIGradient", &[st("Name", "NexusGradient"), format!("<ColorSequence name=\"Color\">{seq}</ColorSequence>"), fl("Rotation", e.grad_rot)]);
+            let cols: Vec<[f32; 4]> = if e.bg == 1 { vec![a, b, a] } else if e.grad3 { vec![a, b, e.fill3] } else { vec![a, b] };
+            x.leaf("UIGradient", &[st("Name", "NexusGradient"), seq_prop(&cols), fl("Rotation", e.grad_rot)]);
+        }
+        if split {
+            let mut lp = vec![st("Name", "NexusText"), v2x("AnchorPoint", 0.5, 0.5), udim2("Position", 0.5, 0.0, 0.5, 0.0), udim2("Size", if slant { 0.84 } else { 1.0 }, 0.0, 1.0, 0.0), fl("BackgroundTransparency", 1.0), int("ZIndex", 2)];
+            lp.extend(text_props(e));
+            x.open("TextLabel", &lp);
+            if e.outline {
+                x.leaf("UIStroke", &[st("Name", "NexusOutline"), fl("Thickness", e.outline_w), c3("Color", e.outline_col), fl("Transparency", 1.0 - e.outline_col[3]), tok("ApplyStrokeMode", 0), tok("LineJoinMode", 0)]);
+            }
+            if e.text_grad {
+                x.leaf("UIGradient", &[st("Name", "NexusTextGradient"), seq_prop(&[e.text_col, e.text_col2]), fl("Rotation", 90.0)]);
+            }
+            x.close();
         }
         if e.aspect > 0.0 {
             x.leaf("UIAspectRatioConstraint", &[fl("AspectRatio", e.aspect)]);
@@ -1159,13 +1415,13 @@ fn xml_to_tree(x: &str) -> crate::rbx_export::Tree {
 pub fn lua(d: &Doc, names: &[String]) -> String {
     let mut data = String::new();
     for (i, e) in d.els.iter().enumerate() {
-        if e.enter == 0 && e.idle == 0 && e.hover == 0 && e.click == 0 && e.bg == 0 && e.action == 0 {
+        if e.enter == 0 && e.idle == 0 && e.hover == 0 && e.click == 0 && e.bg == 0 && e.action == 0 && !slanted(e) && e.parallax == 0.0 {
             continue;
         }
         let target = if e.action == 4 { String::new() } else { e.target.clone() };
         let _ = writeln!(
             data,
-            "\t{{p={}, k={}, enter={}, idle={}, hover={}, click={}, bg={}, act={}, tgt={}, spd={}, dly={}, c1={}, c2={}, bc={}, glowc={}}},",
+            "\t{{p={}, k={}, enter={}, idle={}, hover={}, click={}, bg={}, act={}, tgt={}, spd={}, dly={}, c1={}, c2={}, bc={}, glowc={}, sl={}, px={}}},",
             lua_str(&path_of(d, names, i)),
             lua_str(KINDS[e.kind.index()]),
             e.enter,
@@ -1176,11 +1432,13 @@ pub fn lua(d: &Doc, names: &[String]) -> String {
             e.action,
             lua_str(&target),
             n(e.speed),
-            n(e.delay),
+            n(e.delay + stagger_delay(d, e)),
             lua_col(e.fill),
             lua_col(e.fill2),
             lua_col(e.bg_col),
             lua_col(if e.stroke > 0.0 { e.stroke_col } else { [1.0, 1.0, 1.0, 1.0] }),
+            n(if slanted(e) { e.slant } else { 0.0 }),
+            n(e.parallax),
         );
     }
     format!("-- Made with NexusWorks UI Creator. Animations, effects and buttons for this screen.\n-- Edit the table below or the elements themselves; the runtime under it plays them.\nlocal D = {{\n{data}}}\n{LUA_RUNTIME}")
@@ -1188,6 +1446,7 @@ pub fn lua(d: &Doc, names: &[String]) -> String {
 
 const LUA_RUNTIME: &str = r#"
 local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local gui = script.Parent
 local TAU = math.pi * 2
@@ -1207,6 +1466,10 @@ local function hash(i, k)
 	return (x % 10000) / 10000
 end
 
+local function elasticOut(p)
+	if p <= 0 then return 0 elseif p >= 1 then return 1 end
+	return 2 ^ (-10 * p) * math.sin((p * 10 - 0.75) * TAU / 3) + 1
+end
 local function backOut(p) local c1 = 1.70158 local c3 = c1 + 1 return 1 + c3 * (p - 1) ^ 3 + c1 * (p - 1) ^ 2 end
 local function quadOut(p) return 1 - (1 - p) * (1 - p) end
 local function bounceOut(p)
@@ -1223,9 +1486,9 @@ local byObj = {}
 local function baseTrans(o)
 	local t = {}
 	for _, x in ipairs(o:GetDescendants()) do
-		if x:IsA("GuiObject") then t[x] = {x.BackgroundTransparency, (x:IsA("TextLabel") or x:IsA("TextButton")) and x.TextTransparency or nil, (x:IsA("ImageLabel") or x:IsA("ImageButton")) and x.ImageTransparency or nil} end
+		if x:IsA("GuiObject") then t[x] = {x.BackgroundTransparency, (x:IsA("TextLabel") or x:IsA("TextButton") or x:IsA("TextBox")) and x.TextTransparency or nil, (x:IsA("ImageLabel") or x:IsA("ImageButton")) and x.ImageTransparency or nil} end
 	end
-	t[o] = {o.BackgroundTransparency, (o:IsA("TextLabel") or o:IsA("TextButton")) and o.TextTransparency or nil, (o:IsA("ImageLabel") or o:IsA("ImageButton")) and o.ImageTransparency or nil}
+	t[o] = {o.BackgroundTransparency, (o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox")) and o.TextTransparency or nil, (o:IsA("ImageLabel") or o:IsA("ImageButton")) and o.ImageTransparency or nil}
 	return t
 end
 
@@ -1239,6 +1502,56 @@ local function setAlpha(it, a)
 			if b[3] then x.ImageTransparency = 1 - (1 - b[3]) * a end
 		end
 	end
+end
+
+-- Slanted shapes: a body plus two clipped, rotated caps, refitted when the size changes.
+local function makeSlant(o, sl)
+	local col, tr = o.BackgroundColor3, o.BackgroundTransparency
+	local grad = o:FindFirstChild("NexusGradient")
+	o.BackgroundTransparency = 1
+	local box = Instance.new("Frame")
+	box.Name = "NexusSlant" box.BackgroundTransparency = 1 box.Size = UDim2.fromScale(1, 1) box.ZIndex = 0 box.LayoutOrder = -2
+	local function piece(parent)
+		local f = Instance.new("Frame")
+		f.BorderSizePixel = 0 f.BackgroundColor3 = col f.BackgroundTransparency = tr f.ZIndex = 0
+		if grad then local g = grad:Clone() g.Parent = f end
+		f.Parent = parent
+		return f
+	end
+	local body = piece(box)
+	body.Name = "Body"
+	local clips, caps = {}, {}
+	for s = 1, 2 do
+		local c = Instance.new("Frame")
+		c.Name = s == 1 and "Left" or "Right" c.BackgroundTransparency = 1 c.ClipsDescendants = true c.ZIndex = 0
+		c.Parent = box
+		clips[s] = c
+		caps[s] = piece(c)
+		caps[s].AnchorPoint = Vector2.new(0.5, 0.5)
+	end
+	box.Parent = o
+	local th = math.rad(math.clamp(math.abs(sl), 1, 45))
+	local g = sl > 0 and 1 or -1
+	local function fit()
+		local w, h = math.max(o.AbsoluteSize.X, 1), math.max(o.AbsoluteSize.Y, 1)
+		local d = math.min(h * math.tan(th), w * 0.45)
+		local dx = d / w
+		body.Position = UDim2.fromScale(dx, 0) body.Size = UDim2.fromScale(1 - 2 * dx, 1)
+		clips[1].Position = UDim2.fromScale(0, 0) clips[1].Size = UDim2.fromScale(dx, 1)
+		clips[2].Position = UDim2.fromScale(1 - dx, 0) clips[2].Size = UDim2.fromScale(dx, 1)
+		local a = math.atan2(d, h)
+		local L = 2 * (h + d)
+		local c, s = math.cos(a), math.sin(a)
+		for k = 1, 2 do
+			local sgn = k == 1 and 1 or -1
+			local cx, cy = d / 2 + sgn * c * L / 2, h / 2 + sgn * g * s * L / 2
+			caps[k].Position = UDim2.fromScale(cx / math.max(d, 0.01), cy / h)
+			caps[k].Size = UDim2.fromScale(L / math.max(d, 0.01), L / h)
+			caps[k].Rotation = g * math.deg(a)
+		end
+	end
+	fit()
+	o:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 end
 
 local function makeFx(it)
@@ -1405,7 +1718,9 @@ end
 for _, d in ipairs(D) do
 	local o = find(d.p)
 	if o then
-		local it = {o = o, d = d, t0 = os.clock(), hover = 0, hoverT = 0, pos = o.Position, rot = o.Rotation, color = o.BackgroundColor3, trans = baseTrans(o), text = (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text or nil}
+		if d.sl ~= 0 then makeSlant(o, d.sl) end
+		local lbl = o:FindFirstChild("NexusText") or o
+		local it = {o = o, d = d, lbl = lbl, t0 = os.clock(), hover = 0, hoverT = 0, pos = o.Position, size = o.Size, rot = o.Rotation, color = o.BackgroundColor3, trans = baseTrans(o), text = (lbl:IsA("TextLabel") or lbl:IsA("TextButton")) and lbl.Text ~= "" and lbl.Text or nil}
 		it.scale = Instance.new("UIScale")
 		it.scale.Parent = o
 		it.stroke = o:FindFirstChildOfClass("UIStroke")
@@ -1443,14 +1758,17 @@ end
 RunService.RenderStepped:Connect(function(dt)
 	local now = os.clock()
 	local k = math.max(gui.AbsoluteSize.Y, 1) / 720
+	local m = UIS:GetMouseLocation()
+	local gs = gui.AbsoluteSize
+	local scrX, scrY = math.clamp((m.X - gs.X / 2) / math.max(gs.X / 2, 1), -1, 1), math.clamp((m.Y - gs.Y / 2) / math.max(gs.Y / 2, 1), -1, 1)
 	for _, it in ipairs(items) do
 		local o, d = it.o, it.d
 		if o.Parent and o.Visible then
 			local sp = math.max(d.spd, 0.1)
 			local te = now - it.t0 - d.dly
-			local offx, offy, pxx, pxy, scale, rot, alpha = 0, 0, 0, 0, 1, 0, 1
+			local offx, offy, pxx, pxy, scale, rot, alpha, sx, sy, bright = 0, 0, 0, 0, 1, 0, 1, 1, 1, 0
 			local len = it.text and utf8.len(it.text) or 0
-			local dur = d.enter == 9 and math.max(len * 0.04, 0.3) / sp or 0.5 / sp
+			local dur = d.enter == 9 and math.max(len * 0.04, 0.3) / sp or (d.enter == 12 and 0.9 / sp or 0.5 / sp)
 			local p = math.clamp(te / dur, 0, 1)
 			if it.closing then p = 1 - math.clamp((now - it.closing) / (0.25 / sp), 0, 1) if p <= 0 then o.Visible = false it.closing = nil end end
 			local e = d.enter
@@ -1462,8 +1780,11 @@ RunService.RenderStepped:Connect(function(dt)
 			elseif e == 6 then scale = math.max(backOut(p), 0)
 			elseif e == 7 then local q = backOut(p) scale = math.max(q, 0) rot = (1 - q) * -180
 			elseif e == 8 then offy = -(1 - bounceOut(p)) * 0.6
-			elseif e == 9 and it.text then o.MaxVisibleGraphemes = p >= 1 and -1 or math.floor(p * len)
-			elseif e == 10 then scale = 1 + (1 - quadOut(p)) * 1.5 alpha = p end
+			elseif e == 9 and it.text then it.lbl.MaxVisibleGraphemes = p >= 1 and -1 or math.floor(p * len)
+			elseif e == 10 then scale = 1 + (1 - quadOut(p)) * 1.5 alpha = p
+			elseif e == 11 then sx = math.max(backOut(p), 0) alpha = math.min(p * 3, 1)
+			elseif e == 12 then scale = math.max(elasticOut(p), 0)
+			elseif e == 13 then local q = backOut(p) offy = -(1 - q) * 0.7 rot = (1 - p) * -12 alpha = math.min(p * 2, 1) end
 			local u = math.max(te, 0) * sp
 			local i = d.idle
 			if i == 1 then scale = scale * (1 + 0.06 * math.sin(TAU * u / 1.2))
@@ -1473,27 +1794,50 @@ RunService.RenderStepped:Connect(function(dt)
 			elseif i == 5 and it.stroke then it.stroke.Color = d.glowc it.stroke.Transparency = 1 - (1 - math.min(it.strokeT, 0.6)) * (0.5 + 0.5 * math.sin(TAU * u / 1.4))
 			elseif i == 6 then
 				local c = Color3.fromHSV((u * 0.2) % 1, 0.75, 1)
-				if it.text and o.BackgroundTransparency >= 0.99 then o.TextColor3 = c else o.BackgroundColor3 = c end
+				if it.text and o.BackgroundTransparency >= 0.99 then it.lbl.TextColor3 = c else o.BackgroundColor3 = c end
 			elseif i == 7 then shineOf(it).Position = UDim2.fromScale(((u / 1.8) % 1) * 1.6 - 0.3, 0.5)
 			elseif i == 8 then alpha = alpha * (0.35 + 0.65 * (0.5 + 0.5 * math.cos(TAU * u)))
 			elseif i == 9 then
 				local q = (u / 1.1) % 1
 				scale = scale * (1 + 0.12 * math.exp(-((q - 0.08) / 0.05) ^ 2) + 0.08 * math.exp(-((q - 0.28) / 0.05) ^ 2))
 			elseif i == 10 then rot = rot + 10 * math.sin(TAU * u / 1.6)
-			elseif i == 11 and it.fill then it.fill.Size = UDim2.fromScale((u / 2) % 1, 1) end
+			elseif i == 11 and it.fill then it.fill.Size = UDim2.fromScale((u / 2) % 1, 1)
+			elseif i == 12 then pxx = pxx + 2.5 * math.sin(u * 50) pxy = pxy + 2.5 * math.cos(u * 43)
+			elseif i == 13 then local b = math.sin(TAU * u / 2.4) sx = sx * (1 + 0.04 * b) sy = sy * (1 - 0.04 * b)
+			elseif i == 14 then local q = math.min(((u / 3) % 1) / 0.25, 1) sx = sx * math.max(math.abs(math.cos(TAU * q * 0.5)), 0.03)
+			elseif i == 15 then local b = math.sin(TAU * u / 3) sx = sx * (1 - 0.07 * (0.5 + 0.5 * b)) sy = sy * (1 + 0.03 * b) rot = rot + 2.5 * b pxy = pxy - 3 * math.cos(TAU * u / 3) end
 			it.hover = it.hover + (it.hoverT - it.hover) * math.min(dt * 14, 1)
 			local h = it.hover
 			if d.hover == 1 then scale = scale * (1 + 0.08 * h)
 			elseif d.hover == 2 then scale = scale * (1 - 0.06 * h)
 			elseif d.hover == 3 then pxy = pxy - 6 * h
-			elseif d.hover == 4 and i ~= 6 then o.BackgroundColor3 = it.color:Lerp(Color3.new(1, 1, 1), 0.25 * h)
-			elseif d.hover == 5 then rot = rot + 4 * h end
+			elseif d.hover == 4 then bright = 0.25 * h
+			elseif d.hover == 5 then rot = rot + 4 * h
+			elseif d.hover == 6 and h > 0.001 then
+				local ap, as = o.AbsolutePosition, o.AbsoluteSize
+				local rx = math.clamp((m.X - ap.X - as.X / 2) / math.max(as.X / 2, 1), -1, 1)
+				local ry = math.clamp((m.Y - ap.Y - as.Y / 2) / math.max(as.Y / 2, 1), -1, 1)
+				scale = scale * (1 + 0.04 * h) sx = sx * (1 - 0.08 * math.abs(rx) * h) sy = sy * (1 - 0.08 * math.abs(ry) * h)
+				rot = rot + 3 * rx * ry * h pxx = pxx + 4 * rx * h pxy = pxy + 4 * ry * h
+			elseif d.hover == 7 and it.stroke and i ~= 5 then it.stroke.Color = d.glowc it.stroke.Transparency = it.strokeT * (1 - h) end
+			if d.px ~= 0 then pxx = pxx - d.px * scrX pxy = pxy - d.px * scrY end
 			if it.clickT then
 				local c = now - it.clickT
 				if d.click == 1 and c < 0.3 then scale = scale * (1 - 0.1 * math.sin(math.pi * c / 0.3))
 				elseif d.click == 3 and c < 0.4 then pxx = pxx + math.sin(c * 60) * 8 * (1 - c / 0.4)
 				elseif d.click == 4 and c < 0.5 then rot = rot + 360 * quadOut(c / 0.5)
-				elseif d.click == 5 and c < 0.8 then scale = scale * (1 + 0.15 * math.sin(c * 25) * math.exp(-c * 6)) end
+				elseif d.click == 5 and c < 0.8 then scale = scale * (1 + 0.15 * math.sin(c * 25) * math.exp(-c * 6))
+				elseif d.click == 6 and c < 0.3 then bright = math.max(bright, 0.6 * (1 - c / 0.3))
+				elseif d.click == 7 and c < 0.35 then scale = scale * (1 + 0.2 * math.sin(math.pi * c / 0.35)) end
+			end
+			if (bright > 0 or it.bright) and i ~= 6 then
+				o.BackgroundColor3 = it.color:Lerp(Color3.new(1, 1, 1), bright)
+				it.bright = bright > 0 or nil
+			end
+			if sx ~= 1 or sy ~= 1 or it.squashed then
+				local b = it.size
+				o.Size = UDim2.new(b.X.Scale * sx, b.X.Offset * sx, b.Y.Scale * sy, b.Y.Offset * sy)
+				it.squashed = (sx ~= 1 or sy ~= 1) or nil
 			end
 			it.scale.Scale = scale
 			o.Rotation = it.rot + rot
@@ -1572,11 +1916,52 @@ mod tests {
     }
 
     #[test]
+    fn new_effects_export() {
+        let mut d = Doc::default();
+        let f = d.add(Kind::Frame, 0, Some("Card"));
+        apply_json(&mut d, f, &json!({"color": "#ff0000", "color2": "#00ff00", "color3": "#0000ff", "slant": 15, "parallax": 12, "stagger": 0.1})).unwrap();
+        let b = d.add(Kind::Button, 0, Some("Go"));
+        apply_json(&mut d, b, &json!({"parent": "Card", "text": "GO", "text_color2": "#ffd84a", "outline_color": "#000000", "outline_thickness": 3, "bold": true, "italic": true, "font": "Oswald", "hover": "3d tilt", "click": "pop", "idle": "3d flip", "enter": "elastic", "stroke_color2": "#ffffff"})).unwrap();
+        let b2 = d.add(Kind::Button, 0, Some("Go2"));
+        apply_json(&mut d, b2, &json!({"parent": "Card"})).unwrap();
+        let t = d.add(Kind::Input, 0, Some("Name"));
+        apply_json(&mut d, t, &json!({"text": "Your name"})).unwrap();
+        assert_eq!(Kind::parse("textbox"), Some(Kind::Input));
+        assert!((stagger_delay(&d, &d.els[b2]) - 0.1).abs() < 1e-6);
+        let x = to_rbxmx(&d);
+        assert!(x.contains("class=\"TextBox\""));
+        assert!(x.contains("<string name=\"PlaceholderText\">Your name</string>"));
+        assert!(x.contains("NexusText"));
+        assert!(x.contains("NexusTextGradient"));
+        assert!(x.contains("NexusStrokeGradient"));
+        assert!(x.contains("Oswald.json</url></Family><Weight>700</Weight><Style>Italic</Style>"));
+        assert!(x.contains("sl=15, px=12"));
+        assert!(x.contains("dly=0.1,"));
+        // Slanted frames get no corner (pieces are made by the script).
+        let card = x.split("class=\"Frame\"").nth(1).unwrap();
+        assert!(!card.split("<Item class=\"TextButton\"").next().unwrap().contains("UICorner"));
+        assert!(x.contains("makeSlant"));
+        let bin = to_rbxm(&d);
+        assert!(bin.starts_with(b"<roblox!"));
+        // 3D flip squashes the width at times; hover tilt leans toward the pointer.
+        let e = &d.els[b];
+        let a = anim(e, 9.375, 0.0, None, 2, [0.0; 2], [0.0; 2]);
+        assert!(a.sx < 0.5);
+        let mut e2 = e.clone();
+        e2.idle = 0;
+        let a = anim(&e2, 10.0, 1.0, None, 2, [1.0, 0.0], [0.0; 2]);
+        assert!(a.px[0] > 3.0 && a.sx < 1.0);
+        let fr = &d.els[f];
+        let a = anim(fr, 1.0, 0.0, None, 0, [0.0; 2], [1.0, 0.0]);
+        assert!((a.px[0] + 12.0).abs() < 1e-4);
+    }
+
+    #[test]
     fn animation_settles() {
         let e = El { enter: 6, idle: 0, ..Default::default() };
-        let a = anim(&e, 5.0, 0.0, None, 0);
+        let a = anim(&e, 5.0, 0.0, None, 0, [0.0; 2], [0.0; 2]);
         assert!((a.scale - 1.0).abs() < 1e-4 && a.alpha == 1.0);
         let e = El { enter: 2, ..Default::default() };
-        assert!(anim(&e, 0.0, 0.0, None, 0).off[1] > 0.5);
+        assert!(anim(&e, 0.0, 0.0, None, 0, [0.0; 2], [0.0; 2]).off[1] > 0.5);
     }
 }
