@@ -127,6 +127,8 @@ pub enum Modal {
     ImportModel,
     /// Roblox Check results.
     RobloxCheck,
+    /// Roblox UI Creator (uicreator_ui.rs).
+    UiCreator,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -231,6 +233,7 @@ pub enum Action {
     CopyCrashReport,
     ImportModel,
     ExportGlb,
+    UiCreator,
     RobloxCheck,
     SnapStuds,
     /// Roblox part types: 0 wedge, 1 corner wedge, 2 spawn, 3 seat, 4 truss.
@@ -589,6 +592,7 @@ pub struct App {
     pub panic_streak: u32,
     /// Image downloads in progress (see image_import.rs).
     pub image_jobs: Vec<crate::image_import::Job>,
+    pub uic: crate::uicreator_ui::Editor,
     /// Recent failed image imports (for the AI).
     pub image_errors: Vec<String>,
     /// Picture-to-mesh detail (1-5) and thickness/height for the next import.
@@ -737,6 +741,7 @@ impl App {
             gpu_cache: RefCell::new(HashMap::new()),
             panic_streak: 0,
             image_jobs: Vec::new(),
+            uic: Default::default(),
             image_errors: Vec::new(),
             import_detail: 3,
             import_role: crate::image_import::Role::Plane,
@@ -1436,6 +1441,7 @@ impl App {
                 self.modal_scroll = 0.0;
                 self.modal = Modal::ImportModel;
             }
+            Action::UiCreator => self.open_ui_creator(),
             Action::RobloxCheck => {
                 self.modal_scroll = 0.0;
                 self.modal = Modal::RobloxCheck;
@@ -2154,7 +2160,7 @@ impl App {
     fn keyboard(&mut self) {
         if self.modal != Modal::None {
             // The name prompt handles its own keys.
-            if !matches!(self.modal, Modal::TextInput | Modal::Script) && (is_key_pressed(KeyCode::Escape) || (is_key_pressed(KeyCode::Enter) && self.modal != Modal::Tools)) {
+            if !matches!(self.modal, Modal::TextInput | Modal::Script | Modal::UiCreator) && (is_key_pressed(KeyCode::Escape) || (is_key_pressed(KeyCode::Enter) && self.modal != Modal::Tools)) {
                 self.close_modal();
             }
             return;

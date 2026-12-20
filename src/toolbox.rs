@@ -15,6 +15,7 @@ fn hint(label: &str) -> &'static str {
         "Select" => "Tap objects to pick them",
         "R6 Character" | "Roblox R6 Character" => "Classic 6-part Roblox body",
         "Wedge" => "Exports as a real WedgePart",
+        "UI Creator" => "Animated Roblox menus, shops, HUDs",
         "Corner Wedge" => "Exports as a CornerWedgePart",
         "Spawn Location" => "Where players appear",
         "Seat" => "Players can sit on it",
@@ -138,6 +139,7 @@ impl App {
             Item("Add Shape", "Shift A", Action::OpenMenu(MenuId::Add)),
             Item("Builds", "", Action::OpenMenu(MenuId::Add)),
             Item("Mesh Generator", "", Action::MeshGen),
+            Item("UI Creator", "", Action::UiCreator),
             Item("Image", "", Action::ImportImage),
             Item("Human Rig", "", Action::AddHumanRig),
         ]
@@ -154,6 +156,7 @@ impl App {
             Item("Seat", "", Action::AddRobloxPart(3)),
             Item("Truss", "", Action::AddRobloxPart(4)),
             Item("Snap to Studs", "", Action::SnapStuds),
+            Item("UI Creator", "", Action::UiCreator),
             Item("Roblox Check", "", Action::RobloxCheck),
             Item("Import Model", "", Action::ImportModel),
             Item("Roblox Mesh (.obj)", "", Action::RobloxMesh),

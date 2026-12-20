@@ -238,7 +238,7 @@ fn tools_list() -> Value {
         },
         {
             "name": "scene_command",
-            "description": COMMAND_HELP,
+            "description": format!("{COMMAND_HELP}{}", crate::uicreator_ui::UI_HELP),
             "inputSchema": {"type": "object", "properties": {
                 "action": {"type": "string", "enum": ACTIONS},
             }, "required": ["action"], "additionalProperties": true}
@@ -267,7 +267,7 @@ const ACTIONS: &[&str] = &[
     "render_status", "save", "open", "list_files", "export_obj", "new_scene", "clear_scene", "demo", "undo", "redo", "rename", "look_at", "shade", "visibility",
     "mode", "sculpt", "sculpt_detail", "paint", "texture", "anim_editor", "theme",
     "behavior", "script", "game", "add_game_part", "new_game", "team", "discord", "account", "place", "window",
-    "build", "group", "guide", "rig", "sound", "sfx", "export_roblox", "import_image", "generate_mesh", "roblox_mesh", "import_model", "export_glb", "roblox_check",
+    "build", "group", "guide", "rig", "sound", "sfx", "export_roblox", "import_image", "generate_mesh", "roblox_mesh", "import_model", "export_glb", "roblox_check", "ui",
 ];
 
 const COMMAND_HELP: &str = "Run one command in NexusWorks (a Blender-like 3D editor; Z is up, units are metres, rotations are Euler XYZ degrees, colours are [r,g,b] 0-1 or \"#rrggbb\"). Objects are addressed by \"name\" (default: the active object). Actions:\n\
@@ -862,7 +862,7 @@ impl App {
             })
             .map(|i| self.obj_json(i))
             .collect();
-        let mut out = json!({
+        let out = json!({
             "objects": objects,
             "groups": self.groups_json(),
             "builds_available": "build: house (furnished interior), room, furniture, trees, cars, castles... see the guide action",
@@ -1819,6 +1819,7 @@ impl App {
                 Ok(json!({"exported": p.display().to_string(), "format": "glb"}))
             }
             "roblox_check" | "check" => Ok(json!({"issues": self.roblox_check()})),
+            "ui" | "ui_creator" | "gui" | "screen_gui" => self.mcp_ui(c),
             "boolean" | "bool" | "cut" | "csg" => {
                 let t = str_arg(c, "target").or(str_arg(c, "object")).or(str_arg(c, "name")).ok_or("boolean needs target and cutters")?;
                 let ti = self.scene.find(t).ok_or(format!("no object named \"{t}\""))?;

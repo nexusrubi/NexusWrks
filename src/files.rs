@@ -64,6 +64,8 @@ pub enum TextPurpose {
     LoginServer,
     /// Import Image: a picture's web address.
     ImageLink,
+    /// UI Creator: 0 text, 1 name, 2 image id, 3 export name.
+    Ui(u8),
 }
 
 fn writable(d: &Path) -> bool {
@@ -556,6 +558,7 @@ impl App {
                     self.start_import(t.trim());
                 }
             }
+            TextPurpose::Ui(k) => self.ui_text_done(k, &t),
         }
     }
 
@@ -615,6 +618,10 @@ impl App {
             TextPurpose::Chat => "Chat",
             TextPurpose::GameTitle => "Game Title",
             TextPurpose::BehaviorText => "Text",
+            TextPurpose::Ui(0) => "Text",
+            TextPurpose::Ui(1) => "Element name",
+            TextPurpose::Ui(2) => "Roblox image ID (numbers)",
+            TextPurpose::Ui(_) => "Export UI to Roblox (.rbxmx)",
         };
         let w = (360.0 * s).min(screen_width() - 20.0 * s);
         // On phones the keyboard covers the bottom half: keep the box high.

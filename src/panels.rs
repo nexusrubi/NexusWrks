@@ -346,6 +346,7 @@ impl App {
             MenuId::Add => vec![
                 Header("New"),
                 Item("Mesh Generator (rocks, trees, swords...)", "", Action::MeshGen),
+                Item("Roblox UI (menus, shops, HUDs)...", "", Action::UiCreator),
                 Item("Image (picture, logo, terrain)", "", Action::ImportImage),
                 Header("Mesh"),
                 Item("Plane", "", Action::Add(Kind::Plane)),
@@ -2538,6 +2539,7 @@ impl App {
             Modal::MeshGen => self.draw_meshgen(),
             Modal::ImportModel => self.draw_import_model(),
             Modal::RobloxCheck => self.draw_roblox_check(),
+            Modal::UiCreator => self.draw_ui_creator(),
         }
     }
 

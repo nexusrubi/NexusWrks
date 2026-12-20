@@ -842,7 +842,7 @@ pub fn translate(op: &Value) -> Result<Step, String> {
         }
         "guide" | "help" => one(json!({"action": "guide"})),
         // NexusWorks modeling commands, when the relay passes them through as they are.
-        "boolean" | "join_objects" | "set_origin" | "apply_transform" | "edit" => one(op.clone()),
+        "boolean" | "join_objects" | "set_origin" | "apply_transform" | "edit" | "ui" => one(op.clone()),
         a => Err(format!("unknown action \"{a}\". NexusWorks extras: prefab with preset = {} (one command builds a whole detailed model, e.g. preset House + params {{interior:true, floors:2}}).", crate::blueprints::CATALOG)),
     }
 }

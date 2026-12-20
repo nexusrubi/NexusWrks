@@ -25,6 +25,8 @@ mod mesh;
 mod modeling;
 mod csg;
 mod obj_tools;
+mod uicreator;
+mod uicreator_ui;
 mod share;
 mod shapes;
 mod blueprints;
