@@ -1,6 +1,6 @@
 [package]
 name = "nexusworks"
-version = "0.13.1"
+version = "0.14.0"
 edition = "2021"
 rust-version = "1.79"
 description = "NexusWorks - a Blender-style 3D creation app for phones, tablets and desktops"
@@ -41,8 +41,8 @@ opt-level = 2
 # cargo quad-apk loads lib<last part of this ID>.so, so it must end in the crate name.
 package_name = "com.nexusworks.nexusworks"
 label = "NexusWorks"
-version_code = 22
-version_name = "0.13.1"
+version_code = 23
+version_name = "0.14.0"
 res = "android/res"
 icon = "@mipmap/ic_launcher"
 min_sdk_version = 21
@@ -59,9 +59,26 @@ name = "android.permission.INTERNET"
 name = "android.permission.WRITE_EXTERNAL_STORAGE"
 max_sdk_version = 28
 
+# Background AI building: a foreground service with a notification keeps the app
+# running (and the CPU awake) while an AI builds and the user is in another app.
+[[package.metadata.android.permission]]
+name = "android.permission.FOREGROUND_SERVICE"
+
+[[package.metadata.android.permission]]
+name = "android.permission.WAKE_LOCK"
+
+[[package.metadata.android.service]]
+name = "com.nexusworks.nexusworks.NexusBuildService"
+enabled = true
+
 [package.metadata.android.application_attributes]
 "android:requestLegacyExternalStorage" = "true"
 
 [package.metadata.android.activity_attributes]
 "android:screenOrientation" = "sensorLandscape"
 "android:exported" = "true"
+
+# macroquad 0.4.16 with one small patch (UPDATE_HOOK): AI building keeps running
+# while the phone app is in the background. See vendor/macroquad/src/lib.rs.
+[patch.crates-io]
+macroquad = { path = "vendor/macroquad" }

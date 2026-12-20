@@ -593,6 +593,9 @@ pub struct App {
     /// Image downloads in progress (see image_import.rs).
     pub image_jobs: Vec<crate::image_import::Job>,
     pub uic: crate::uicreator_ui::Editor,
+    /// Running AI jobs while the phone app is in the background (background.rs).
+    pub in_background: bool,
+    pub bg: crate::background::State,
     /// Recent failed image imports (for the AI).
     pub image_errors: Vec<String>,
     /// Picture-to-mesh detail (1-5) and thickness/height for the next import.
@@ -742,6 +745,8 @@ impl App {
             panic_streak: 0,
             image_jobs: Vec::new(),
             uic: Default::default(),
+            in_background: false,
+            bg: Default::default(),
             image_errors: Vec::new(),
             import_detail: 3,
             import_role: crate::image_import::Role::Plane,
@@ -875,6 +880,7 @@ impl App {
     fn frame_inner(&mut self) {
         self.frame_no += 1;
         self.mcp_poll();
+        self.background_update(true);
         self.image_poll();
         self.take_dropped_files();
         if self.frame_no == 20 {

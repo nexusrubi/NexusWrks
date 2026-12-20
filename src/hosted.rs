@@ -39,6 +39,146 @@ pub struct Shared {
     pub snapshot_dirty: bool,
     /// Names of things queued while the app was paused.
     pub queued: Vec<String>,
+    /// AI jobs that failed (counted for notifications) and the last error.
+    pub jobs_failed: u64,
+    pub last_error: String,
+    /// When the last AI job arrived.
+    pub last_job: Option<std::time::Instant>,
+    /// Recent AI tasks (newest last), saved in ai_tasks.json so they survive restarts.
+    pub tasks: std::collections::VecDeque<Task>,
+    /// Results of recent relay jobs by id: a job sent again (lost answer, network
+    /// retry) gets the same answer instead of being done twice.
+    done: std::collections::VecDeque<(String, Value)>,
+    /// Job being run right now.
+    pub current: Option<String>,
+    /// The phone app is in the background (jobs run, but nothing can be drawn).
+    pub in_background: bool,
+}
+
+/// One AI job, as the AI tasks list shows it.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Task {
+    pub id: String,
+    pub what: String,
+    /// running, done, failed, queued, interrupted, repeat
+    pub status: String,
+    #[serde(default)]
+    pub steps: usize,
+    #[serde(default)]
+    pub failed: usize,
+    #[serde(default)]
+    pub error: String,
+    /// Unix seconds.
+    pub at: u64,
+    #[serde(default)]
+    pub ms: u64,
+}
+
+const MAX_TASKS: usize = 60;
+
+fn tasks_path() -> std::path::PathBuf {
+    crate::files::docs_dir().join("ai_tasks.json")
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+impl Shared {
+    /// Loads the saved task list (jobs cut short by a closed app show as interrupted).
+    pub fn load_tasks(&mut self) {
+        let Ok(t) = std::fs::read_to_string(tasks_path()) else { return };
+        let Ok(mut v) = serde_json::from_str::<std::collections::VecDeque<Task>>(&t) else { return };
+        for t in &mut v {
+            if t.status == "running" {
+                t.status = "interrupted".into();
+            }
+        }
+        self.tasks = v;
+    }
+
+    fn save_tasks(&self) {
+        if let Ok(j) = serde_json::to_string(&self.tasks) {
+            let p = tasks_path();
+            let tmp = p.with_extension("tmp");
+            if std::fs::write(&tmp, j).is_ok() {
+                let _ = std::fs::rename(&tmp, &p);
+            }
+        }
+    }
+
+    fn task_start(&mut self, id: &str, what: String) {
+        self.tasks.push_back(Task { id: id.to_string(), what, status: "running".into(), steps: 0, failed: 0, error: String::new(), at: unix_now(), ms: 0 });
+        while self.tasks.len() > MAX_TASKS {
+            self.tasks.pop_front();
+        }
+        self.current = Some(id.to_string());
+        self.last_job = Some(std::time::Instant::now());
+    }
+
+    fn task_end(&mut self, id: &str, result: &Value, started: std::time::Instant) {
+        let (status, steps, failed, error) = summarize(result);
+        if status == "failed" || failed > 0 {
+            self.jobs_failed += 1;
+            self.last_error = error.clone();
+        }
+        if let Some(t) = self.tasks.iter_mut().rev().find(|t| t.id == id) {
+            t.status = status;
+            t.steps = steps;
+            t.failed = failed;
+            t.error = error.chars().take(200).collect();
+            t.ms = started.elapsed().as_millis() as u64;
+        }
+        self.current = None;
+        self.last_job = Some(std::time::Instant::now());
+        self.save_tasks();
+    }
+
+    /// Clears the task list (Clear button).
+    pub fn clear_tasks(&mut self) {
+        self.tasks.clear();
+        self.save_tasks();
+    }
+}
+
+/// A one-line description of a relay job for the task list.
+fn describe(args: &Value) -> String {
+    let one = |a: &Value| -> String {
+        let act = a["action"].as_str().unwrap_or("command");
+        match a.get("name").or(a.get("type")).or(a.get("prefab")).and_then(|n| n.as_str()) {
+            Some(n) => format!("{act} {n}"),
+            None => act.to_string(),
+        }
+    };
+    if args["action"] == "batch" {
+        let ops = args["operations"].as_array().map_or(&[][..], |v| v.as_slice());
+        let first: Vec<String> = ops.iter().take(3).map(one).collect();
+        format!("{} steps: {}{}", ops.len(), first.join(", "), if ops.len() > 3 { ", ..." } else { "" })
+    } else {
+        one(args)
+    }
+}
+
+/// (status, steps, failed steps, error) of a job result.
+fn summarize(r: &Value) -> (String, usize, usize, String) {
+    if r["ok"] == false {
+        return ("failed".into(), 0, 1, r["error"].as_str().unwrap_or("error").to_string());
+    }
+    let failed = r["failed"].as_array().map_or(0, |a| a.len());
+    let steps = r["operations"].as_u64().map(|n| n as usize).unwrap_or_else(|| r["results"].as_array().map_or(1, |a| a.len().max(1)));
+    let err = r["failed"][0]["error"].as_str().unwrap_or("").to_string();
+    let queued = r.get("queued").is_some() || r["results"].as_array().map_or(false, |a| a.iter().any(|x| x.get("queued").is_some()));
+    (if queued { "queued" } else if failed > 0 { "partly done" } else { "done" }.into(), steps, failed, err)
+}
+
+/// Records a background save in the task list.
+pub fn note_saved(shared: &Arc<Mutex<Shared>>, name: &str) {
+    let mut s = shared.lock().unwrap();
+    s.tasks.push_back(Task { id: format!("save-{}", unix_now()), what: format!("Saved \"{name}\" (app in the background)"), status: "done".into(), steps: 0, failed: 0, error: String::new(), at: unix_now(), ms: 0 });
+    while s.tasks.len() > MAX_TASKS {
+        s.tasks.pop_front();
+    }
+    s.save_tasks();
 }
 
 impl Shared {
@@ -182,9 +322,41 @@ fn worker(base: String, mut session: Session, shared: Arc<Mutex<Shared>>, tx: Se
                 set(&shared, "Connected - AI apps can reach this device", true);
                 if let Some(job) = v.get("pending").filter(|j| !j.is_null()) {
                     let id = job["id"].clone();
-                    let result = run_job(&job["args"], &tx, &shared);
-                    let _ = post(&format!("{base}/resolve/{}", session.token), Some(&session.owner), &json!({"id": id, "result": result}));
-                    shared.lock().unwrap().jobs_done += 1;
+                    let key = match &id {
+                        Value::String(s) => s.clone(),
+                        Value::Null => String::new(),
+                        other => other.to_string(),
+                    };
+                    // A job seen before (its answer was lost on the way): answer again, don't redo it.
+                    let cached = if key.is_empty() { None } else { shared.lock().unwrap().done.iter().find(|(k, _)| *k == key).map(|(_, r)| r.clone()) };
+                    let result = match cached {
+                        Some(r) => r,
+                        None => {
+                            let started = std::time::Instant::now();
+                            let tid = if key.is_empty() { format!("job-{}", unix_now()) } else { key.clone() };
+                            shared.lock().unwrap().task_start(&tid, describe(&job["args"]));
+                            let r = run_job(&job["args"], &tx, &shared);
+                            let mut sh = shared.lock().unwrap();
+                            sh.task_end(&tid, &r, started);
+                            sh.jobs_done += 1;
+                            if !key.is_empty() {
+                                sh.done.push_back((key.clone(), r.clone()));
+                                while sh.done.len() > 64 {
+                                    sh.done.pop_front();
+                                }
+                            }
+                            r
+                        }
+                    };
+                    // Network hiccup: try the answer again before giving up (the relay
+                    // would otherwise send the job again, which the cache above handles).
+                    let body = json!({"id": id, "result": result});
+                    for attempt in 0..3 {
+                        match post(&format!("{base}/resolve/{}", session.token), Some(&session.owner), &body) {
+                            Ok((c, _)) if c < 500 => break,
+                            _ => std::thread::sleep(Duration::from_millis(300 * (attempt + 1))),
+                        }
+                    }
                     // Busy: look again straight away (AIs send bursts of commands).
                     wait = Duration::from_millis(30);
                     last_job = std::time::Instant::now();
@@ -273,7 +445,7 @@ fn awake(shared: &Arc<Mutex<Shared>>) -> bool {
 }
 
 fn screenshot(tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>) -> Result<Value, String> {
-    if !awake(shared) {
+    if !awake(shared) || shared.lock().unwrap().in_background {
         return Ok(json!({"ok": true, "paused": true, "note": "NexusWorks is in the background, so no picture can be taken right now. Use inspect to check the scene; queued edits appear when the app is opened."}));
     }
     let v = call(tx, shared, "scene_screenshot", json!({"max_width": 640}))?;

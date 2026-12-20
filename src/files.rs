@@ -825,7 +825,7 @@ impl App {
                 for (i, line) in [
                     "Paste the link into ChatGPT, Claude, Gemini, Grok",
                     "or Claude Code as a custom MCP connector.",
-                    "Works from anywhere while NexusWorks is open.",
+                    "Works from anywhere, even with NexusWorks in the background.",
                     "Anyone with the link can edit your scene.",
                 ]
                 .iter()
@@ -834,6 +834,7 @@ impl App {
                     self.fonts.draw_fit(line, x, y + 22.0 * i as f32 * s, fs * 0.9, tw, Theme::text_dim());
                 }
                 y += 100.0 * s;
+                y = self.draw_ai_activity(x, y, tw);
             }
             PrefTab::Local => {
                 let (status, col) = match &self.mcp {

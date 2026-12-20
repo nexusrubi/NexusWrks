@@ -25,6 +25,7 @@ mod mesh;
 mod modeling;
 mod csg;
 mod obj_tools;
+mod background;
 mod uicreator;
 mod uicreator_ui;
 mod share;
@@ -99,10 +100,24 @@ fn window_conf() -> Conf {
 #[macroquad::main(window_conf)]
 async fn main() {
     crash::install();
-    let mut app = app::App::new();
+    // The app lives for the whole run; background.rs also reaches it while the
+    // phone app is in the background (on this same thread, between frames).
+    let app: &'static mut app::App = Box::leak(Box::new(app::App::new()));
+    app.hosted.shared.lock().unwrap().load_tasks();
     app.sounds = Some(sfx::SoundBank::load().await);
+    background::register(app);
+    // Testing aid: while the file named by NEXUS_SIMULATE_BG exists, the app stops
+    // drawing as a phone app in the background does (background.rs takes over).
+    let simulate_bg = std::env::var("NEXUS_SIMULATE_BG").ok();
     loop {
+        if simulate_bg.as_ref().map_or(false, |f| std::path::Path::new(f).exists()) {
+            next_frame().await;
+            continue;
+        }
+        let app = background::app();
+        background::frame_begin();
         app.frame();
+        background::frame_end();
         if app.quit {
             break;
         }

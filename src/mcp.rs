@@ -31,7 +31,7 @@ pub struct McpServer {
     pub lan: bool,
     pub token: String,
     pub error: Option<String>,
-    rx: Option<Receiver<Request>>,
+    pub rx: Option<Receiver<Request>>,
     stop: Arc<AtomicBool>,
 }
 
@@ -1052,6 +1052,9 @@ impl App {
 
     pub fn mcp_cmd(&mut self, c: &Value, undo: bool) -> Result<Value, String> {
         let action = str_arg(c, "action").ok_or("missing \"action\"")?.to_ascii_lowercase();
+        if self.in_background && crate::background::NEEDS_SCREEN.contains(&action.as_str()) {
+            return Err(format!("\"{action}\" needs NexusWorks on screen and the phone app is in the background right now. Everything else (create, edit, materials, builds, booleans, animation, UI, export...) keeps working; do this step when the app is opened."));
+        }
         // Commands that restructure objects leave Edit Mode.
         if !matches!(action.as_str(), "view" | "render_status" | "list_files" | "get_mesh" | "timeline" | "world" | "select" | "mode" | "undo" | "redo" | "theme" | "anim_editor" | "render" | "save" | "export_obj" | "export_roblox" | "export" | "keyframe" | "insert_keyframe" | "keyframe_edit" | "sculpt" | "paint" | "texture" | "sculpt_detail" | "set" | "transform" | "material" | "rename" | "shade" | "visibility" | "light" | "camera" | "look_at" | "bone" | "bones" | "pose" | "parent" | "unparent" | "physics" | "simulate" | "play_sound" | "behavior" | "script" | "game" | "team" | "discord" | "account") {
             if action != "edit" {

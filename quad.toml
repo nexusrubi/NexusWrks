@@ -1,0 +1,5 @@
+# Extra Android code for cargo-quad-apk (Background AI building).
+# inject.java adds MainActivity.nexusBackground(), which src/background.rs calls through JNI;
+# NexusBuildService keeps AI building running while the app is in the background.
+main_activity_inject = "android/inject.java"
+java_files = ["java/com/nexusworks/nexusworks/NexusBuildService.java"]

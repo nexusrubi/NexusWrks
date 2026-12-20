@@ -1057,6 +1057,14 @@ impl App {
             self.fonts.draw(t, x + 1.0, yy + 1.0, fs, shadow);
             self.fonts.draw(t, x, yy, fs, Theme::text());
         }
+        // Live AI progress: what the AI is doing right now.
+        if let Some(t) = self.ai_progress_line() {
+            let yy = y + 2.0 * 17.0 * s;
+            let pulse = 0.6 + 0.4 * (get_time() as f32 * 5.0).sin().abs();
+            draw_circle(x + 4.0 * s, yy - 1.0 * s, 4.0 * s, Color::new(0.45, 0.8, 1.0, pulse));
+            self.fonts.draw(&t, x + 13.0 * s + 1.0, yy + 1.0, fs, shadow);
+            self.fonts.draw(&t, x + 13.0 * s, yy, fs, hex(0x8fd0ff));
+        }
         // Transform feedback like Blender's header text.
         if let Drag::Transform(td) = &self.drag {
             if let Some(o) = self.scene.active_obj() {
