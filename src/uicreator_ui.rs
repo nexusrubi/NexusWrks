@@ -383,7 +383,10 @@ impl App {
         self.uic.sel.and_then(|id| self.uic.doc.find(id))
     }
 
+    /// Exports the UI as a binary .rbxm (or .rbxmx if the name ends in .rbxmx).
     pub fn ui_export(&mut self, name: &str) -> Result<std::path::PathBuf, String> {
+        let xml_wanted = name.trim().to_ascii_lowercase().ends_with(".rbxmx");
+        let name = name.trim().trim_end_matches(".rbxmx").trim_end_matches(".rbxm").trim_end_matches(".RBXM").trim_end_matches(".RBXMX");
         let n = name.trim();
         if !n.is_empty() {
             self.uic.doc.name = n.chars().filter(|c| c.is_alphanumeric() || *c == '_').collect();
@@ -392,8 +395,12 @@ impl App {
             self.uic.doc.name = "MyUI".into();
         }
         self.ui_save();
-        let xml = to_rbxmx(&self.uic.doc);
-        crate::files::write_export(&format!("{}.rbxmx", crate::files::clean_name(&self.uic.doc.name)), xml.as_bytes())
+        let base = crate::files::clean_name(&self.uic.doc.name);
+        if xml_wanted {
+            crate::files::write_export(&format!("{base}.rbxmx"), to_rbxmx(&self.uic.doc).as_bytes())
+        } else {
+            crate::files::write_export(&format!("{base}.rbxm"), &to_rbxm(&self.uic.doc))
+        }
     }
 
     /// A finished text prompt from the UI Creator (0 text, 1 name, 2 image id, 3 export).
@@ -1052,7 +1059,7 @@ impl App {
                 "Preview: plays animations,",
                 "hover, clicks and buttons.",
                 "",
-                "Export: a .rbxmx for Roblox",
+                "Export: a .rbxm for Roblox",
                 "Studio (StarterGui > Insert",
                 "from File). Animations come",
                 "as a LocalScript inside it.",
@@ -1434,4 +1441,4 @@ impl App {
     }
 }
 
-pub const UI_HELP: &str = "- ui: build Roblox game UI (menus, shops, HUDs, pop-ups, loading screens) in the UI Creator; it exports a .rbxmx ScreenGui with a LocalScript that plays every animation. op template (template: Main Menu|Shop|HUD|Settings|Loading Screen|Daily Reward|Inventory: a whole animated screen in one command), add (kind Frame|Text|Button|Image|Icon|Scroll|Bar, name, parent), set (name + any property), delete, clear, list, export (file), open (preview true plays it). Properties: position [x,y] centre and size [w,h] in 0..1 of the parent, square true, rotation, color/color2 (gradient)/transparency/corner (0..0.5)/stroke (px)/stroke_color, text, text_color, font (Gotham, Fredoka, Luckiest Guy, Bangers, Arcade, Roboto, Roboto Mono, Merriweather, Creepster, Source Sans), outline, align, icon (Star, Heart, Coin, Gem, Settings, Home, Play, Close, Check, Lock, Trophy, Shop, Gift, Lightning, Fire, Shield, Sword, Sound, Bell, Player, Crown, Skull, Clock, Info), image (Roblox image id), value (bars 0..1), layout (Free, List Down, List Across, Grid), enter (Fade, Slide Up/Down/Left/Right, Pop, Spin In, Bounce, Typewriter, Zoom), idle (Pulse, Float, Spin, Wiggle, Glow, Rainbow, Shine, Blink, Heartbeat, Swing, Loading), hover (Grow, Shrink, Lift, Brighten, Tilt), click (Press, Ripple, Shake, Spin, Jelly), background (Gradient Scroll, Gradient Spin, Particles, Stars, Snow, Bubbles, Confetti, Stripes, Waves, Grid) + background_color, speed, delay, on_click (Open, Close, Toggle, Close Parent) + target (frame name), visible. Put many ui commands in one scene_batch.\n";
+pub const UI_HELP: &str = "- ui: build Roblox game UI (menus, shops, HUDs, pop-ups, loading screens) in the UI Creator; it exports a .rbxm ScreenGui (file ending .rbxmx gives XML) with a LocalScript that plays every animation. op template (template: Main Menu|Shop|HUD|Settings|Loading Screen|Daily Reward|Inventory: a whole animated screen in one command), add (kind Frame|Text|Button|Image|Icon|Scroll|Bar, name, parent), set (name + any property), delete, clear, list, export (file), open (preview true plays it). Properties: position [x,y] centre and size [w,h] in 0..1 of the parent, square true, rotation, color/color2 (gradient)/transparency/corner (0..0.5)/stroke (px)/stroke_color, text, text_color, font (Gotham, Fredoka, Luckiest Guy, Bangers, Arcade, Roboto, Roboto Mono, Merriweather, Creepster, Source Sans), outline, align, icon (Star, Heart, Coin, Gem, Settings, Home, Play, Close, Check, Lock, Trophy, Shop, Gift, Lightning, Fire, Shield, Sword, Sound, Bell, Player, Crown, Skull, Clock, Info), image (Roblox image id), value (bars 0..1), layout (Free, List Down, List Across, Grid), enter (Fade, Slide Up/Down/Left/Right, Pop, Spin In, Bounce, Typewriter, Zoom), idle (Pulse, Float, Spin, Wiggle, Glow, Rainbow, Shine, Blink, Heartbeat, Swing, Loading), hover (Grow, Shrink, Lift, Brighten, Tilt), click (Press, Ripple, Shake, Spin, Jelly), background (Gradient Scroll, Gradient Spin, Particles, Stars, Snow, Bubbles, Confetti, Stripes, Waves, Grid) + background_color, speed, delay, on_click (Open, Close, Toggle, Close Parent) + target (frame name), visible. Put many ui commands in one scene_batch.\n";

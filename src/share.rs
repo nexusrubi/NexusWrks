@@ -200,19 +200,62 @@ mod android {
             }
             let sdk = sdk_int(env);
             let mut last = String::new();
+            let mut share_target = None;
             for p in paths {
                 let r = if sdk >= 29 { media_store(env, activity, p) } else { legacy(env, activity, sdk, p) };
                 match r {
-                    Ok(name) => last = name,
-                    Err(e) => return Published::Failed(e),
+                    Ok((name, target)) => {
+                        last = name;
+                        share_target = Some((target, mime_of(p)));
+                    }
+                    Err(e) => {
+                        // The Downloads copy failed: still offer to save/send the app's own copy
+                        // (only possible as a file on Android 9 and older).
+                        if sdk < 29 {
+                            share(env, activity, &p.display().to_string(), mime_of(p));
+                        }
+                        return Published::Failed(e);
+                    }
+                }
+            }
+            // Single exports: open the share menu (Save to Files, Drive, Discord...).
+            if paths.len() == 1 {
+                if let Some((t, m)) = share_target {
+                    share(env, activity, &t, m);
                 }
             }
             Published::Downloads(last)
         }
     }
 
+    /// Calls MainActivity.nexusShare (android/inject.java): Android's share menu.
+    unsafe fn share(env: Env, activity: Obj, target: &str, mime: &str) {
+        if let Some(m) = method(env, activity, c"nexusShare", c"(Ljava/lang/String;Ljava/lang/String;)V") {
+            let (a, b) = (jstr(env, target), jstr(env, mime));
+            ((**env).CallVoidMethod.unwrap())(env, activity, m, a, b);
+            clear(env);
+        }
+    }
+
+    /// The text of a Java object's toString().
+    unsafe fn to_string(env: Env, o: Obj) -> Option<String> {
+        let m = method(env, o, c"toString", c"()Ljava/lang/String;")?;
+        let s = ((**env).CallObjectMethod.unwrap())(env, o, m);
+        if clear(env) || s.is_null() {
+            return None;
+        }
+        let c = ((**env).GetStringUTFChars.unwrap())(env, s, std::ptr::null_mut());
+        if c.is_null() {
+            return None;
+        }
+        let out = std::ffi::CStr::from_ptr(c).to_string_lossy().into_owned();
+        ((**env).ReleaseStringUTFChars.unwrap())(env, s, c);
+        Some(out)
+    }
+
     /// Android 10+: a new item in MediaStore.Downloads under Download/NexusWorks.
-    unsafe fn media_store(env: Env, activity: Obj, p: &Path) -> Result<String, String> {
+    /// Returns its name and content:// uri.
+    unsafe fn media_store(env: Env, activity: Obj, p: &Path) -> Result<(String, String), String> {
         let bytes = std::fs::read(p).map_err(|e| e.to_string())?;
         let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("export").to_string();
         let gm = method(env, activity, c"getContentResolver", c"()Landroid/content/ContentResolver;").ok_or("no content resolver")?;
@@ -278,12 +321,13 @@ mod android {
             clear(env);
         }
         ((**env).DeleteLocalRef.unwrap())(env, arr);
-        Ok(name)
+        let uri = to_string(env, item).unwrap_or_default();
+        Ok((name, uri))
     }
 
     /// Android 9 and older: asks for storage permission, writes Download/NexusWorks
     /// directly and tells the media scanner so the Files app sees it.
-    unsafe fn legacy(env: Env, activity: Obj, sdk: i32, p: &Path) -> Result<String, String> {
+    unsafe fn legacy(env: Env, activity: Obj, sdk: i32, p: &Path) -> Result<(String, String), String> {
         const PERM: &str = "android.permission.WRITE_EXTERNAL_STORAGE";
         if sdk >= 23 {
             if let Some(check) = method(env, activity, c"checkSelfPermission", c"(Ljava/lang/String;)I") {
@@ -316,7 +360,7 @@ mod android {
                 clear(env);
             }
         }
-        Ok(name)
+        Ok((name, dst.display().to_string()))
     }
 }
 
