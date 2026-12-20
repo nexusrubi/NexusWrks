@@ -3,3 +3,5 @@
 # NexusBuildService keeps AI building running while the app is in the background.
 main_activity_inject = "android/inject.java"
 java_files = ["java/com/nexusworks/nexusworks/NexusBuildService.java"]
+# Written into AndroidManifest.xml as <service> elements.
+java_services = ["com.nexusworks.nexusworks.NexusBuildService"]

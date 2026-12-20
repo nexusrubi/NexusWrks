@@ -23,3 +23,5 @@ cargo quad-apk build --release
 M="$(ls target/android-artifacts/release/bin/*/AndroidManifest.xml | head -1)"
 grep -q 'smallestScreenSize' "$M" || { echo "Manifest lacks the split-screen fix: $M"; exit 1; }
 echo "Manifest handles split screen"
+grep -q 'NexusBuildService' "$M" || { echo "Manifest lacks the background AI service (quad.toml java_services): $M"; exit 1; }
+echo "Manifest has the background AI service"

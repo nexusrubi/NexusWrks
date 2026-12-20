@@ -1,6 +1,6 @@
 [package]
 name = "nexusworks"
-version = "0.14.0"
+version = "0.14.1"
 edition = "2021"
 rust-version = "1.79"
 description = "NexusWorks - a Blender-style 3D creation app for phones, tablets and desktops"
@@ -41,8 +41,8 @@ opt-level = 2
 # cargo quad-apk loads lib<last part of this ID>.so, so it must end in the crate name.
 package_name = "com.nexusworks.nexusworks"
 label = "NexusWorks"
-version_code = 23
-version_name = "0.14.0"
+version_code = 24
+version_name = "0.14.1"
 res = "android/res"
 icon = "@mipmap/ic_launcher"
 min_sdk_version = 21
@@ -67,9 +67,7 @@ name = "android.permission.FOREGROUND_SERVICE"
 [[package.metadata.android.permission]]
 name = "android.permission.WAKE_LOCK"
 
-[[package.metadata.android.service]]
-name = "com.nexusworks.nexusworks.NexusBuildService"
-enabled = true
+# (The service itself is declared in quad.toml: this cargo-quad-apk ignores services here.)
 
 [package.metadata.android.application_attributes]
 "android:requestLegacyExternalStorage" = "true"
