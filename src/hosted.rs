@@ -1,5 +1,5 @@
 //! Hosted MCP: connects this device to the RuBlender AI relay on Cloudflare
-//! (https://rublender-mcp.roblenderstudio.workers.dev) so ChatGPT, Claude,
+//! (https://rublender-mcp.x382.workers.dev) so ChatGPT, Claude,
 //! Gemini, Grok or any MCP app can drive Zalinius from anywhere, phone or PC.
 //!
 //! Pairing: `POST /session` gives a private AI link (`/mcp/<token>`) and an
@@ -15,7 +15,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-pub const DEFAULT_RELAY: &str = "https://rublender-mcp.roblenderstudio.workers.dev";
+pub const DEFAULT_RELAY: &str = "https://rublender-mcp.x382.workers.dev";
 
 #[derive(Clone, Default)]
 pub struct Session {

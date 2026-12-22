@@ -89,7 +89,7 @@ Zalinius is a Blender-style 3D app for **Android, iPhone/iPad and desktop**. It'
 
 ## AI control (MCP)
 
-To control Zalinius from anywhere, tap **AI** in the top bar (or File → Preferences → Connect AI), turn it on and tap Copy link, then add that link to ChatGPT, Claude, Gemini, Grok or Claude Code as a custom MCP connector. It connects through the RuBlender AI relay on Cloudflare (`rublender-mcp.roblenderstudio.workers.dev`). Anyone with the link can edit your scene, so keep it private; New link replaces it.
+To control Zalinius from anywhere, tap **AI** in the top bar (or File → Preferences → Connect AI), turn it on and tap Copy link, then add that link to ChatGPT, Claude, Gemini, Grok or Claude Code as a custom MCP connector. It connects through the RuBlender AI relay on Cloudflare (`rublender-mcp.x382.workers.dev`). Anyone with the link can edit your scene, so keep it private; New link replaces it.
 
 Over the hosted link, shapes keep RuBlender's Blender sizes (a 2 m cube at scale 1, radius-1 spheres and cylinders) and its size params (`radius`, `depth`, `size`...), so models built for RuBlender come out the same. If the app goes to the background on a phone while an AI is building, its edits are queued (the AI gets `queued: true`, and inspect answers from the last known scene) and they appear when the app comes back. Android keeps the link going in the background for a while; iOS freezes apps a few seconds after you leave them, so on iPhone keep Zalinius open while the AI builds.
 

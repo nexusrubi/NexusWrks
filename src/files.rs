@@ -318,8 +318,13 @@ impl App {
         self.account.key_iss = p.login_iss;
         self.account.require_login = p.require_login;
         self.hosted.on = p.hosted_on;
-        self.hosted.relay = p.hosted_relay;
+        // The old AI server address moved to the new Worker.
+        self.hosted.relay = if p.hosted_relay.contains("roblenderstudio.workers.dev") { String::new() } else { p.hosted_relay };
         self.hosted.session = crate::hosted::Session { token: p.hosted_token, owner: p.hosted_owner, link: p.hosted_link };
+        // A link made on the old AI server is useless now: make a new one.
+        if self.hosted.session.link.contains("roblenderstudio.workers.dev") {
+            self.hosted.session = Default::default();
+        }
         if !p.discord_token.is_empty() {
             self.account.token = p.discord_token;
             self.account.user = p.discord_user;
