@@ -32,6 +32,7 @@ mod share;
 mod shapes;
 mod aioutput;
 mod animator;
+mod buildtips;
 mod videoref;
 mod aitools;
 mod blueprints;

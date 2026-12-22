@@ -582,6 +582,8 @@ fn run_batch(ops: Vec<Value>, tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>)
     // Bad operations are skipped and reported; the rest of the build still happens,
     // so the AI only resends the few it got wrong instead of the whole thing.
     let mut failed: Vec<Value> = Vec::new();
+    // Every translated command, to spot builds made only of plain boxes.
+    let mut sent: Vec<Value> = Vec::new();
     let flush = |pending: &mut Vec<(usize, Value)>, results: &mut Vec<Value>, failed: &mut Vec<Value>| -> Result<(), String> {
         if pending.is_empty() {
             return Ok(());
@@ -611,7 +613,10 @@ fn run_batch(ops: Vec<Value>, tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>)
             }
         };
         match step {
-            Step::Cmds(c) => pending.extend(c.into_iter().map(|c| (i, c))),
+            Step::Cmds(c) => {
+                sent.extend(c.iter().cloned());
+                pending.extend(c.into_iter().map(|c| (i, c)));
+            }
             Step::Inspect => {
                 flush(&mut pending, &mut results, &mut failed)?;
                 results.push(inspect(tx, shared, op)?);
@@ -624,6 +629,9 @@ fn run_batch(ops: Vec<Value>, tx: &Sender<Request>, shared: &Arc<Mutex<Shared>>)
     }
     flush(&mut pending, &mut results, &mut failed)?;
     let mut out = json!({"ok": failed.is_empty(), "operations": ops.len(), "results": results});
+    if let Some(t) = crate::buildtips::primitive_tip(&sent) {
+        out["build_tip"] = json!(t);
+    }
     if !failed.is_empty() {
         out["note"] = json!(format!("{} of {} operations worked and were kept. Send only the failed ones again, fixed.", ops.len() - failed.len().min(ops.len()), ops.len()));
         out["failed"] = json!(failed);

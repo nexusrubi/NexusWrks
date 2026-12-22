@@ -270,7 +270,7 @@ const ACTIONS: &[&str] = &[
     "build", "group", "guide", "rig", "sound", "sfx", "export_roblox", "import_image", "generate_mesh", "roblox_mesh", "import_model", "export_glb", "roblox_check", "ui", "video", "animator",
 ];
 
-const COMMAND_HELP: &str = "Run one command in Zalinius (a Blender-like 3D editor; Z is up, units are metres, rotations are Euler XYZ degrees, colours are [r,g,b] 0-1 or \"#rrggbb\"). Objects are addressed by \"name\" (default: the active object). Actions:\n\
+const COMMAND_HELP: &str = "Run one command in Zalinius (a Blender-like 3D editor; Z is up, units are metres, rotations are Euler XYZ degrees, colours are [r,g,b] 0-1 or \"#rrggbb\"). Objects are addressed by \"name\" (default: the active object). Build with the modeling tools (build, generate_mesh, custom_shape, shaped parts, edit, boolean, bevel/subsurf modifiers, surface textures), not piles of plain cubes and cylinders: call guide for the build rules. Actions:\n\
 - build: what, location [x,y,z] (default: a free spot), yaw (degrees), name (group name), plus the build's params. ONE command makes a whole detailed, furnished model out of named parts. Use it first whenever the prompt names one of these, then add your own details: house (interior true by default: living room with sofa/TV/rug/lamp, bedroom with bed/wardrobe, kitchen with counter/sink/hob/fridge and dining table + chairs, ceiling lights; floors 1-5 with stairs; width, depth, wall_height, roof gable|flat|none, wall_color, roof_color, trim_color, floor_color), room (type living_room|bedroom|kitchen|dining|office|bathroom, width, depth: open cutaway room), furniture (table, chair, sofa, armchair, bed, nightstand, wardrobe, bookshelf, desk, office_chair, tv, counter, fridge, lamp, ceiling_light, rug, plant, toilet, bathtub, sink), outdoor (tree, pine, bush, rock, fence length, street_lamp, bench, car, crate, chest, sword, well, tower, castle, bridge length, obby count, shop), blocks (stack count/size/rainbow/twist, block_pyramid levels, brick_wall length/height). Returns the group name and its parts.\n\
 - group: name (a build's group, e.g. \"House\"), op move (offset [x,y,z] or location [x,y,z] for its bottom centre)|rotate (yaw degrees, around its centre)|delete|duplicate (offset)|hide|show|color (color, part: only parts whose name contains this)|list. Parts are named Group/Room/Item/Part (\"House/Kitchen/Fridge/Body\") and can also be edited one by one.\n\
 - guide: the full list of builds, shapes and building tips.\n\
@@ -516,7 +516,7 @@ impl App {
                         "protocolVersion": ver,
                         "capabilities": {"tools": {"listChanged": false}},
                         "serverInfo": {"name": "nexusworks", "title": "Zalinius", "version": env!("CARGO_PKG_VERSION")},
-                        "instructions": "Zalinius is a Blender-like 3D editor and game maker. Call scene_inspect first, change the scene with scene_command / scene_batch (many commands at once, one undo step; every tool call costs seconds, so put whole builds in one scene_batch), and check results with scene_screenshot. Z is up, metres, rotations in degrees. For houses (with interiors), rooms, furniture, trees, cars, castles and more use the build action first (one command = a whole detailed model, see guide), then move whole builds with group. Build other models from several parts: size them with dimensions, stack them with place, smooth them with a subsurf modifier, and give each part its own color/metallic/roughness/emission."
+                        "instructions": "Zalinius is a Blender-like 3D editor and game maker. Call scene_inspect first, change the scene with scene_command / scene_batch (many commands at once, one undo step; every tool call costs seconds, so put whole builds in one scene_batch), and check results with scene_screenshot. Z is up, metres, rotations in degrees. For houses (with interiors), rooms, furniture, trees, cars, castles and more use the build action first (one command = a whole detailed model, see guide), then move whole builds with group. Size parts with dimensions and stack them with place. ".to_string() + crate::buildtips::RULES
                     }))
                 }
                 "ping" => Ok(json!({})),
@@ -688,6 +688,9 @@ impl App {
                 self.validate_modes();
                 let done = cmds.len() - failed.len();
                 let mut out = json!({"ok": failed.is_empty(), "done": done, "results": results});
+                if let Some(t) = crate::buildtips::primitive_tip(&cmds) {
+                    out["build_tip"] = json!(t);
+                }
                 if !failed.is_empty() {
                     out["failed"] = json!(failed);
                     out["note"] = json!(format!("{done} of {} commands were applied and kept. Send only the failed ones again, fixed.", cmds.len()));

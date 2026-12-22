@@ -255,6 +255,10 @@ fn modifier_kind(t: &str) -> Option<&'static str> {
         "taper" => "taper",
         "inflate" | "cast" => "inflate",
         "decimate" | "simplify" => "decimate",
+        "bevel" | "round" | "chamfer" => "bevel",
+        "wireframe" => "wireframe",
+        "weld" => "weld",
+        "triangulate" => "triangulate",
         _ => return None,
     })
 }
@@ -304,6 +308,7 @@ fn modifier_cmd(name: String, op: &Value, kind: &str) -> Value {
         }
         "inflate" => c["amount"] = json!(num("amount").unwrap_or(0.1)),
         "decimate" => c["ratio"] = json!(num("ratio").or(amount).unwrap_or(0.5).clamp(0.02, 1.0)),
+        "bevel" => c["width"] = json!(num("width").or(amount).unwrap_or(0.05)),
         _ => {}
     }
     c
@@ -851,7 +856,7 @@ pub fn translate(op: &Value) -> Result<Step, String> {
         }
         "guide" | "help" => one(json!({"action": "guide"})),
         // Zalinius modeling commands, when the relay passes them through as they are.
-        "boolean" | "join_objects" | "set_origin" | "apply_transform" | "edit" | "ui" | "video" | "animator" => one(op.clone()),
+        "boolean" | "join_objects" | "set_origin" | "apply_transform" | "edit" | "ui" | "video" | "animator" | "generate_mesh" | "roblox_mesh" => one(op.clone()),
         a => Err(format!("unknown action \"{a}\". Zalinius extras: prefab with preset = {} (one command builds a whole detailed model, e.g. preset House + params {{interior:true, floors:2}}).", crate::blueprints::CATALOG)),
     }
 }
@@ -1161,7 +1166,9 @@ pub fn inspect_to_rb(nw: &Value) -> Value {
             "groups": "Builds are listed under groups. Use a group name (or a name prefix like 'House/Roof' or 'House/Kitchen') as name in transform (position moves its bottom centre), delete, duplicate, visibility (visible false hides, e.g. name 'House/Roof' opens the house up) and material (color recolours all of it). Extra action 'group' (if your client allows it): name, op move|rotate (rotation [0,y,0])|delete|duplicate|hide|show|color|list, part (only parts whose name contains it).",
             "speed": "Check the prefab list first: vehicles, people, animals, buildings, furniture and nature are one operation each. Every tool call costs over a second, so a car made one part per call takes 10 minutes; in one scene_batch it takes seconds. Use as few calls as possible: put all the steps of a build in ONE scene_batch (up to 500 operations), make rows and stacks with create count + offset (e.g. count 10, offset [0,2,0] stacks 10 default 2 m cubes), use prefabs (Stack, Block Pyramid, Brick Wall, House...) for whole models, and inspect/screenshot only at the start and end.",
             "sizes": "Shapes are Blender-sized: at scale 1 a Cube is 2 m (so scale = half the size you want: a 4 x 1 x 2 m car body is scale [2, 0.5, 1]), spheres/cylinders/cones have radius 1 and are 2 m tall, a Capsule is 2 m tall, a Wedge is 2 m. Positions are the centre of the shape. Parts touch when centres are apart by the sum of their half sizes. For exact sizes you can also pass params: Cube {size}, Cylinder/Cone {radius, depth}, UV Sphere {radius}, Torus {major, minor}, Capsule {radius, length}.",
-            "tips": "Plan in metres (door 2.1, storey 3, table 0.75, chair seat 0.45). Start from prefabs, then add your own details with create (Wedge for ramps/roofs, Pyramid, Rounded Cube for soft furniture) and material. Screenshot to check."
+            "tips": "Plan in metres (door 2.1, storey 3, table 0.75, chair seat 0.45). Screenshot to check.",
+            "build_rules": crate::buildtips::RULES,
+            "modeling_tools": "All work as actions in scene_batch: generate_mesh {type rock|crystal|tree|pine|bush|mushroom|sword|axe|terrain|island|cloud|gem|vase|barrel|coin|heart|star, seed, detail 1-5, size, color, color2, name, position}; custom_shape {type sweep (points along a path, radius) | lathe (profile [[radius,height]...]) | extrude_shape (outline [[x,y]...], depth)}; create shape Rounded Cube|Wedge|Arch|Dome|Tube|Prism|Pyramid|Stairs; modifier type bevel (width)|subsurf|solidify|array|mirror|taper|twist|displace; edit {name, op inset|extrude|bevel|loop_cut|spin|..., select, move}; boolean {target, cutters [names], op difference|union|intersect}; surface {name, preset wood|planks|brick|stone|concrete|metal|rust|marble|tiles|grass|fabric|leather...}."
         }
     });
     for k in ["frame", "frame_start", "frame_end", "fps", "timeline", "world"] {

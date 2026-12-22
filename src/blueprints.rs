@@ -25,6 +25,7 @@ blocks: stack (count 5, size 1, color or rainbow true, gap, twist degrees per bl
 /// The guide AIs get: what exists beyond the basic shapes and how to build well.
 pub fn guide() -> Value {
     serde_json::json!({
+        "build_rules": crate::buildtips::RULES,
         "builds": CATALOG,
         "how": "One command builds a whole detailed model: {action:'build', what:'house', location:[x,y,z], yaw:deg, params...}. Over the hosted link use {action:'prefab', preset:'House', position:[...], params:{interior:true, floors:2}} (any build name works as the preset).",
         "interiors": "Asked for a house/home/building with an inside, rooms or furniture? build house (interior is on by default) or build room type:... ; to show the inside, use group with op:'hide' on 'House/Roof' or build with roof:'none'.",
