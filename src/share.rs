@@ -33,6 +33,41 @@ pub fn publish(paths: &[PathBuf]) -> Published {
     Published::None
 }
 
+/// The last exported file that can be shared: (uri or path, mime). On Android the
+/// share menu only opens when the person taps Share: opening it by itself took them
+/// out of the app straight after every export, and Android could close the app
+/// while they were away.
+static SHARE: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+/// A new export is ready to be offered (its file name), taken once by the app.
+static NEW_EXPORT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+#[allow(dead_code)]
+fn offer(target: String, mime: &str, name: String) {
+    *SHARE.lock().unwrap_or_else(|e| e.into_inner()) = Some((target, mime.to_string()));
+    *NEW_EXPORT.lock().unwrap_or_else(|e| e.into_inner()) = Some(name);
+}
+
+/// The file name of an export that just finished (once), for the "Exported" card.
+pub fn take_new_export() -> Option<String> {
+    NEW_EXPORT.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
+/// True when this device has a share menu for exports (Android).
+pub fn can_share() -> bool {
+    cfg!(target_os = "android") && SHARE.lock().map_or(false, |s| s.is_some())
+}
+
+/// Opens the share menu (Save to Drive, send to Discord...) for the last export.
+pub fn share_last() {
+    #[cfg(target_os = "android")]
+    {
+        let t = SHARE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some((target, mime)) = t {
+            android::share_now(&target, &mime);
+        }
+    }
+}
+
 #[allow(dead_code)]
 pub fn mime_of(p: &Path) -> &'static str {
     match p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
@@ -209,22 +244,32 @@ mod android {
                         share_target = Some((target, mime_of(p)));
                     }
                     Err(e) => {
-                        // The Downloads copy failed: still offer to save/send the app's own copy
-                        // (only possible as a file on Android 9 and older).
+                        // The Downloads copy failed: the Share button can still send the app's
+                        // own copy (only possible as a file on Android 9 and older).
                         if sdk < 29 {
-                            share(env, activity, &p.display().to_string(), mime_of(p));
+                            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("export").to_string();
+                            offer(p.display().to_string(), mime_of(p), name);
                         }
                         return Published::Failed(e);
                     }
                 }
             }
-            // Single exports: open the share menu (Save to Files, Drive, Discord...).
-            if paths.len() == 1 {
-                if let Some((t, m)) = share_target {
-                    share(env, activity, &t, m);
-                }
+            // The share menu (Save to Drive, Discord...) waits for the Share button.
+            if let Some((t, m)) = share_target {
+                offer(t, m, last.clone());
             }
             Published::Downloads(last)
+        }
+    }
+
+    /// The share menu for a file saved earlier (the Share button).
+    pub fn share_now(target: &str, mime: &str) {
+        unsafe {
+            let env = android::attach_jni_env();
+            let activity = *std::ptr::addr_of!(android::ACTIVITY);
+            if !env.is_null() && !activity.is_null() {
+                share(env, activity, target, mime);
+            }
         }
     }
 

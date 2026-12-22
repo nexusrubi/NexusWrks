@@ -2670,7 +2670,54 @@ impl App {
         }
     }
 
+    /// Android: after an export, a card says where the file went, with a Share button
+    /// (Save to Drive, send to Discord...). Nothing leaves the app unless it is tapped.
+    fn draw_export_card(&mut self) {
+        if let Some(n) = crate::share::take_new_export() {
+            self.export_card = Some((n, get_time()));
+        }
+        let Some((name, t0)) = self.export_card.clone() else { return };
+        let age = get_time() - t0;
+        if age > 12.0 {
+            self.export_card = None;
+            return;
+        }
+        let s = self.s();
+        let fs = self.fs();
+        let (sw, sh) = (screen_width(), screen_height());
+        let w = (440.0 * s).min(sw - 24.0 * s);
+        let h = 56.0 * s;
+        let r = Rect::new((sw - w) / 2.0, sh - self.safe[3] - h - 64.0 * s, w, h);
+        let saved_layer = self.layer;
+        self.layer = if self.modal != Modal::None { 2 } else if self.menu.is_some() { 1 } else { 0 };
+        self.overlay(r);
+        round_rect(r, 10.0 * s, Color::new(0.09, 0.10, 0.12, 0.96));
+        draw_rectangle(r.x, r.y + 10.0 * s, 3.0 * s, r.h - 20.0 * s, hex(0x2fbf6b));
+        let bw = 84.0 * s;
+        let close = Rect::new(r.x + r.w - 34.0 * s, r.y + (h - 30.0 * s) / 2.0, 30.0 * s, 30.0 * s);
+        let share = Rect::new(close.x - bw - 6.0 * s, r.y + (h - 36.0 * s) / 2.0, bw, 36.0 * s);
+        let tw = share.x - r.x - 22.0 * s;
+        self.fonts.draw_fit(&format!("Exported {name}"), r.x + 14.0 * s, r.y + 19.0 * s, fs, tw, WHITE);
+        self.fonts.draw_fit("Saved in Downloads/Zalinius (Files app)", r.x + 14.0 * s, r.y + 38.0 * s, fs * 0.8, tw, hex(0xa8b0bc));
+        let mut done = false;
+        if crate::share::can_share() {
+            if self.button(share, "Share", true) {
+                crate::share::share_last();
+                done = true;
+            }
+        }
+        icon(Icon::Minus, close.center(), 12.0 * s, Theme::text_dim());
+        if self.click(close) {
+            done = true;
+        }
+        if done {
+            self.export_card = None;
+        }
+        self.layer = saved_layer;
+    }
+
     pub fn draw_toast(&mut self) {
+        self.draw_export_card();
         let Some((msg, t0)) = self.toast.clone() else { return };
         let age = get_time() - t0;
         if age > 2.5 {

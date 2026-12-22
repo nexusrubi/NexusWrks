@@ -577,6 +577,8 @@ pub struct App {
     pub menu_rect: Option<Rect>,
     pub modal: Modal,
     pub toast: Option<(String, f64)>,
+    /// Android: the "Exported" card (file name, when) with its Share button.
+    pub export_card: Option<(String, f64)>,
     pub ptr: Pointer,
     pub drag: Drag,
     pub field_press: Option<FieldPress>,
@@ -741,6 +743,7 @@ impl App {
             menu_rect: None,
             modal: Modal::Splash,
             toast: None,
+            export_card: None,
             ptr: Pointer::default(),
             drag: Drag::None,
             field_press: None,
