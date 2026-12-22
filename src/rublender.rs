@@ -797,8 +797,8 @@ pub fn translate(op: &Value) -> Result<Step, String> {
                 if op.get("operation").is_none() {
                     c["operation"] = json!("create");
                 }
-                if sh == "R15 Rig" && op.get("type").is_none() {
-                    c["type"] = json!("r15");
+                if false && sh == "R15 Rig" {
+                    c["type"] = json!("r6");
                 }
             }
             if let Some(p) = arg_v3(op, "position")? {
@@ -851,7 +851,7 @@ pub fn translate(op: &Value) -> Result<Step, String> {
         }
         "guide" | "help" => one(json!({"action": "guide"})),
         // Zalinius modeling commands, when the relay passes them through as they are.
-        "boolean" | "join_objects" | "set_origin" | "apply_transform" | "edit" | "ui" => one(op.clone()),
+        "boolean" | "join_objects" | "set_origin" | "apply_transform" | "edit" | "ui" | "video" | "animator" => one(op.clone()),
         a => Err(format!("unknown action \"{a}\". Zalinius extras: prefab with preset = {} (one command builds a whole detailed model, e.g. preset House + params {{interior:true, floors:2}}).", crate::blueprints::CATALOG)),
     }
 }

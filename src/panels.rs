@@ -354,6 +354,7 @@ impl App {
                 Item("Camera", "Numpad 0", Action::ViewCamera),
                 Item("Perspective / Orthographic", "Numpad 5", Action::TogglePersp),
                 Sep,
+                Item("Animator (pose & animate)", if self.animator.is_some() { "✓" } else { "" }, Action::Animator),
                 Item("AI Output", "", Action::AiOutput),
                 Item("Joystick (move around)", if self.joystick_on { "✓" } else { "" }, Action::Joystick),
                 Item("Play Animation", "Space", Action::Play),
@@ -415,7 +416,6 @@ impl App {
                 Item("Single Bone", "", Action::Add(Kind::Armature)),
                 Item("Human Rig", "", Action::AddHumanRig),
                 Item("Roblox R6 Character", "", Action::AddRobloxRig(false)),
-                Item("Roblox R15 Character", "", Action::AddRobloxRig(true)),
                 Header("Roblox Parts"),
                 Item("Wedge", "", Action::AddRobloxPart(0)),
                 Item("Corner Wedge", "", Action::AddRobloxPart(1)),
@@ -519,6 +519,50 @@ impl App {
                 Item("New Texture", "", Action::NewTexture),
                 Item("Save Texture as PNG", "", Action::SaveTexture),
             ],
+            MenuId::AnimPresets => {
+                let mut v = vec![Header("Start from a preset (at the playhead)")];
+                for (k, n) in crate::animator::PRESET_NAMES.iter().enumerate() {
+                    v.push(Item(n, "", Action::AnimPreset(k as u8)));
+                }
+                v
+            }
+            MenuId::AnimEase => {
+                let mut v = vec![Header("Easing into the next key")];
+                for ip in Interp::ALL {
+                    v.push(Item(crate::animator::ease_name(ip), "", Action::AnimEase(ip)));
+                }
+                v
+            }
+            MenuId::AnimVideo => {
+                let mut v = vec![Header("Reference video")];
+                if crate::videoref::can_pick() {
+                    v.push(Item(if cfg!(target_os = "ios") { "Pick a video from Files..." } else { "Pick a video from your phone..." }, "", Action::AnimVideoPick));
+                }
+                v.push(Item("Paste a video link", "", Action::AnimVideoLink));
+                let files = self.animator.as_ref().map(|a| a.video_files.clone()).unwrap_or_default();
+                if !files.is_empty() {
+                    v.push(Header("In your Zalinius folder"));
+                    for (k, f) in files.iter().enumerate().take(8) {
+                        v.push(Item(crate::animator::intern(f), "", Action::AnimVideoFile(k as u8)));
+                    }
+                } else if !crate::videoref::can_pick() {
+                    v.push(Header("Or put .gif / .mp4 files in your Zalinius folder"));
+                }
+                if self.animator.as_ref().is_some_and(|a| a.video.is_some()) {
+                    let (view, alpha) = self.animator.as_ref().map(|a| (a.video_view, a.video_alpha)).unwrap();
+                    v.push(Sep);
+                    v.push(Header("Show it"));
+                    for (k, vv) in [crate::animator::VideoView::Over, crate::animator::VideoView::Behind, crate::animator::VideoView::Corner].iter().enumerate() {
+                        v.push(Item(vv.label(), if view == *vv { "✓" } else { "" }, Action::AnimVideoView(k as u8)));
+                    }
+                    for (k, (l, a)) in [("See-through: 30%", 0.3), ("See-through: 50%", 0.5), ("See-through: 75%", 0.75), ("Solid", 1.0)].iter().enumerate() {
+                        v.push(Item(l, if (alpha - a).abs() < 0.01 { "✓" } else { "" }, Action::AnimVideoAlpha(k as u8)));
+                    }
+                    v.push(Item("Start the video at the playhead", "", Action::AnimVideoStartHere));
+                    v.push(Item("Remove the video", "", Action::AnimVideoRemove));
+                }
+                v
+            }
             MenuId::AnimEditor => vec![
                 Item("Timeline", "", Action::Anim(AnimView::Timeline)),
                 Item("Dope Sheet", "", Action::Anim(AnimView::DopeSheet)),
@@ -907,6 +951,7 @@ impl App {
             }
             _ => draw_rectangle(vp.x, vp.y, vp.w, vp.h, Theme::viewport()),
         }
+        self.draw_video_ref(true);
         let rv = self.main_render_view();
         clip(None);
         self.draw_scene(&rv, self.shading, true);
@@ -952,7 +997,14 @@ impl App {
             }
         }
 
-        self.draw_gizmo(&rv);
+        if self.animator.is_some() {
+            self.draw_video_ref(false);
+            self.draw_anim_overlay(&rv);
+        } else {
+            self.draw_gizmo(&rv);
+        }
+        self.draw_video_progress();
+        self.draw_animate_pill(vp);
         self.draw_brush_cursor(&rv);
         self.draw_view_info(vp);
         self.draw_adjust_last(vp);

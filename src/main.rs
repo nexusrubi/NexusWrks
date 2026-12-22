@@ -31,6 +31,8 @@ mod uicreator_ui;
 mod share;
 mod shapes;
 mod aioutput;
+mod animator;
+mod videoref;
 mod aitools;
 mod blueprints;
 mod mcp_build;

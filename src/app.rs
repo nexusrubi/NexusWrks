@@ -92,6 +92,10 @@ pub enum MenuId {
     Snap,
     /// Ctrl A.
     Apply,
+    /// Animator: presets, easing, reference video.
+    AnimPresets,
+    AnimEase,
+    AnimVideo,
     /// Object > Boolean / Set Origin.
     ObjTools,
 }
@@ -153,6 +157,17 @@ pub enum Action {
     Splash,
     Joystick,
     AiOutput,
+    /// Open / close the Animator.
+    Animator,
+    AnimPreset(u8),
+    AnimEase(Interp),
+    AnimVideoPick,
+    AnimVideoLink,
+    AnimVideoFile(u8),
+    AnimVideoView(u8),
+    AnimVideoAlpha(u8),
+    AnimVideoStartHere,
+    AnimVideoRemove,
     Shortcuts,
     FrameAll,
     FrameSel,
@@ -500,6 +515,8 @@ pub enum Drag {
     Keys(Box<KeyDrag>),
     /// Dragging a part during the physics playtest.
     Grab,
+    /// Animator: posing a body part.
+    Pose,
 }
 
 pub struct FieldPress {
@@ -698,6 +715,12 @@ pub struct App {
     pub tex_cache: RefCell<HashMap<u64, (u64, Texture2D)>>,
     // Animation editors
     pub anim_view: AnimView,
+    /// The Animator (animator.rs), while open.
+    pub animator: Option<crate::animator::Animator>,
+    /// A reference video being read.
+    pub video_job: Option<crate::videoref::VideoJob>,
+    /// The next AI screenshot is a grid of this many video frames.
+    pub video_sheet: Option<usize>,
     pub sel_keys: HashSet<(u64, i32)>,
     pub graph_mask: u16,
     pub graph_range: Option<(f32, f32)>,
@@ -833,6 +856,9 @@ impl App {
             brushes: Brushes::default(),
             tex_cache: RefCell::new(HashMap::new()),
             anim_view: AnimView::Timeline,
+            animator: None,
+            video_job: None,
+            video_sheet: None,
             sel_keys: HashSet::new(),
             graph_mask: 0b000_111_111,
             graph_range: None,
@@ -924,6 +950,9 @@ impl App {
         let t = std::time::Instant::now();
         self.read_input();
         self.lay = self.compute_layout();
+        if self.video_job.is_some() && self.frame_no % 8 == 0 {
+            self.poll_video();
+        }
         self.keyboard();
         self.gestures();
         self.viewport_press();
@@ -957,7 +986,11 @@ impl App {
             self.draw_panels();
             perf_log("panels", t.elapsed().as_secs_f64());
             let t = std::time::Instant::now();
-            self.draw_timeline();
+            if self.animator.is_some() {
+                self.draw_animator();
+            } else {
+                self.draw_timeline();
+            }
             self.draw_status();
             if self.lay.phone {
                 self.draw_rail();
@@ -1107,6 +1140,9 @@ impl App {
         let tl_h = if self.mobile && !narrow {
             tl_h.min(h * 0.30)
         } else { tl_h };
+        // The Animator needs room for its tracks.
+        let anim = self.animator.is_some();
+        let tl_h = if anim { (h * 0.36).clamp(170.0 * s, 330.0 * s).min(h * 0.5) } else { tl_h };
         let y0 = top.h + g;
         if self.mobile && !narrow {
             // Phone on its side (and tablets): Axion-style layout.
@@ -1116,7 +1152,7 @@ impl App {
             let card_w = w - rail_w - g;
             l.top = Rect::new(0.0, 0.0, card_w, 36.0 * s);
             let bar = 34.0 * s;
-            let tl_h = if self.ws == Workspace::Animation || editor { (h * 0.42).clamp(bar, 190.0 * s) } else { bar };
+            let tl_h = if anim { (h * 0.46).clamp(150.0 * s, 230.0 * s).min(h * 0.55) } else if self.ws == Workspace::Animation || editor { (h * 0.42).clamp(bar, 190.0 * s) } else { bar };
             l.timeline = Rect::new(0.0, h - tl_h, card_w, tl_h);
             l.viewport = Rect::new(0.0, l.top.h, card_w, (h - tl_h - l.top.h).max(50.0));
             l.status = Rect::new(0.0, h, card_w, 0.0);
@@ -1130,7 +1166,7 @@ impl App {
             let bottom_h = if self.side_visible { (h * if self.mobile { 0.30 } else { 0.36 }).max(180.0 * s).min(h - 260.0 * s).max(120.0 * s) } else { 0.0 };
             let status_h = 0.0;
             let bottom = Rect::new(0.0, h - bottom_h - status_h, w, bottom_h);
-            let tl_h = tl_h.min(if editor { (h * 0.26).max(110.0 * s) } else { 110.0 * s });
+            let tl_h = if anim { tl_h.min((h * 0.34).max(200.0 * s)) } else { tl_h.min(if editor { (h * 0.26).max(110.0 * s) } else { 110.0 * s }) };
             let tl_y = bottom.y - if bottom_h > 0.0 { g } else { 0.0 } - tl_h;
             l.timeline = Rect::new(0.0, tl_y, w, tl_h);
             let vp_bottom = if tl_h > 0.0 { tl_y - g } else { bottom.y - g };
@@ -1705,8 +1741,15 @@ impl App {
                         if self.anim_view == AnimView::Timeline {
                             self.anim_view = AnimView::DopeSheet;
                         }
+                        // A character in the scene: animate it in the Animator.
+                        if self.animator.is_none() && !self.rig_names().is_empty() {
+                            self.open_animator();
+                        }
                     }
                     Workspace::Layout => {}
+                }
+                if w != Workspace::Animation && self.animator.is_some() {
+                    self.close_animator();
                 }
             }
             Action::ToggleSide => self.side_visible = !self.side_visible,
@@ -1723,6 +1766,50 @@ impl App {
             Action::Joystick => {
                 self.joystick_on = !self.joystick_on;
                 self.toast(if self.joystick_on { "Joystick on: drag it to move around" } else { "Joystick off" });
+            }
+            Action::Animator => {
+                if self.animator.is_some() {
+                    self.close_animator();
+                } else {
+                    self.open_animator();
+                }
+            }
+            Action::AnimPreset(k) => self.anim_preset(k as usize),
+            Action::AnimEase(ip) => self.anim_set_ease(ip),
+            Action::AnimVideoPick => match crate::videoref::pick() {
+                Ok(j) => {
+                    self.video_job = Some(j);
+                }
+                Err(e) => self.toast(e),
+            },
+            Action::AnimVideoLink => match crate::clip::paste().map(|t| t.trim().to_string()).filter(|t| t.starts_with("http")) {
+                Some(link) => self.start_video(Some(link)),
+                None => self.begin_text(crate::files::TextPurpose::VideoLink, String::new()),
+            },
+            Action::AnimVideoFile(k) => {
+                let f = self.animator.as_ref().and_then(|a| a.video_files.get(k as usize).cloned());
+                self.start_video(f);
+            }
+            Action::AnimVideoView(k) => {
+                if let Some(a) = &mut self.animator {
+                    a.video_view = [crate::animator::VideoView::Over, crate::animator::VideoView::Behind, crate::animator::VideoView::Corner][k as usize % 3];
+                }
+            }
+            Action::AnimVideoAlpha(k) => {
+                if let Some(a) = &mut self.animator {
+                    a.video_alpha = [0.3, 0.5, 0.75, 1.0][k as usize % 4];
+                }
+            }
+            Action::AnimVideoStartHere => {
+                let f = self.frame;
+                if let Some(v) = self.animator.as_mut().and_then(|a| a.video.as_mut()) {
+                    v.offset = f;
+                }
+            }
+            Action::AnimVideoRemove => {
+                if let Some(a) = &mut self.animator {
+                    a.video = None;
+                }
             }
             Action::AiOutput => {
                 self.ai_feed.open = !self.ai_feed.open;
@@ -1777,7 +1864,8 @@ impl App {
                             self.scene.objects[i].selected = true;
                             self.scene.active = Some(i);
                         }
-                        self.toast(format!("Added {} rig - pose it in the Animation editor, export with Export to Roblox", if r15 { "R15" } else { "R6" }));
+                        let _ = r15;
+                        self.toast("Added an R6 character - tap Animate to pose and animate it");
                     }
                     Err(e) => self.toast(e),
                 }
@@ -2196,6 +2284,9 @@ impl App {
             }
             return;
         }
+        if self.menu.is_none() && self.phys.is_none() && self.animator_keys() {
+            return;
+        }
         if is_key_pressed(KeyCode::Escape) {
             if self.menu.is_some() {
                 self.menu = None;
@@ -2549,6 +2640,10 @@ impl App {
                         }
                     }
                 }
+                if self.animator.is_some() {
+                    self.drag = if self.anim_press(&rv, p) { Drag::Pose } else { Drag::Pending { origin: PanelId::Viewport, hit_selected: false } };
+                    return;
+                }
                 if let Some(axis) = self.gizmo_hit(&rv, p) {
                     self.start_transform(&rv, axis, self.tool, p);
                     return;
@@ -2591,6 +2686,7 @@ impl App {
             Drag::Transform(_) => self.apply_transform(),
             Drag::Stroke => self.update_stroke(),
             Drag::Keys(_) => self.update_key_drag(),
+            Drag::Pose => self.anim_drag_update(),
             Drag::Grab => {
                 let rv = self.main_render_view();
                 let (ro, rd) = rv.ray(self.ptr.pos);
@@ -2606,6 +2702,10 @@ impl App {
             Drag::Pending { origin: PanelId::Viewport, .. } if released && !self.ptr.moved && !self.ptr.cancel => {
                 let rv = self.main_render_view();
                 let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
+                if self.animator.is_some() {
+                    self.anim_tap(&rv, self.ptr.press_pos);
+                    return;
+                }
                 if self.in_edit() {
                     self.edit_pick(&rv, self.ptr.press_pos, shift);
                     return;
@@ -2640,6 +2740,7 @@ impl App {
                 }
             }
             Drag::Grab => self.phys_release(),
+            Drag::Pose => self.anim_drag_end(),
             Drag::Transform(_) => {
                 if !self.ptr.moved {
                     // A tap on the gizmo: put back the snapshot (undoes any jitter) and drop the step.

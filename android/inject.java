@@ -58,6 +58,108 @@ import android.content.Intent;
             // Never let a notification problem take the app down.
         }
     }
+    /** Reference videos for the Animator (src/videoref.rs). Frames are written as
+     *  JPEGs (f0000.jpg...) plus info.json into outDir; errors go to error.txt. */
+    static String nexusVideoOut = null;
+
+    public void nexusPickVideo(String outDir, String unused) {
+        nexusVideoOut = outDir;
+        try {
+            final Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+            pick.setType("video/*");
+            pick.addCategory(Intent.CATEGORY_OPENABLE);
+            runOnUiThread(new Runnable() {
+                public void run() {
+                    try {
+                        startActivityForResult(Intent.createChooser(pick, "Pick a video to animate from"), 7701);
+                    } catch (Throwable e) {
+                        nexusVideoFail("no video picker on this phone");
+                    }
+                }
+            });
+        } catch (Throwable e) {
+            nexusVideoFail("couldn't open the video picker");
+        }
+    }
+
+    static void nexusWrite(String path, String text) {
+        try {
+            java.io.FileOutputStream f = new java.io.FileOutputStream(path);
+            f.write(text.getBytes("UTF-8"));
+            f.close();
+        } catch (Throwable e) {
+        }
+    }
+
+    static void nexusVideoFail(String why) {
+        if (nexusVideoOut != null) {
+            nexusWrite(nexusVideoOut + "/error.txt", why);
+        }
+    }
+
+    /** Reads frames of a video (a file path or content:// uri) on a background thread. */
+    public void nexusVideoFrames(final String src, final String outDir) {
+        final android.content.Context ctx = this;
+        new Thread(new Runnable() {
+            public void run() {
+                android.media.MediaMetadataRetriever r = new android.media.MediaMetadataRetriever();
+                try {
+                    new java.io.File(outDir).mkdirs();
+                    if (src.startsWith("content://")) {
+                        r.setDataSource(ctx, android.net.Uri.parse(src));
+                    } else {
+                        r.setDataSource(src);
+                    }
+                    String d = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION);
+                    long ms = d == null ? 0 : Long.parseLong(d);
+                    if (ms <= 0) {
+                        nexusWrite(outDir + "/error.txt", "that file has no video in it");
+                        return;
+                    }
+                    float fps = 12f;
+                    long use = Math.min(ms, 20000);
+                    int count = (int) Math.max(1, Math.floor(use / 1000.0 * fps));
+                    int w = 0, h = 0, n = 0;
+                    for (int i = 0; i < count; i++) {
+                        long us = (long) (i * 1000000.0 / fps);
+                        android.graphics.Bitmap b = null;
+                        if (Build.VERSION.SDK_INT >= 27) {
+                            b = r.getScaledFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST, 480, 480);
+                        } else {
+                            b = r.getFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST);
+                            if (b != null && Math.max(b.getWidth(), b.getHeight()) > 480) {
+                                float k = 480f / Math.max(b.getWidth(), b.getHeight());
+                                b = android.graphics.Bitmap.createScaledBitmap(b, Math.max(1, (int) (b.getWidth() * k)), Math.max(1, (int) (b.getHeight() * k)), true);
+                            }
+                        }
+                        if (b == null) {
+                            continue;
+                        }
+                        w = b.getWidth();
+                        h = b.getHeight();
+                        java.io.FileOutputStream f = new java.io.FileOutputStream(outDir + String.format(java.util.Locale.US, "/f%04d.jpg", n));
+                        b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, f);
+                        f.close();
+                        b.recycle();
+                        n++;
+                        nexusWrite(outDir + "/progress.txt", "" + (100 * (i + 1) / count));
+                    }
+                    if (n == 0) {
+                        nexusWrite(outDir + "/error.txt", "couldn't read any frames from that video");
+                        return;
+                    }
+                    nexusWrite(outDir + "/info.json", "{\"fps\":" + (fps * n / count) + ",\"count\":" + n + ",\"w\":" + w + ",\"h\":" + h + "}");
+                } catch (Throwable e) {
+                    nexusWrite(outDir + "/error.txt", "couldn't read that video (" + e.getClass().getSimpleName() + ")");
+                } finally {
+                    try {
+                        r.release();
+                    } catch (Throwable e) {
+                    }
+                }
+            }
+        }).start();
+    }
 //% END
 
 //% MAIN_ACTIVITY_ON_CREATE
@@ -70,4 +172,11 @@ import android.content.Intent;
 //% END
 
 //% MAIN_ACTIVITY_ON_ACTIVITY_RESULT
+        if (requestCode == 7701 && nexusVideoOut != null) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                nexusVideoFrames(data.getData().toString(), nexusVideoOut);
+            } else {
+                nexusWrite(nexusVideoOut + "/cancel.txt", "cancelled");
+            }
+        }
 //% END

@@ -91,6 +91,9 @@ pub fn high_refresh() -> Option<f32> {
 }
 
 #[cfg(target_os = "android")]
+pub use android::call2 as android_call2;
+
+#[cfg(target_os = "android")]
 mod android {
     use super::*;
     use macroquad::miniquad::native::android::{self, ndk_sys};
@@ -263,6 +266,25 @@ mod android {
     }
 
     /// The share menu for a file saved earlier (the Share button).
+    /// Calls a `void name(String, String)` method of MainActivity (android/inject.java).
+    pub fn call2(name: &std::ffi::CStr, a: &str, b: &str) -> bool {
+        unsafe {
+            let env = android::attach_jni_env();
+            let activity = *std::ptr::addr_of!(android::ACTIVITY);
+            if env.is_null() || activity.is_null() {
+                return false;
+            }
+            match method(env, activity, name, c"(Ljava/lang/String;Ljava/lang/String;)V") {
+                Some(m) => {
+                    let (x, y) = (jstr(env, a), jstr(env, b));
+                    ((**env).CallVoidMethod.unwrap())(env, activity, m, x, y);
+                    !clear(env)
+                }
+                None => false,
+            }
+        }
+    }
+
     pub fn share_now(target: &str, mime: &str) {
         unsafe {
             let env = android::attach_jni_env();

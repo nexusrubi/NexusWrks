@@ -107,6 +107,26 @@ fn def(part: &str) -> Def {
     }
 }
 
+/// The R6 body from the bundled model (assets/r6_parts.json): each part's mesh around
+/// its own centre (Zalinius axes), and the head's face UVs.
+fn r6_model(part: &str) -> Option<(crate::mesh::MeshData, Option<Vec<[f32; 2]>>)> {
+    static DATA: std::sync::OnceLock<Option<Value>> = std::sync::OnceLock::new();
+    let d = DATA.get_or_init(|| serde_json::from_str(include_str!("../assets/r6_parts.json")).ok()).as_ref()?;
+    let p = d.get(part)?;
+    let f = |v: &Value| v.as_f64().unwrap_or(0.0) as f32;
+    let verts: Vec<Vec3> = p.get("verts")?.as_array()?.iter().filter_map(|v| v.as_array().map(|a| vec3(f(&a[0]), f(&a[1]), f(&a[2])))).collect();
+    let faces: Vec<Vec<u32>> = p.get("faces")?.as_array()?.iter().filter_map(|fc| fc.as_array().map(|a| a.iter().map(|i| i.as_u64().unwrap_or(0) as u32).collect())).collect();
+    if verts.is_empty() || faces.iter().any(|fc| fc.iter().any(|&i| i as usize >= verts.len())) {
+        return None;
+    }
+    let uv = p.get("uv").and_then(|u| u.as_array()).map(|faces_uv| {
+        faces_uv.iter().flat_map(|fc| fc.as_array().cloned().unwrap_or_default()).filter_map(|c| c.as_array().map(|a| [f(&a[0]), f(&a[1])])).collect::<Vec<_>>()
+    });
+    let corners: usize = faces.iter().map(|fc| fc.len()).sum();
+    let uv = uv.filter(|u| u.len() == corners);
+    Some((crate::mesh::MeshData { verts, faces, edges: Vec::new() }, uv))
+}
+
 /// The classic head: a cylinder with rounded top and bottom edges, 1.2 studs tall
 /// and 1.25 wide, centred on its part (Zalinius axes: Z up).
 fn head_mesh() -> crate::mesh::MeshData {
@@ -353,7 +373,9 @@ impl App {
         match op {
             "create" => {
                 self.undo_point(undo);
-                let r15 = c.get("type").or_else(|| c.get("rig_type")).and_then(|v| v.as_str()).is_some_and(|t| t.eq_ignore_ascii_case("r15"));
+                // R15 was removed: every new character is the R6 (old R15 rigs in saved files still work).
+                let asked_r15 = c.get("type").or_else(|| c.get("rig_type")).and_then(|v| v.as_str()).is_some_and(|t| t.eq_ignore_ascii_case("r15"));
+                let r15 = false;
                 let name = self.scene.unique_name(c.get("name").and_then(|v| v.as_str()).unwrap_or(if r15 { "R15 Rig" } else { "R6 Rig" }));
                 let mut root = Object::new(name.clone(), Kind::Empty);
                 root.pos = v3("location").unwrap_or(Vec3::ZERO);
@@ -383,10 +405,28 @@ impl App {
                     self.scene.set_parent(ji, Some(pi))?;
                     // The visible part, hanging from the joint (limbs a hair thinner: no z-fighting).
                     let size = nw(d.size).abs();
-                    let (kind, scale) = if part == "Head" { (Kind::Mesh, Vec3::ONE) } else if part.contains("Torso") { (Kind::Cube, size / 2.0) } else { (Kind::Cube, size * vec3(0.99, 0.99, 1.0) / 2.0) };
+                    let model = if r15 { None } else { r6_model(part) };
+                    let (kind, scale) = if model.is_some() || part == "Head" { (Kind::Mesh, Vec3::ONE) } else if part.contains("Torso") { (Kind::Cube, size / 2.0) } else { (Kind::Cube, size * vec3(0.99, 0.99, 1.0) / 2.0) };
                     let mut m = Object::new(format!("{jn} Mesh"), kind);
-                    if part == "Head" {
+                    let mut face_uv = None;
+                    if let Some((mesh, uv)) = model {
+                        m.mesh = Some(mesh);
+                        face_uv = uv;
+                    } else if part == "Head" {
                         m.mesh = Some(head_mesh());
+                    }
+                    if let (Some(uv), Some(mesh)) = (face_uv, m.mesh.as_ref()) {
+                        // The classic face, painted on the head (multiplied by the skin colour).
+                        if let Ok(img) = image::load_from_memory(include_bytes!("../assets/r6_face.png")) {
+                            let img = img.to_rgba8();
+                            m.texture = Some(crate::scene::PaintTexture {
+                                size: img.width(),
+                                uv,
+                                sig: crate::mesh::topo_sig(mesh),
+                                pixels: std::sync::Arc::new(img.into_raw()),
+                            });
+                            m.tex_rev = crate::scene::next_id();
+                        }
                     }
                     let mm = jm * Mat4::from_translation(nw(d.offset));
                     let (_, r, t) = mm.to_scale_rotation_translation();
@@ -396,12 +436,13 @@ impl App {
                     m.color = rgb(d.color);
                     m.roughness = 0.55;
                     m.smooth = part == "Head";
+                    let has_face = m.texture.is_some();
                     created.push(m.name.clone());
                     self.scene.objects.push(m);
                     let mi = self.scene.objects.len() - 1;
                     self.scene.set_parent(mi, Some(ji))?;
                     created.push(jn.clone());
-                    if part == "Head" {
+                    if part == "Head" && !has_face {
                         // A classic smiling face on the front of the head: two oval eyes and a curved smile.
                         let face: [(&str, [f32; 3], Vec3, Kind); 3] = [
                             ("Eye L", [-0.2, 0.62, -0.57], vec3(0.065, 0.05, 0.12), Kind::UvSphere),
@@ -427,7 +468,7 @@ impl App {
                     }
                 }
                 self.scene.update_parents();
-                Ok(json!({"rig": name, "type": if r15 { "R15" } else { "R6" }, "parts": parts(r15), "objects": created.len() + 3, "note": format!("{} rig made of Roblox-sized parts, facing -Y. Its joints are named '{name}/<Part>'. Pose with operation pose (bone + rotation, or bones: {{part: {{rotation, offset}}}}; rotations in degrees), add frame to keyframe it, or play a preset: {PRESETS}. Move the whole rig by moving '{name}'.", if r15 { "R15" } else { "R6" })}))
+                Ok(json!({"rig": name, "type": if r15 { "R15" } else { "R6" }, "parts": parts(r15), "objects": created.len() + 3, "note": format!("{} rig made of Roblox-sized parts, facing -Y. Its joints are named '{name}/<Part>'. Pose with operation pose (bone + rotation, or bones: {{part: {{rotation, offset}}}}; rotations in degrees), add frame to keyframe it, or play a preset: {PRESETS}. Move the whole rig by moving '{name}'.{}", if r15 { "R15" } else { "R6" }, if asked_r15 { " (R15 is no longer offered: this is the R6 character)" } else { "" })}))
             }
             "pose" | "key" => {
                 let rig = self.r6_rig(c)?;
@@ -539,6 +580,11 @@ pub fn parent15(part: &str) -> Option<&'static str> {
 }
 
 /// Rig-space (Roblox axes) data for exporters.
+/// A joint's rest position under its parent (Zalinius axes).
+pub fn rest_local(part: &str) -> Vec3 {
+    nw(def(part).pivot)
+}
+
 pub fn pivot(part: &str) -> [f32; 3] {
     def(part).pivot
 }

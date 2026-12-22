@@ -64,6 +64,8 @@ pub enum TextPurpose {
     LoginServer,
     /// Import Image: a picture's web address.
     ImageLink,
+    /// Animator: a reference video's web address.
+    VideoLink,
     /// UI Creator: 0 text, 1 name, 2 image id, 3 export name.
     Ui(u8),
 }
@@ -564,6 +566,11 @@ impl App {
                     self.start_import(t.trim());
                 }
             }
+            TextPurpose::VideoLink => {
+                if !t.trim().is_empty() {
+                    self.start_video(Some(t.trim().to_string()));
+                }
+            }
             TextPurpose::Ui(k) => self.ui_text_done(k, &t),
         }
     }
@@ -589,7 +596,7 @@ impl App {
         let max = match self.text_purpose {
             TextPurpose::Webhook => 400,
             TextPurpose::LoginServer => 200,
-            TextPurpose::ImageLink => 2000,
+            TextPurpose::ImageLink | TextPurpose::VideoLink => 2000,
             TextPurpose::Chat | TextPurpose::BehaviorText => 300,
             TextPurpose::JoinCode | TextPurpose::Relay => 120,
             _ => 64,
@@ -621,6 +628,7 @@ impl App {
             TextPurpose::Webhook => "Discord Webhook URL",
             TextPurpose::LoginServer => "Login Server",
             TextPurpose::ImageLink => "Image link (https://...)",
+            TextPurpose::VideoLink => "Video link (.mp4 / .mov / .gif)",
             TextPurpose::Chat => "Chat",
             TextPurpose::GameTitle => "Game Title",
             TextPurpose::BehaviorText => "Text",
@@ -651,12 +659,13 @@ impl App {
             TextPurpose::Webhook => "Discord: Server Settings > Integrations > Webhooks > Copy URL".into(),
             TextPurpose::LoginServer => "Blank = your relay on port 9882, e.g. https://relay.example.com".into(),
             TextPurpose::ImageLink => "Long-press a picture on Google > Copy image address".into(),
+            TextPurpose::VideoLink => "A direct link to a video file (not a YouTube page)".into(),
             _ => String::new(),
         };
         if !hint.is_empty() {
             self.fonts.draw_fit(&hint, r.x + 14.0 * s, r.y + 88.0 * s, fs * 0.85, r.w - 28.0 * s, Theme::text_dim());
         }
-        if matches!(self.text_purpose, TextPurpose::JoinCode | TextPurpose::Relay | TextPurpose::Webhook | TextPurpose::LoginServer | TextPurpose::Chat | TextPurpose::BehaviorText | TextPurpose::ImageLink) {
+        if matches!(self.text_purpose, TextPurpose::JoinCode | TextPurpose::Relay | TextPurpose::Webhook | TextPurpose::LoginServer | TextPurpose::Chat | TextPurpose::BehaviorText | TextPurpose::ImageLink | TextPurpose::VideoLink) {
             let pr = Rect::new(r.x + r.w - 84.0 * s, r.y + 8.0 * s, 70.0 * s, 24.0 * s);
             if self.button(pr, "Paste", false) {
                 self.paste_into_text(max);

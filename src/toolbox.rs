@@ -24,7 +24,7 @@ fn hint(label: &str) -> &'static str {
         "Roblox Check" => "Find what lags or breaks",
         "Import Model" | "Import Model (.rbxm .glb .obj)..." => ".rbxm .rbxmx .glb .obj",
         "Export glTF (.glb)" => "For Blender, Studio, engines",
-        "R15 Character" | "Roblox R15 Character" => "15 parts with elbows and knees",
+        "Animator" | "Animator (pose & animate)" => "Pose by dragging, keys save by themselves, trace a video",
         "Move" => "Drag the arrows to move",
         "Rotate" => "Drag the rings to turn",
         "Scale" => "Drag to make bigger or smaller",
@@ -149,7 +149,7 @@ impl App {
         use MenuItem::*;
         vec![
             Item("R6 Character", "", Action::AddRobloxRig(false)),
-            Item("R15 Character", "", Action::AddRobloxRig(true)),
+            Item("Animator", "", Action::Animator),
             Item("Wedge", "", Action::AddRobloxPart(0)),
             Item("Corner Wedge", "", Action::AddRobloxPart(1)),
             Item("Spawn Location", "", Action::AddRobloxPart(2)),
