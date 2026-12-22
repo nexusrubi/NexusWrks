@@ -524,6 +524,20 @@ pub struct FieldPress {
 }
 
 /// Per-frame pointer state.
+/// Fingers that were on the screen when the app went away. Their "lifted"
+/// never arrives, so they're ignored until the system drops them.
+static STALE_TOUCHES: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+
+/// The fingers on the screen now (without ones left over from before leaving the app).
+pub fn live_touches() -> Vec<Touch> {
+    let stale = STALE_TOUCHES.lock().map(|s| s.clone()).unwrap_or_default();
+    let mut ts = touches();
+    if !stale.is_empty() {
+        ts.retain(|t| !stale.contains(&t.id));
+    }
+    ts
+}
+
 #[derive(Default)]
 pub struct Pointer {
     pub pos: Vec2,
@@ -693,6 +707,8 @@ pub struct App {
     /// Right mouse held in the 3D view: (where, flew with WASD). The context menu
     /// opens on release unless it was used to fly.
     pub rmb_fly: Option<(Vec2, bool)>,
+    /// When the last frame started (to spot coming back from the background).
+    pub last_frame_at: f64,
     // Files
     pub current_file: Option<String>,
     /// What connected AIs are doing (aioutput.rs).
@@ -820,6 +836,7 @@ impl App {
             joy_origin: None,
             joy_vel: Vec3::ZERO,
             rmb_fly: None,
+            last_frame_at: 0.0,
             current_file: None,
             ai_feed: Default::default(),
             home_files: None,
@@ -1061,18 +1078,72 @@ impl App {
         }
     }
 
+    /// Back from the background (or a long stall): forget every finger and
+    /// half-done drag, so the next touch starts clean.
+    fn reset_touch_state(&mut self) {
+        let ids: Vec<u64> = touches().iter().map(|t| t.id).collect();
+        if let Ok(mut s) = STALE_TOUCHES.lock() {
+            *s = ids;
+        }
+        let p = &mut self.ptr;
+        p.down = false;
+        p.pressed = false;
+        p.released = false;
+        p.moved = false;
+        p.gesture = false;
+        p.gesture_vp = false;
+        p.cancel = true;
+        p.button = None;
+        if matches!(self.drag, Drag::Transform(_)) {
+            // A move/rotate/scale left half done: put things back.
+            if let Drag::Transform(td) = &self.drag {
+                for (i, pos, r, sc) in td.starts.clone() {
+                    if let Some(o) = self.scene.objects.get_mut(i) {
+                        o.pos = pos;
+                        o.rot = r;
+                        o.scale = sc;
+                    }
+                }
+            }
+            self.undo.pop();
+        }
+        self.drag = Drag::None;
+        self.joy_hold = None;
+        self.joy_origin = None;
+        self.joy_vel = Vec3::ZERO;
+        self.rmb_fly = None;
+        self.field_press = None;
+        if let Some(g) = &mut self.game {
+            g.drop_touches();
+        }
+    }
+
     fn read_input(&mut self) {
         self.clip_r = None;
+        // A gap of over half a second between frames means the app was away.
+        let now = get_time();
+        if self.last_frame_at > 0.0 && now - self.last_frame_at > 0.5 {
+            self.reset_touch_state();
+        }
+        self.last_frame_at = now;
+        // Drop leftover fingers once the system has forgotten them.
+        if let Ok(mut s) = STALE_TOUCHES.lock() {
+            if !s.is_empty() {
+                let now_ids: Vec<u64> = touches().iter().map(|t| t.id).collect();
+                s.retain(|id| now_ids.contains(id));
+            }
+        }
         self.safe = crate::device::safe_insets();
         let p = &mut self.ptr;
         let (mx, my) = mouse_position();
         p.last = p.pos;
         p.pos = vec2(mx, my);
         p.delta = p.pos - p.last;
-        let tl = touches();
+        let tl = live_touches();
         if !tl.is_empty() {
             p.touch = true;
         }
+        let fingers = tl.iter().filter(|t| !matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled)).count();
         let btns = [MouseButton::Left, MouseButton::Middle, MouseButton::Right];
         let pressed_btn = btns.iter().copied().find(|b| is_mouse_button_pressed(*b));
         p.pressed = pressed_btn.is_some() && !p.down;
@@ -1085,6 +1156,11 @@ impl App {
             p.moved = false;
             p.cancel = false;
             p.button = pressed_btn;
+        }
+        // Touch screens: no finger left on the glass means released, even if
+        // the system missed telling us (a finger lifted while the app was away).
+        if p.touch && p.down && !p.pressed && !p.released && fingers == 0 && tl.is_empty() {
+            p.released = true;
         }
         if p.released {
             p.down = false;
@@ -2541,7 +2617,7 @@ impl App {
     // ------------------------------------------------------------------ touch gestures
 
     fn gestures(&mut self) {
-        let ts = touches();
+        let ts = live_touches();
         let active: Vec<Vec2> = ts
             .iter()
             .filter(|t| !matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled))

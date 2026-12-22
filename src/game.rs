@@ -415,6 +415,13 @@ pub struct GameRun {
 }
 
 impl GameRun {
+    /// Lets go of the stick, look and jump fingers (after the app was away).
+    pub fn drop_touches(&mut self) {
+        self.joy = None;
+        self.look = None;
+        self.jump_touch = None;
+    }
+
     pub fn local(&self) -> Option<&Player> {
         self.players.iter().find(|p| p.local)
     }
@@ -789,7 +796,18 @@ impl App {
             }
         }
         // Touch: left stick, jump button, drag elsewhere to look.
-        let ts = touches();
+        let ts = crate::app::live_touches();
+        // A finger the system dropped (e.g. lifted while the app was away) lets go of the stick.
+        let has = |id: u64| ts.iter().any(|t| t.id == id);
+        if g.joy.is_some_and(|j| !has(j.0)) {
+            g.joy = None;
+        }
+        if g.look.is_some_and(|l| !has(l.0)) {
+            g.look = None;
+        }
+        if g.jump_touch.is_some_and(|j| !has(j)) {
+            g.jump_touch = None;
+        }
         let jb = self.jump_button();
         if !ts.is_empty() {
             for t in &ts {
@@ -1631,7 +1649,7 @@ impl App {
             if app.ptr.pressed {
                 return Some(app.ptr.pos);
             }
-            touches().iter().find(|t| t.phase == TouchPhase::Started).map(|t| t.position)
+            crate::app::live_touches().iter().find(|t| t.phase == TouchPhase::Started).map(|t| t.position)
         };
         let Some(p) = pressed_at(self) else { return };
         if hit_r(self.game_stop_button(), p) {
