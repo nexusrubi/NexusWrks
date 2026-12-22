@@ -811,6 +811,10 @@ impl App {
                     _ => {
                         if let Some((id, o, _)) = g.joy {
                             if id == t.id {
+                                // Floating stick: the base follows the thumb when it goes past the rim.
+                                let r = 60.0 * s;
+                                let d = t.position - o;
+                                let o = if d.length() > r * 1.3 { t.position - d.normalize() * r * 1.3 } else { o };
                                 g.joy = if ended { None } else { Some((id, o, t.position)) };
                             }
                         }
@@ -850,11 +854,19 @@ impl App {
                 g.cam_dist = (g.cam_dist * (-self.ptr.wheel * 0.12).exp()).clamp(2.0, 40.0);
             }
         }
+        let mut stick_sprint = false;
         if let Some((_, o, c)) = g.joy {
             let r = 60.0 * s;
             let v = (c - o) / r;
-            let v = if v.length() > 1.0 { v.normalize() } else { v };
-            mv = vec2(v.x, -v.y);
+            let len = v.length();
+            // Dead zone, then a smooth ramp; pushed past the rim = sprint.
+            let mag = ((len - 0.12) / 0.88).clamp(0.0, 1.0);
+            stick_sprint = len > 1.2;
+            mv = if len > 1e-4 { vec2(v.x, -v.y) / len * mag.powf(1.3) } else { Vec2::ZERO };
+            // The camera swings round behind a moving player (not when steering straight back).
+            if mv.length() > 0.3 && mv.y > -0.5 && g.look.is_none() && self.game_settings.camera != CamMode::First {
+                look.x += mv.x * 70.0 * dt;
+            }
         }
         if let Some((m, j)) = g.auto_input {
             mv = m;
@@ -864,7 +876,7 @@ impl App {
         g.cam_yaw -= look.x.to_radians();
         g.cam_pitch = (g.cam_pitch + look.y).clamp(-75.0, 80.0);
         let first = self.game_settings.camera == CamMode::First;
-        let run = is_key_down(KeyCode::LeftShift) && !typing;
+        let run = (is_key_down(KeyCode::LeftShift) && !typing) || stick_sprint;
         let cam_yaw = g.cam_yaw;
         let Some(p) = g.local_mut() else { return };
         if p.dead > 0.0 || p.won {
@@ -1589,13 +1601,17 @@ impl App {
         // Touch controls.
         if self.mobile || self.ptr.touch {
             let base = vec2(self.safe[0] + 110.0 * s, sh - self.safe[3] - 120.0 * s);
-            let (o, c) = match g.joy {
-                Some((_, o, c)) => (o, o + (c - o).clamp_length_max(60.0 * s)),
-                None => (base, base),
+            let (o, c, sprint) = match g.joy {
+                Some((_, o, c)) => (o, o + (c - o).clamp_length_max(60.0 * s), (c - o).length() > 72.0 * s),
+                None => (base, base, false),
             };
-            draw_circle(o.x, o.y, 62.0 * s, Color::new(1.0, 1.0, 1.0, 0.12));
-            draw_circle_lines(o.x, o.y, 62.0 * s, 2.0 * s, Color::new(1.0, 1.0, 1.0, 0.35));
-            draw_circle(c.x, c.y, 28.0 * s, Color::new(1.0, 1.0, 1.0, 0.45));
+            let on = g.joy.is_some();
+            draw_circle(o.x, o.y, 62.0 * s, Color::new(0.0, 0.0, 0.0, if on { 0.28 } else { 0.16 }));
+            draw_circle_lines(o.x, o.y, 62.0 * s, 2.5 * s, if sprint { Color::new(0.35, 0.9, 0.55, 0.9) } else { Color::new(1.0, 1.0, 1.0, 0.4) });
+            draw_circle(c.x, c.y, 28.0 * s, Color::new(1.0, 1.0, 1.0, if on { 0.8 } else { 0.45 }));
+            if sprint {
+                self.fonts.draw_centered("Sprint", o.x, o.y - 76.0 * s, fs, Color::new(0.35, 0.9, 0.55, 1.0));
+            }
             let (jc, jr) = self.jump_button();
             let held = g.jump_touch.is_some();
             draw_circle(jc.x, jc.y, jr, Color::new(1.0, 1.0, 1.0, if held { 0.4 } else { 0.2 }));

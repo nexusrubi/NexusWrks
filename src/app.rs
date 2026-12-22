@@ -686,6 +686,13 @@ pub struct App {
     pub joystick_on: bool,
     /// The joystick is being held: (which control: 0 stick, 1 up, 2 down).
     pub joy_hold: Option<u8>,
+    /// Joystick: where the stick's base sits while held (it follows the thumb).
+    pub joy_origin: Option<Vec2>,
+    /// Smoothed fly speed of the view (joystick and WASD), so it glides.
+    pub joy_vel: Vec3,
+    /// Right mouse held in the 3D view: (where, flew with WASD). The context menu
+    /// opens on release unless it was used to fly.
+    pub rmb_fly: Option<(Vec2, bool)>,
     // Files
     pub current_file: Option<String>,
     /// What connected AIs are doing (aioutput.rs).
@@ -810,6 +817,9 @@ impl App {
             mobile: IS_MOBILE || std::env::var("NEXUS_MOBILE").map_or(false, |v| v == "1"),
             joystick_on: IS_MOBILE || std::env::var("NEXUS_MOBILE").map_or(false, |v| v == "1"),
             joy_hold: None,
+            joy_origin: None,
+            joy_vel: Vec3::ZERO,
+            rmb_fly: None,
             current_file: None,
             ai_feed: Default::default(),
             home_files: None,
@@ -2284,6 +2294,18 @@ impl App {
             }
             return;
         }
+        // Flying with right mouse + WASD: those keys aren't shortcuts now.
+        if self.rmb_fly.is_some() && is_mouse_button_down(MouseButton::Right) {
+            return;
+        }
+        if let Some((p, flew)) = self.rmb_fly {
+            if !is_mouse_button_down(MouseButton::Right) {
+                self.rmb_fly = None;
+                if !flew {
+                    self.menu = Some((MenuId::Object, p));
+                }
+            }
+        }
         if self.menu.is_none() && self.phys.is_none() && self.animator_keys() {
             return;
         }
@@ -2619,7 +2641,7 @@ impl App {
                 self.drag = if shift { Drag::Pan } else { Drag::Orbit };
             }
             Some(MouseButton::Right) => {
-                self.menu = Some((MenuId::Object, p));
+                self.rmb_fly = Some((p, false));
                 self.ptr.cancel = true;
             }
             _ => {

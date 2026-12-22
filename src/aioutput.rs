@@ -87,6 +87,8 @@ pub fn verb_of(action: &str) -> String {
         "rig" | "add_rig" | "r6" | "r15" | "rig_pose" | "pose" => "Rigged",
         "vfx" | "effect" | "fx" => "Effect",
         "import_image" | "image" => "Imported picture",
+        "video" | "reference_video" => "Video",
+        "animator" => "Animator",
         "render" => "Rendering",
         "new_scene" | "reset" => "New scene",
         "save" | "export" | "export_rbxm" => "Saved",

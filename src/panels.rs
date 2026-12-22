@@ -1026,68 +1026,124 @@ impl App {
     /// On-screen joystick (bottom right of the 3D view): drag the stick to walk the
     /// view around like a game camera; hold the arrows to go up and down.
     fn draw_joystick(&mut self, vp: Rect) {
-        // Hidden in Edit Mode, where the corner holds the Adjust Last Operation panel.
-        if !self.joystick_on || self.modal != Modal::None || self.edit.is_some() {
-            self.joy_hold = None;
-            return;
-        }
-        let s = self.s();
-        let r = 52.0 * s;
-        // Bottom left, beside the tool columns (the right side holds the view buttons).
-        let c = vec2(self.toolbar_right.max(vp.x) + r + 18.0 * s, vp.y + vp.h - r - 18.0 * s);
-        if c.x + r + 60.0 * s > vp.x + vp.w - 100.0 * s || c.y - r < vp.y + 160.0 * s {
-            return;
-        }
-        let base = Rect::new(c.x - r, c.y - r, r * 2.0, r * 2.0);
-        let bs = 34.0 * s;
-        let up = Rect::new(c.x + r + 12.0 * s, c.y - bs - 3.0 * s, bs, bs);
-        let down = Rect::new(up.x, c.y + 3.0 * s, bs, bs);
-        for rr in [base, up, down] {
-            self.overlay(rr);
-        }
-        if self.ptr.pressed && self.input_layer(self.ptr.pos) == 0 {
-            if self.ptr.pos.distance(c) <= r {
-                self.joy_hold = Some(0);
-            } else if hit(up, self.ptr.pos) {
-                self.joy_hold = Some(1);
-            } else if hit(down, self.ptr.pos) {
-                self.joy_hold = Some(2);
-            }
-        }
-        if !self.ptr.down {
-            self.joy_hold = None;
-        }
-        let mut knob = c;
         let dt = get_frame_time().min(0.05);
         let speed = (self.view.dist * 0.8).clamp(3.0, 60.0);
-        match self.joy_hold {
-            Some(0) => {
-                let d = self.ptr.pos - c;
-                let v = if d.length() > r { d.normalize() * r } else { d };
-                knob = c + v;
-                let rv = self.main_render_view();
-                let fwd = vec3(rv.fwd.x, rv.fwd.y, 0.0).normalize_or_zero();
-                let right = vec3(rv.right.x, rv.right.y, 0.0).normalize_or_zero();
-                let m = v / r;
-                // Small dead zone, then a smooth ramp.
-                let mag = ((m.length() - 0.12) / 0.88).clamp(0.0, 1.0);
-                let dir = (right * m.x - fwd * m.y).normalize_or_zero();
-                self.view.target += dir * mag * mag * speed * dt;
-                self.view.cam_view = false;
+        let rv = self.main_render_view();
+        let fwd = vec3(rv.fwd.x, rv.fwd.y, 0.0).normalize_or_zero();
+        let right = vec3(rv.right.x, rv.right.y, 0.0).normalize_or_zero();
+        // What the view should be doing now (world units per second).
+        let mut want = Vec3::ZERO;
+        // Computers: hold the right mouse button (or the middle one) and fly with WASD, Q/E down/up, Shift faster.
+        let fly = !self.mobile && self.modal == Modal::None && self.rmb_fly.is_some() && is_mouse_button_down(MouseButton::Right);
+        if fly {
+            let k = |c| is_key_down(c);
+            let mut d = Vec3::ZERO;
+            if k(KeyCode::W) { d += fwd; }
+            if k(KeyCode::S) { d -= fwd; }
+            if k(KeyCode::D) { d += right; }
+            if k(KeyCode::A) { d -= right; }
+            if k(KeyCode::E) { d += Vec3::Z; }
+            if k(KeyCode::Q) { d -= Vec3::Z; }
+            if d != Vec3::ZERO {
+                let fast = if k(KeyCode::LeftShift) { 2.5 } else { 1.0 };
+                want = d.normalize() * speed * fast;
+                if let Some(f) = &mut self.rmb_fly {
+                    f.1 = true;
+                }
             }
-            Some(1) => self.view.target.z += speed * 0.6 * dt,
-            Some(2) => self.view.target.z -= speed * 0.6 * dt,
-            _ => {}
+            // Turn the view by moving the mouse while flying.
+            if self.rmb_fly.is_some_and(|f| f.1) && self.ptr.delta != Vec2::ZERO {
+                let d = self.ptr.delta;
+                self.orbit_view(d * 0.6);
+            }
         }
-        let held = self.joy_hold.is_some();
-        draw_poly(c.x, c.y, 48, r, 0.0, Color::new(0.08, 0.09, 0.11, if held { 0.55 } else { 0.38 }));
-        draw_poly_lines(c.x, c.y, 48, r, 0.0, 2.0 * s, Color::new(1.0, 1.0, 1.0, 0.35));
-        draw_poly(knob.x, knob.y, 36, r * 0.42, 0.0, Color::new(1.0, 1.0, 1.0, if self.joy_hold == Some(0) { 0.85 } else { 0.6 }));
-        for (rr, upward, id) in [(up, true, 1u8), (down, false, 2u8)] {
-            round_rect(rr, 8.0 * s, Color::new(0.08, 0.09, 0.11, if self.joy_hold == Some(id) { 0.75 } else { 0.45 }));
-            let m = rr.center();
-            let k = 7.0 * s * if upward { 1.0 } else { -1.0 };
-            draw_triangle(vec2(m.x, m.y - k), vec2(m.x - 7.0 * s, m.y + k * 0.6), vec2(m.x + 7.0 * s, m.y + k * 0.6), Color::new(1.0, 1.0, 1.0, 0.85));
+        let show = self.joystick_on && self.modal == Modal::None && self.edit.is_none();
+        let s = self.s();
+        let r = 52.0 * s;
+        let c = vec2(self.toolbar_right.max(vp.x) + r + 18.0 * s, vp.y + vp.h - r - 18.0 * s);
+        let fits = c.x + r + 60.0 * s <= vp.x + vp.w - 100.0 * s && c.y - r >= vp.y + 160.0 * s;
+        if !show || !fits {
+            self.joy_hold = None;
+            self.joy_origin = None;
+        } else {
+            let base = Rect::new(c.x - r, c.y - r, r * 2.0, r * 2.0);
+            // A bigger area than the drawn stick catches the thumb.
+            let grab = Rect::new(c.x - r * 1.5, c.y - r * 1.5, r * 3.0, r * 3.0);
+            let bs = 34.0 * s;
+            let up = Rect::new(c.x + r + 12.0 * s, c.y - bs - 3.0 * s, bs, bs);
+            let down = Rect::new(up.x, c.y + 3.0 * s, bs, bs);
+            for rr in [base, up, down] {
+                self.overlay(rr);
+            }
+            if self.ptr.pressed && self.input_layer(self.ptr.pos) == 0 {
+                if hit(up, self.ptr.pos) {
+                    self.joy_hold = Some(1);
+                } else if hit(down, self.ptr.pos) {
+                    self.joy_hold = Some(2);
+                } else if hit(grab, self.ptr.pos) && self.ptr.pos.distance(c) <= r * 1.5 {
+                    self.joy_hold = Some(0);
+                    self.joy_origin = Some(c);
+                }
+            }
+            if !self.ptr.down {
+                self.joy_hold = None;
+                self.joy_origin = None;
+            }
+            let mut knob = c;
+            let mut o = self.joy_origin.unwrap_or(c);
+            let mut sprint = false;
+            match self.joy_hold {
+                Some(0) => {
+                    let d = self.ptr.pos - o;
+                    // Past the rim the base slides after the thumb, so it never "runs out".
+                    if d.length() > r * 1.6 {
+                        o = self.ptr.pos - d.normalize() * r * 1.6;
+                        self.joy_origin = Some(o);
+                    }
+                    let d = self.ptr.pos - o;
+                    sprint = d.length() > r * 1.15;
+                    let v = d.clamp_length_max(r);
+                    knob = o + v;
+                    let m = v / r;
+                    let mag = ((m.length() - 0.12) / 0.88).clamp(0.0, 1.0);
+                    let dir = (right * m.x - fwd * m.y).normalize_or_zero();
+                    want = dir * mag.powf(1.4) * speed * if sprint { 2.2 } else { 1.0 };
+                    self.ptr.cancel = true;
+                }
+                Some(1) => want = Vec3::Z * speed * 0.6,
+                Some(2) => want = -Vec3::Z * speed * 0.6,
+                _ => {}
+            }
+            let held = self.joy_hold.is_some();
+            draw_poly(o.x, o.y, 48, r, 0.0, Color::new(0.08, 0.09, 0.11, if held { 0.55 } else { 0.38 }));
+            draw_poly_lines(o.x, o.y, 48, r, 0.0, 2.0 * s, if sprint { Color::new(0.35, 0.9, 0.55, 0.9) } else { Color::new(1.0, 1.0, 1.0, 0.35) });
+            // Direction marks.
+            for k in 0..4 {
+                let a = k as f32 * std::f32::consts::FRAC_PI_2;
+                let (dx, dy) = (a.cos(), a.sin());
+                let p = vec2(o.x + dx * r * 0.78, o.y + dy * r * 0.78);
+                let t = vec2(-dy, dx) * 4.0 * s;
+                draw_triangle(p + vec2(dx, dy) * 5.0 * s, p - t, p + t, Color::new(1.0, 1.0, 1.0, 0.3));
+            }
+            draw_poly(knob.x, knob.y, 36, r * 0.42, 0.0, Color::new(1.0, 1.0, 1.0, if self.joy_hold == Some(0) { 0.88 } else { 0.6 }));
+            if sprint {
+                self.fonts.draw_centered("Fast", o.x, o.y - r - 12.0 * s, self.fs() * 0.9, Color::new(0.35, 0.9, 0.55, 1.0));
+            }
+            for (rr, upward, id) in [(up, true, 1u8), (down, false, 2u8)] {
+                round_rect(rr, 8.0 * s, Color::new(0.08, 0.09, 0.11, if self.joy_hold == Some(id) { 0.75 } else { 0.45 }));
+                let m = rr.center();
+                let k = 7.0 * s * if upward { 1.0 } else { -1.0 };
+                draw_triangle(vec2(m.x, m.y - k), vec2(m.x - 7.0 * s, m.y + k * 0.6), vec2(m.x + 7.0 * s, m.y + k * 0.6), Color::new(1.0, 1.0, 1.0, 0.85));
+            }
+        }
+        // Glide: speed up and slow down smoothly instead of jerking.
+        let rate = if want.length() > self.joy_vel.length() { 10.0 } else { 7.0 };
+        self.joy_vel += (want - self.joy_vel) * (1.0 - (-rate * dt).exp());
+        if self.joy_vel.length() < 0.01 && want == Vec3::ZERO {
+            self.joy_vel = Vec3::ZERO;
+        } else {
+            self.view.target += self.joy_vel * dt;
+            self.view.cam_view = false;
         }
     }
 

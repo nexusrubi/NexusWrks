@@ -270,7 +270,7 @@ impl App {
     }
 
     fn ring_radius(&self, rv: &RenderView, pivot: Vec3) -> f32 {
-        rv.wpp(pivot) * 62.0 * self.s()
+        rv.wpp(pivot) * (62.0 * self.s()).min(self.lay.viewport.h * 0.13)
     }
 
     fn pose_ring_points(&self, rv: &RenderView, pivot: Vec3, axis: Vec3) -> Vec<Option<Vec2>> {
@@ -726,7 +726,7 @@ impl App {
         };
         let fs = self.fs() * 0.95;
         let w = self.fonts.width(&hint, fs) + 24.0 * s;
-        let r = Rect::new(vp.x + (vp.w - w) / 2.0, vp.y + self.vp_head() + 8.0 * s, w, 26.0 * s);
+        let r = Rect::new(vp.x + (vp.w - w) / 2.0, vp.y + vp.h - 34.0 * s, w, 26.0 * s);
         if r.w < vp.w - 20.0 * s {
             round_rect(r, 13.0 * s, Color::new(0.06, 0.07, 0.09, 0.72));
             self.fonts.draw_centered(&hint, r.center().x, r.center().y, fs, WHITE);
@@ -802,6 +802,26 @@ impl App {
         let bh = 28.0 * s;
         let gap = 3.0 * s;
         let pad = 6.0 * s;
+        let measure = |items: &Vec<(B, String, Option<Icon>)>| -> f32 {
+            items.iter().map(|(_, l, ic)| {
+                let tw = if l.is_empty() { 0.0 } else { self.fonts.width(l, fs) + 12.0 * s };
+                let iw = if ic.is_some() { bh * if l.is_empty() { 1.1 } else { 0.7 } } else { 0.0 };
+                (tw + iw).max(bh) + gap
+            }).sum()
+        };
+        // Too wide for one row: icons only (the hint line says what's picked).
+        let mut items = items;
+        if measure(&items) > r.w - 2.0 * pad {
+            for (b, l, ic) in items.iter_mut() {
+                if ic.is_some() && !matches!(b, B::Ease) {
+                    l.clear();
+                } else if *b == B::Ease {
+                    *l = l.replace("Easing: ", "");
+                } else if *b == B::Frame {
+                    *l = format!("{} / {}", self.frame, self.frame_end);
+                }
+            }
+        }
         let widths: Vec<f32> = items.iter().map(|(_, l, ic)| {
             let tw = if l.is_empty() { 0.0 } else { self.fonts.width(l, fs) + 12.0 * s };
             let iw = if ic.is_some() { bh * if l.is_empty() { 1.1 } else { 0.7 } } else { 0.0 };
@@ -904,7 +924,7 @@ impl App {
         let name_w = (body.w * 0.26).clamp(70.0 * s, 130.0 * s);
         let ruler_h = 20.0 * s;
         let rows_n = PARTS.len() + 1;
-        let row_h = ((body.h - ruler_h) / rows_n as f32).clamp(14.0 * s, 30.0 * s);
+        let row_h = ((body.h - ruler_h) / rows_n as f32).clamp(14.0 * s, if self.mobile { 22.0 } else { 30.0 } * s);
         let area = Rect::new(body.x + name_w, body.y, body.w - name_w, body.h);
         round_rect(body, 4.0 * s, Theme::panel());
         // Frame mapping.
