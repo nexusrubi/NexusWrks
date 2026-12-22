@@ -66,6 +66,8 @@ pub enum TextPurpose {
     ImageLink,
     /// Animator: a reference video's web address.
     VideoLink,
+    /// Connect AI: the AI server (relay) address.
+    AiServer,
     /// UI Creator: 0 text, 1 name, 2 image id, 3 export name.
     Ui(u8),
 }
@@ -571,6 +573,15 @@ impl App {
                     self.start_video(Some(t.trim().to_string()));
                 }
             }
+            TextPurpose::AiServer => {
+                // Blank = the default server. A new server needs a new link.
+                self.hosted.relay = t.trim().to_string();
+                self.hosted.session = Default::default();
+                self.hosted.on = true;
+                self.hosted.start();
+                self.save_prefs();
+                self.toast(format!("Connecting to {} - copy the new link into your AI", self.hosted.base()));
+            }
             TextPurpose::Ui(k) => self.ui_text_done(k, &t),
         }
     }
@@ -597,6 +608,7 @@ impl App {
             TextPurpose::Webhook => 400,
             TextPurpose::LoginServer => 200,
             TextPurpose::ImageLink | TextPurpose::VideoLink => 2000,
+            TextPurpose::AiServer => 300,
             TextPurpose::Chat | TextPurpose::BehaviorText => 300,
             TextPurpose::JoinCode | TextPurpose::Relay => 120,
             _ => 64,
@@ -629,6 +641,7 @@ impl App {
             TextPurpose::LoginServer => "Login Server",
             TextPurpose::ImageLink => "Image link (https://...)",
             TextPurpose::VideoLink => "Video link (.mp4 / .mov / .gif)",
+            TextPurpose::AiServer => "AI server address",
             TextPurpose::Chat => "Chat",
             TextPurpose::GameTitle => "Game Title",
             TextPurpose::BehaviorText => "Text",
@@ -660,12 +673,13 @@ impl App {
             TextPurpose::LoginServer => "Blank = your relay on port 9882, e.g. https://relay.example.com".into(),
             TextPurpose::ImageLink => "Long-press a picture on Google > Copy image address".into(),
             TextPurpose::VideoLink => "A direct link to a video file (not a YouTube page)".into(),
+            TextPurpose::AiServer => format!("Your Cloudflare Worker, e.g. https://name.you.workers.dev. Blank = {}", crate::hosted::DEFAULT_RELAY),
             _ => String::new(),
         };
         if !hint.is_empty() {
             self.fonts.draw_fit(&hint, r.x + 14.0 * s, r.y + 88.0 * s, fs * 0.85, r.w - 28.0 * s, Theme::text_dim());
         }
-        if matches!(self.text_purpose, TextPurpose::JoinCode | TextPurpose::Relay | TextPurpose::Webhook | TextPurpose::LoginServer | TextPurpose::Chat | TextPurpose::BehaviorText | TextPurpose::ImageLink | TextPurpose::VideoLink) {
+        if matches!(self.text_purpose, TextPurpose::JoinCode | TextPurpose::Relay | TextPurpose::Webhook | TextPurpose::LoginServer | TextPurpose::Chat | TextPurpose::BehaviorText | TextPurpose::ImageLink | TextPurpose::VideoLink | TextPurpose::AiServer) {
             let pr = Rect::new(r.x + r.w - 84.0 * s, r.y + 8.0 * s, 70.0 * s, 24.0 * s);
             if self.button(pr, "Paste", false) {
                 self.paste_into_text(max);
@@ -817,7 +831,40 @@ impl App {
                     }
                     self.save_prefs();
                 }
-                y += rh + 14.0 * s;
+                y += rh + 6.0 * s;
+                // The server, with a way out when it can't be reached.
+                let base = self.hosted.base();
+                self.fonts.draw_fit(&format!("Server: {}", base.trim_start_matches("https://")), x, y + 10.0 * s, fs * 0.82, tw, Theme::text_dim());
+                y += 22.0 * s;
+                let bw3 = (tw - 16.0 * s) / 3.0;
+                if self.button(Rect::new(x, y, bw3, 32.0 * s), "Retry", false) {
+                    self.hosted.on = true;
+                    self.hosted.start();
+                    self.save_prefs();
+                }
+                if self.button(Rect::new(x + bw3 + 8.0 * s, y, bw3, 32.0 * s), "Change server", false) {
+                    let cur = self.hosted.relay.clone();
+                    self.begin_text(TextPurpose::AiServer, cur);
+                }
+                if self.button(Rect::new(x + 2.0 * (bw3 + 8.0 * s), y, bw3, 32.0 * s), "Use Wi-Fi instead", false) {
+                    self.pref_tab = PrefTab::Local;
+                }
+                y += 40.0 * s;
+                let offline = self.hosted.running() && !online && status.to_ascii_lowercase().contains("reach");
+                if offline {
+                    for (i, line) in [
+                        "The AI server isn't answering. If it's your Worker, open",
+                        "Cloudflare > Workers & Pages > your worker and check it's",
+                        "deployed and its workers.dev address is on. Zalinius keeps",
+                        "retrying. Same Wi-Fi? Use the Local server tab meanwhile.",
+                    ]
+                    .iter()
+                    .enumerate()
+                    {
+                        self.fonts.draw_fit(line, x, y + 20.0 * i as f32 * s, fs * 0.85, tw, hex(0xe0b050));
+                    }
+                    y += 86.0 * s;
+                }
                 self.fonts.draw("Your private AI link", x, y, fs * 0.85, Theme::text_dim());
                 y += 18.0 * s;
                 let link = self.hosted.session.link.clone();

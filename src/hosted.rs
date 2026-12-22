@@ -280,7 +280,19 @@ fn post(url: &str, owner: Option<&str>, body: &Value) -> Result<(u16, Value), St
     let (code, text) = match req.send_string(&body.to_string()) {
         Ok(r) => (r.status(), r.into_string().unwrap_or_default()),
         Err(ureq::Error::Status(c, r)) => (c, r.into_string().unwrap_or_default()),
-        Err(e) => return Err(format!("can't reach the relay ({e})")),
+        Err(e) => {
+            let e = e.to_string();
+            let why = if e.contains("dns") || e.contains("resolve") || e.contains("lookup") {
+                "the address doesn't exist (check the Worker is deployed)"
+            } else if e.contains("timed out") || e.contains("Timeout") {
+                "it took too long to answer"
+            } else if e.contains("certificate") || e.contains("tls") || e.contains("TLS") {
+                "a secure connection failed (check the phone's date and time)"
+            } else {
+                "no internet, or the server is offline"
+            };
+            return Err(format!("Can't reach the AI server: {why} - retrying"));
+        }
     };
     Ok((code, serde_json::from_str(&text).unwrap_or(Value::Null)))
 }
@@ -309,7 +321,7 @@ fn worker(base: String, mut session: Session, shared: Arc<Mutex<Shared>>, tx: Se
                     shared.lock().unwrap().new_session = Some(s);
                 }
                 Err(e) => {
-                    set(&shared, format!("Can't pair: {e}"), false);
+                    set(&shared, e.to_string(), false);
                     sleep_unless(&stop, Duration::from_secs(5));
                     continue;
                 }
